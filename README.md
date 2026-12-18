@@ -29,9 +29,9 @@ Einbindung eigener Webapps, Zusammenarbeitsbereich mit Echtzeit, Offline-Modus, 
 ## Starten mit Portainer
 
 1. **Stacks → Add stack → Repository**, URL `https://github.com/wam347/heft`, Compose-Pfad `docker-compose.yml`.
-2. Unter *Environment variables* mindestens `ADMIN_PASSWORD` setzen (alle Variablen: [.env.example](.env.example)).
+2. Optional unter *Environment variables* Werte anpassen (alle Variablen: [.env.example](.env.example)).
 3. Deploy. Die App läuft auf Port `3030`, Gotenberg nur intern.
-4. Als `admin` anmelden, Lehrkraft anlegen, mit der Lehrkraft die Klasse **TAI11** anlegen und Schüler eintragen –
+4. Als `admin` mit dem Startpasswort `lehrer` anmelden, Lehrkraft anlegen, mit der Lehrkraft die Klasse **TAI11** anlegen und Schüler eintragen –
    ohne eigenes Repo erscheint dann das mitgelieferte Beispielmaterial.
 
 Hinter einem Reverse Proxy (Nginx Proxy Manager, Caddy) mit HTTPS zusätzlich `COOKIE_SECURE=true` setzen.
@@ -61,7 +61,7 @@ TAI11/                            ← Ordnername = Klassenname im Heft
 
 ```bash
 npm install
-npm start            # http://localhost:3000, Admin-Passwort steht beim ersten Start im Log
+npm start            # http://localhost:3000, Anmeldung: admin / lehrer
 npm test             # Durchlauf aller Abläufe gegen einen frischen Server
 npm run beispiel     # Beispiel-PDFs neu erzeugen
 ```

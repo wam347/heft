@@ -12,7 +12,7 @@ services:
       - "${HEFT_PORT:-3030}:3000"
     environment:
       ADMIN_USER: ${ADMIN_USER:-admin}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-lehrer}
       # Material-Repo; leer lassen = mitgeliefertes Beispielmaterial verwenden
       MATERIAL_REPO_URL: ${MATERIAL_REPO_URL:-}
       MATERIAL_BRANCH: ${MATERIAL_BRANCH:-main}
