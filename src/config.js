@@ -1,0 +1,31 @@
+// Zentrale Einstellungen, alle über Umgebungsvariablen steuerbar.
+const path = require('path');
+
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
+
+module.exports = {
+  PORT: Number(process.env.PORT || 3000),
+  DATA_DIR,
+  DB_FILE: path.join(DATA_DIR, 'heft.sqlite'),
+  PDF_DIR: path.join(DATA_DIR, 'pdf'),
+
+  // Material-Repo: entweder eine git-URL (wird nach DATA_DIR/material geklont)
+  // oder ein lokaler Ordner (MATERIAL_DIR), z. B. zum Testen.
+  MATERIAL_REPO_URL: process.env.MATERIAL_REPO_URL || '',
+  MATERIAL_BRANCH: process.env.MATERIAL_BRANCH || 'main',
+  // Ohne Repo und ohne eigenen Ordner wird das mitgelieferte Beispielmaterial verwendet.
+  MATERIAL_DIR: path.resolve(
+    process.env.MATERIAL_DIR ||
+      (process.env.MATERIAL_REPO_URL ? path.join(DATA_DIR, 'material') : path.join(__dirname, '..', 'beispiel-material'))
+  ),
+  SYNC_INTERVAL_MIN: Number(process.env.SYNC_INTERVAL_MIN || 5),
+  WEBHOOK_SECRET: process.env.WEBHOOK_SECRET || '',
+
+  // Gotenberg wandelt PPTX/DOCX in PDF um.
+  GOTENBERG_URL: process.env.GOTENBERG_URL || 'http://gotenberg:3000',
+
+  ADMIN_USER: process.env.ADMIN_USER || 'admin',
+  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || '',
+  SESSION_DAYS: Number(process.env.SESSION_DAYS || 30),
+  COOKIE_SECURE: process.env.COOKIE_SECURE === 'true',
+};

@@ -1,0 +1,34 @@
+# Heft – Stack für Portainer (Stacks → Add stack → Repository: https://github.com/wam347/heft)
+# Variablen in Portainer unter "Environment variables" setzen (siehe .env.example).
+services:
+  heft:
+    build: .
+    image: heft:latest
+    container_name: heft
+    restart: unless-stopped
+    depends_on:
+      - gotenberg
+    ports:
+      - "${HEFT_PORT:-3030}:3000"
+    environment:
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Material-Repo; leer lassen = mitgeliefertes Beispielmaterial verwenden
+      MATERIAL_REPO_URL: ${MATERIAL_REPO_URL:-}
+      MATERIAL_BRANCH: ${MATERIAL_BRANCH:-main}
+      SYNC_INTERVAL_MIN: ${SYNC_INTERVAL_MIN:-5}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+      GOTENBERG_URL: http://gotenberg:3000
+      # true, sobald die App hinter einem Reverse Proxy mit HTTPS läuft
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    volumes:
+      - heft-data:/data
+
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    container_name: heft-gotenberg
+    restart: unless-stopped
+    # kein Port nach außen nötig, nur intern für die Umwandlung PPTX/DOCX → PDF
+
+volumes:
+  heft-data:

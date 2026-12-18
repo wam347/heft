@@ -1,0 +1,488 @@
+// Oberfläche: kleine Single-Page-App ohne Framework, Routing über #/...
+import { openViewer } from './viewer.js';
+
+const $app = document.getElementById('app');
+const $crumbs = document.getElementById('crumbs');
+const $user = document.getElementById('userbox');
+let me = null;
+let cleanup = null;
+
+// ---------- Hilfen ----------
+export function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k === 'html') el.innerHTML = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) {
+    if (c == null || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+export async function api(path, opts = {}) {
+  const res = await fetch('/api' + path, {
+    method: opts.method || (opts.body ? 'POST' : 'GET'),
+    headers: opts.body ? { 'Content-Type': 'application/json' } : {},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    credentials: 'same-origin',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== '/login') {
+    me = null;
+    location.hash = '#/login';
+    throw new Error(data.error || 'Bitte anmelden.');
+  }
+  if (!res.ok) throw new Error(data.error || `Fehler ${res.status}`);
+  return data;
+}
+
+export function toast(msg, err = false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast' + (err ? ' err' : '');
+  t.hidden = false;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => (t.hidden = true), err ? 6000 : 2500);
+}
+
+export function fmt(ts) {
+  if (!ts) return '';
+  const d = new Date(ts.replace(' ', 'T') + 'Z');
+  return d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+export function crumbs(...items) {
+  $crumbs.replaceChildren(...items.map((it) => h('span', {}, it.href ? h('a', { href: it.href }, it.label) : it.label)));
+}
+
+const STATUS_LABEL = { offen: 'offen', begonnen: 'begonnen', abgegeben: 'abgegeben', korrigiert: 'korrigiert' };
+const badge = (status) => h('span', { class: `badge ${status}` }, STATUS_LABEL[status] || status);
+
+function renderUser() {
+  $user.replaceChildren();
+  if (!me) return;
+  $user.append(
+    h('span', { class: 'muted' }, me.displayName),
+    h('a', { href: '#/einstellungen' }, 'Konto'),
+    h('a', {
+      href: '#/',
+      onclick: async (e) => {
+        e.preventDefault();
+        await api('/logout', { body: {} }).catch(() => {});
+        me = null;
+        location.hash = '#/login';
+      },
+    }, 'Abmelden')
+  );
+}
+
+// ---------- Ansichten ----------
+function viewLogin() {
+  crumbs();
+  const err = h('p', { class: 'error' });
+  const form = h(
+    'form',
+    {
+      class: 'card login',
+      onsubmit: async (e) => {
+        e.preventDefault();
+        err.textContent = '';
+        try {
+          const r = await api('/login', { body: { username: form.username.value, password: form.password.value } });
+          me = r.user;
+          renderUser();
+          location.hash = '#/';
+        } catch (x) {
+          err.textContent = x.message;
+        }
+      },
+    },
+    h('h1', {}, 'Anmelden'),
+    h('label', { for: 'u' }, 'Benutzername'),
+    h('input', { id: 'u', name: 'username', autocomplete: 'username', autocapitalize: 'none', required: true }),
+    h('label', { for: 'p' }, 'Passwort'),
+    h('input', { id: 'p', name: 'password', type: 'password', autocomplete: 'current-password', required: true }),
+    h('div', { style: 'margin-top:1rem' }, h('button', { class: 'primary', type: 'submit' }, 'Anmelden')),
+    err
+  );
+  $app.replaceChildren(form);
+  form.username.focus();
+}
+
+async function viewHome() {
+  crumbs();
+  const classes = await api('/classes');
+  const isTeacher = me.role !== 'student';
+  const out = [h('h1', {}, isTeacher ? 'Meine Klassen' : 'Meine Hefte')];
+  if (!classes.length) out.push(h('p', { class: 'muted' }, isTeacher ? 'Noch keine Klassen. Lege unten die erste an.' : 'Du bist noch in keiner Klasse.'));
+  out.push(
+    h(
+      'div',
+      { class: 'grid' },
+      classes.map((c) =>
+        h(
+          'a',
+          { class: 'tile', href: `#/klasse/${c.id}` },
+          h('div', { class: 'name' }, c.name),
+          h('div', { class: 'muted small' }, [c.schoolYear, isTeacher ? `${c.students} Schüler` : null].filter(Boolean).join(' · ')),
+          h('div', { class: 'muted small' }, c.teachers.join(', '))
+        )
+      )
+    )
+  );
+
+  if (isTeacher) {
+    const msg = h('p', { class: 'error' });
+    const f = h(
+      'form',
+      {
+        class: 'card',
+        style: 'margin-top:1.5rem',
+        onsubmit: async (e) => {
+          e.preventDefault();
+          try {
+            const r = await api('/classes', { body: { name: f.cname.value, schoolYear: f.year.value } });
+            location.hash = `#/klasse/${r.id}/mitglieder`;
+          } catch (x) {
+            msg.textContent = x.message;
+          }
+        },
+      },
+      h('h2', { style: 'margin-top:0' }, 'Neue Klasse'),
+      h('p', { class: 'muted small' }, 'Der Name muss dem Ordnernamen im Material-Repo entsprechen, z. B. TAI11.'),
+      h('div', { class: 'row' },
+        h('input', { name: 'cname', placeholder: 'Klassenname', required: true }),
+        h('input', { name: 'year', placeholder: 'Schuljahr, z. B. 2026/27' }),
+        h('button', { class: 'primary' }, 'Anlegen')
+      ),
+      msg
+    );
+    out.push(f);
+  }
+  if (me.role === 'admin') out.push(await adminTeachers());
+  $app.replaceChildren(...out);
+}
+
+async function adminTeachers() {
+  const list = await api('/teachers');
+  const result = h('div');
+  const f = h(
+    'form',
+    {
+      class: 'row',
+      onsubmit: async (e) => {
+        e.preventDefault();
+        try {
+          const r = await api('/teachers', { body: { displayName: f.dn.value, username: f.un.value } });
+          result.replaceChildren(credTable([r]));
+          f.reset();
+        } catch (x) {
+          toast(x.message, true);
+        }
+      },
+    },
+    h('input', { name: 'dn', placeholder: 'Name, z. B. Anna Huber', required: true }),
+    h('input', { name: 'un', placeholder: 'Benutzername (optional)' }),
+    h('button', { class: 'primary' }, 'Lehrkraft anlegen')
+  );
+  return h(
+    'div',
+    { class: 'card' },
+    h('h2', { style: 'margin-top:0' }, 'Lehrkräfte (Administration)'),
+    h('table', { class: 'list' }, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Benutzername'), h('th', {}, 'Rolle')),
+      list.map((t) => h('tr', {}, h('td', {}, t.displayName), h('td', {}, t.username), h('td', {}, t.role === 'admin' ? 'Admin' : 'Lehrkraft')))),
+    h('div', { style: 'margin-top:1rem' }, f),
+    result
+  );
+}
+
+function credTable(rows) {
+  return h(
+    'div',
+    { class: 'card' },
+    h('p', {}, h('strong', {}, 'Zugangsdaten – nur jetzt sichtbar. '), 'Bitte ausdrucken oder notieren.'),
+    h('table', { class: 'list credentials' },
+      h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Benutzername'), h('th', {}, 'Passwort')),
+      rows.map((r) => h('tr', {}, h('td', {}, r.displayName), h('td', {}, r.username), h('td', {}, r.password)))
+    ),
+    h('div', { class: 'row no-print', style: 'margin-top:.75rem' }, h('button', { onclick: () => window.print() }, 'Drucken'))
+  );
+}
+
+function classTabs(cls, active, teacher) {
+  const tabs = [['heft', teacher ? 'Notizbuch' : 'Mein Heft']];
+  if (teacher) tabs.push(['status', 'Statusmatrix'], ['mitglieder', 'Mitglieder'], ['material', 'Material']);
+  return h('nav', { class: 'tabs' }, tabs.map(([k, l]) => h('a', { href: `#/klasse/${cls.id}/${k}`, class: k === active ? 'active' : '' }, l)));
+}
+
+async function viewClass(id, tab = 'heft') {
+  const nb = await api(`/classes/${id}/notebook`);
+  const cls = nb.class;
+  crumbs({ label: cls.name, href: `#/klasse/${cls.id}` });
+  const head = [h('h1', {}, cls.name, cls.schoolYear ? h('span', { class: 'muted', style: 'font-weight:400' }, ` · ${cls.schoolYear}`) : null), classTabs(cls, tab, nb.teacher)];
+
+  if (tab === 'status' && nb.teacher) return $app.replaceChildren(...head, await matrixView(cls));
+  if (tab === 'mitglieder' && nb.teacher) return $app.replaceChildren(...head, await membersView(cls));
+  if (tab === 'material' && nb.teacher) return $app.replaceChildren(...head, await materialView(cls));
+
+  const body = [];
+  if (!nb.teacher) {
+    body.push(
+      h('div', { class: 'row', style: 'margin-bottom:1rem' },
+        h('a', { class: 'btn', href: `/api/classes/${cls.id}/heft.pdf` }, '⤓ Ganzes Heft als PDF'),
+        h('button', { onclick: () => newBlank(cls.id, 'kariert') }, '+ Karierte Seite'),
+        h('button', { onclick: () => newBlank(cls.id, 'liniert') }, '+ Linierte Seite'),
+        h('button', { onclick: () => newBlank(cls.id, 'blanko') }, '+ Leere Seite')
+      )
+    );
+  }
+  if (!nb.sections.length) {
+    body.push(h('p', { class: 'muted' }, nb.teacher
+      ? 'Noch kein Material. Lege im Material-Repo einen Ordner mit dem Klassennamen an und pushe Arbeitsblätter hinein (siehe Reiter „Material“).'
+      : 'Noch keine Arbeitsblätter.'));
+  }
+  for (const sec of nb.sections) {
+    const items = sec.items.map((it) => {
+      if (nb.teacher) {
+        return h('li', {},
+          h('div', { class: 'title' }, h('a', { href: `#/vorschau/${it.id}` }, it.title), h('div', { class: 'muted small' }, it.path)),
+          sec.area === 'bibliothek' ? h('span', { class: 'muted small' }, `${it.submitted} abgegeben · ${it.corrected} korrigiert · ${it.copies} Schüler`) : h('span', { class: 'badge' }, 'nur Lehrkräfte')
+        );
+      }
+      return h('li', {},
+        h('div', { class: 'title' }, h('a', { href: `#/blatt/${it.copyId}` }, it.title),
+          it.updateAvailable ? h('span', { class: 'badge neu', style: 'margin-left:.5rem' }, 'neue Version') : null),
+        it.kind === 'blank' ? h('span', { class: 'muted small' }, 'eigene Seite') : badge(it.status)
+      );
+    });
+    body.push(h('div', { class: 'section' }, h('h3', {}, sec.title), items.length ? h('ul', { class: 'sheet-list' }, items) : h('p', { class: 'muted small' }, 'Noch nichts hier.')));
+  }
+  $app.replaceChildren(...head, ...body);
+}
+
+async function newBlank(classId, template) {
+  const title = prompt('Titel der Seite:', template === 'kariert' ? 'Rechnungen' : 'Notizen');
+  if (title === null) return;
+  const r = await api(`/classes/${classId}/blank`, { body: { template, title } });
+  location.hash = `#/blatt/${r.copyId}`;
+}
+
+async function matrixView(cls) {
+  const m = await api(`/classes/${cls.id}/matrix`);
+  if (!m.students.length || !m.sheets.length) {
+    return h('p', { class: 'muted' }, !m.students.length ? 'Noch keine Schüler in der Klasse.' : 'Noch keine Arbeitsblätter verteilt.');
+  }
+  const byKey = new Map(m.cells.map((c) => [`${c.studentId}:${c.sheetId}`, c]));
+  const thead = h('thead', {}, h('tr', {}, h('th', {}, 'Schüler'),
+    m.sheets.map((s) => h('th', { title: s.title }, h('span', { class: 'sec' }, s.section), s.title)),
+    h('th', {}, 'Heft')));
+  const tbody = h('tbody', {}, m.students.map((st) =>
+    h('tr', {}, h('th', {}, st.name),
+      m.sheets.map((s) => {
+        const c = byKey.get(`${st.id}:${s.id}`);
+        if (!c) return h('td', {}, '–');
+        const time = c.status === 'korrigiert' ? c.correctedAt : c.status === 'abgegeben' ? c.submittedAt : c.status === 'begonnen' ? (c.lastEdit || c.startedAt) : null;
+        const tip = [`begonnen: ${fmt(c.startedAt) || '–'}`, `zuletzt bearbeitet: ${fmt(c.lastEdit) || '–'}`, `abgegeben: ${fmt(c.submittedAt) || '–'}`, `korrigiert: ${fmt(c.correctedAt) || '–'}`].join('\n');
+        return h('td', { class: `cell ${c.status}`, title: tip, onclick: () => (location.hash = `#/blatt/${c.id}`) }, STATUS_LABEL[c.status], time ? h('span', { class: 't' }, fmt(time)) : null);
+      }),
+      h('td', {}, h('a', { href: `/api/classes/${cls.id}/heft.pdf?student=${st.id}`, title: 'Heft als PDF' }, '⤓ PDF'))
+    )));
+  const tfoot = h('tfoot', {}, h('tr', {}, h('td', {}, ''),
+    m.sheets.map((s) => {
+      const cs = m.cells.filter((c) => c.sheetId === s.id);
+      const n = (st) => cs.filter((c) => c.status === st).length;
+      return h('td', {}, `${n('abgegeben') + n('korrigiert')}/${cs.length} abgegeben`);
+    }), h('td', {})));
+  return h('div', {},
+    h('div', { class: 'legend' }, ['offen', 'begonnen', 'abgegeben', 'korrigiert'].map(badge),
+      h('span', { class: 'muted small' }, 'Klick auf eine Zelle öffnet das Blatt des Schülers. Zeitstempel beim Überfahren.')),
+    h('div', { class: 'matrix-wrap' }, h('table', { class: 'matrix' }, thead, tbody, tfoot)));
+}
+
+async function membersView(cls) {
+  const members = await api(`/classes/${cls.id}/members`);
+  const result = h('div');
+  const addStudents = h('form', {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api(`/classes/${cls.id}/students`, { body: { names: addStudents.names.value } });
+        addStudents.reset();
+        result.replaceChildren(credTable(r.created));
+        toast(`${r.created.length} Schüler angelegt.`);
+        refreshList();
+      } catch (x) {
+        toast(x.message, true);
+      }
+    },
+  },
+  h('label', {}, 'Schüler hinzufügen – ein Name pro Zeile („Vorname Nachname“)'),
+  h('textarea', { name: 'names', placeholder: 'Olena Kovalenko\nMehmet Yilmaz\n…' }),
+  h('div', { style: 'margin-top:.5rem' }, h('button', { class: 'primary' }, 'Konten anlegen')));
+
+  const addTeacher = h('form', {
+    class: 'row',
+    onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        await api(`/classes/${cls.id}/teachers`, { body: { username: addTeacher.un.value } });
+        addTeacher.reset();
+        toast('Lehrkraft hinzugefügt.');
+        refreshList();
+      } catch (x) {
+        toast(x.message, true);
+      }
+    },
+  }, h('input', { name: 'un', placeholder: 'Benutzername der Lehrkraft', required: true }), h('button', {}, 'Zur Klasse hinzufügen'));
+
+  const listBox = h('div');
+  function renderList(rows) {
+    listBox.replaceChildren(h('table', { class: 'list' },
+      h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Benutzername'), h('th', {}, 'Rolle'), h('th', {}, '')),
+      rows.map((u) => h('tr', {},
+        h('td', {}, u.displayName), h('td', {}, u.username), h('td', {}, u.role === 'teacher' ? 'Lehrkraft' : 'Schüler'),
+        h('td', { style: 'text-align:right' },
+          u.role === 'student' ? h('button', { onclick: async () => {
+            if (!confirm(`Neues Passwort für ${u.displayName} erzeugen?`)) return;
+            const r = await api(`/users/${u.id}/reset-password`, { body: {} });
+            result.replaceChildren(credTable([r]));
+          } }, 'Passwort zurücksetzen') : null,
+          ' ',
+          u.id !== me.id ? h('button', { class: 'danger', onclick: async () => {
+            if (!confirm(`${u.displayName} aus der Klasse entfernen? Das Heft bleibt gespeichert.`)) return;
+            await api(`/classes/${cls.id}/members/${u.id}`, { method: 'DELETE' });
+            refreshList();
+          } }, 'Entfernen') : null)
+      ))));
+  }
+  async function refreshList() {
+    renderList(await api(`/classes/${cls.id}/members`));
+  }
+  renderList(members);
+  return h('div', {},
+    result,
+    h('div', { class: 'card' }, addStudents),
+    h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, 'Gemeinsame Klasse'), h('p', { class: 'muted small' }, 'Kolleginnen und Kollegen sehen dann Notizbuch, Statusmatrix und können korrigieren.'), addTeacher),
+    h('h2', {}, 'Mitglieder'),
+    listBox);
+}
+
+async function materialView(cls) {
+  const info = await api('/sync/log');
+  const logBox = h('div', { class: 'log' });
+  const renderLog = (rows) => logBox.replaceChildren(...rows.map((r) => h('div', { class: r.level }, `${fmt(r.at)}  ${r.message}`)));
+  renderLog(info.log);
+  const btn = h('button', { class: 'primary', onclick: async () => {
+    btn.disabled = true;
+    btn.textContent = 'Gleiche ab …';
+    try {
+      const r = await api('/sync', { body: {} });
+      toast(`${r.neu} neu, ${r.aktualisiert} aktualisiert, ${r.verteilt} Kopien verteilt${r.fehler ? `, ${r.fehler} Fehler` : ''}`, !!r.fehler);
+      renderLog((await api('/sync/log')).log);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Jetzt abgleichen';
+    }
+  } }, 'Jetzt abgleichen');
+  return h('div', {},
+    h('div', { class: 'card' },
+      h('div', { class: 'row' }, btn, h('span', { class: 'muted small' },
+        info.repo ? `Repo: ${info.repo}` : `Lokaler Ordner: ${info.dir}`,
+        ` · automatisch alle ${info.intervalMin} Min.`, info.webhook ? ' · Webhook aktiv' : '')),
+      h('h3', {}, 'Ordnerkonvention im Material-Repo'),
+      h('pre', { class: 'tree' }, `${cls.name}/
+├── 01_LF2 Betriebssysteme/
+│   ├── 01_Dateisysteme.pptx     → wird zu PDF umgewandelt
+│   └── 02_Partitionierung.pdf
+├── 02_LF3 Netzwerke/
+│   └── 01_Subnetting.docx
+└── _Lehrer/
+    └── Lösungen.pdf             → nur für Lehrkräfte`),
+      h('p', { class: 'muted small' }, 'Führende Nummern legen die Reihenfolge fest und werden im Titel ausgeblendet. Jede geänderte Datei wird eine neue Version: Wer noch nicht angefangen hat, bekommt sie automatisch, alle anderen sehen einen Hinweis.')
+    ),
+    h('h2', {}, 'Protokoll'),
+    logBox);
+}
+
+async function viewPreview(sheetId) {
+  const s = await api(`/sheets/${sheetId}`);
+  const back = location.hash;
+  crumbs({ label: 'Klasse', href: 'javascript:history.back()' }, { label: s.title });
+  $app.replaceChildren(
+    h('h1', {}, s.title),
+    h('p', { class: 'muted small' }, `${s.path}${s.gitCommit ? ' · Commit ' + s.gitCommit : ''} · ${s.pages.length} Seite(n)`),
+    h('div', { class: 'row', style: 'margin-bottom:1rem' }, h('a', { class: 'btn', href: s.pdfUrl, target: '_blank' }, 'Original-PDF öffnen')),
+    s.copies.length
+      ? h('ul', { class: 'sheet-list' }, s.copies.map((c) => h('li', {}, h('div', { class: 'title' }, h('a', { href: `#/blatt/${c.id}` }, c.name)), badge(c.status))))
+      : h('p', { class: 'muted' }, 'Dieses Blatt hat keine Schülerkopien (Lehrerbereich oder noch keine Schüler).')
+  );
+  void back;
+}
+
+function viewSettings() {
+  crumbs({ label: 'Konto' });
+  const msg = h('p');
+  const f = h('form', {
+    class: 'card', style: 'max-width:420px',
+    onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        await api('/me/password', { body: { oldPassword: f.o.value, newPassword: f.n.value } });
+        msg.className = '';
+        msg.textContent = 'Passwort geändert.';
+        f.reset();
+      } catch (x) {
+        msg.className = 'error';
+        msg.textContent = x.message;
+      }
+    },
+  },
+  h('h1', {}, 'Konto'),
+  h('p', { class: 'muted' }, `${me.displayName} · ${me.username}`),
+  h('label', {}, 'Altes Passwort'), h('input', { name: 'o', type: 'password', autocomplete: 'current-password', required: true }),
+  h('label', {}, 'Neues Passwort (mind. 8 Zeichen)'), h('input', { name: 'n', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }),
+  h('div', { style: 'margin-top:1rem' }, h('button', { class: 'primary' }, 'Ändern')), msg);
+  $app.replaceChildren(f);
+}
+
+// ---------- Router ----------
+async function route() {
+  if (cleanup) {
+    const c = cleanup;
+    cleanup = null;
+    if ((await c()) === false) return;
+  }
+  document.querySelector('main').className = '';
+  const hash = location.hash || '#/';
+  if (!me && hash !== '#/login') {
+    try {
+      me = (await api('/me')).user;
+    } catch {
+      return;
+    }
+  }
+  renderUser();
+  const parts = hash.slice(2).split('/');
+  try {
+    if (parts[0] === 'login') return viewLogin();
+    if (parts[0] === 'klasse') return await viewClass(Number(parts[1]), parts[2] || 'heft');
+    if (parts[0] === 'blatt') {
+      document.querySelector('main').className = 'wide';
+      cleanup = await openViewer($app, Number(parts[1]), { me, api, h, toast, crumbs, fmt });
+      return;
+    }
+    if (parts[0] === 'vorschau') return await viewPreview(Number(parts[1]));
+    if (parts[0] === 'einstellungen') return viewSettings();
+    return await viewHome();
+  } catch (x) {
+    $app.replaceChildren(h('div', { class: 'card' }, h('p', { class: 'error' }, x.message), h('a', { href: '#/' }, 'Zur Startseite')));
+  }
+}
+
+window.addEventListener('hashchange', route);
+route();

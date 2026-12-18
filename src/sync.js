@@ -1,0 +1,275 @@
+// Abgleich mit dem Material-Repo: git pull, Dateien umwandeln, an Schüler verteilen.
+//
+// Ordnerkonvention im Repo:
+//   <Klasse>/<Abschnitt>/<Datei>       z. B. TAI11/01_LF2 Betriebssysteme/03_Dateisysteme.pptx
+//   <Klasse>/_Lehrer/<Datei>           nur für Lehrkräfte sichtbar
+// Führende Nummern ("01_", "03 - ") bestimmen die Reihenfolge und werden im Titel ausgeblendet.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { execFile } = require('child_process');
+const { PDFDocument } = require('pdf-lib');
+const db = require('./db');
+const cfg = require('./config');
+
+const PDF_EXT = ['.pdf'];
+const OFFICE_EXT = ['.pptx', '.ppt', '.docx', '.doc', '.odt', '.odp', '.xlsx', '.ods'];
+
+function log(level, message) {
+  console.log(`[sync] ${level}: ${message}`);
+  db.prepare('INSERT INTO sync_log (level, message) VALUES (?, ?)').run(level, message);
+  db.prepare('DELETE FROM sync_log WHERE id NOT IN (SELECT id FROM sync_log ORDER BY id DESC LIMIT 300)').run();
+}
+
+function run(cmd, args, opts = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { timeout: 120e3, ...opts }, (err, stdout, stderr) => {
+      if (err) reject(new Error((stderr || err.message).trim()));
+      else resolve(stdout.trim());
+    });
+  });
+}
+
+function stripNumber(name) {
+  return name.replace(/^\d+\s*[_\-.]?\s*/, '').replace(/_/g, ' ').trim() || name;
+}
+
+function isTeacherFolder(folder) {
+  return /^_?lehrer/i.test(folder);
+}
+
+async function updateRepo() {
+  if (!cfg.MATERIAL_REPO_URL) return null;
+  const gitDir = path.join(cfg.MATERIAL_DIR, '.git');
+  if (!fs.existsSync(gitDir)) {
+    fs.mkdirSync(path.dirname(cfg.MATERIAL_DIR), { recursive: true });
+    if (fs.existsSync(cfg.MATERIAL_DIR) && fs.readdirSync(cfg.MATERIAL_DIR).length) {
+      throw new Error(`Ordner ${cfg.MATERIAL_DIR} ist nicht leer und kein git-Repo.`);
+    }
+    await run('git', ['clone', '--depth', '1', '-b', cfg.MATERIAL_BRANCH, cfg.MATERIAL_REPO_URL, cfg.MATERIAL_DIR]);
+  } else {
+    await run('git', ['-C', cfg.MATERIAL_DIR, 'fetch', '--depth', '1', 'origin', cfg.MATERIAL_BRANCH]);
+    await run('git', ['-C', cfg.MATERIAL_DIR, 'reset', '--hard', `origin/${cfg.MATERIAL_BRANCH}`]);
+  }
+  return run('git', ['-C', cfg.MATERIAL_DIR, 'rev-parse', '--short', 'HEAD']);
+}
+
+async function currentCommit() {
+  if (!fs.existsSync(path.join(cfg.MATERIAL_DIR, '.git'))) return null;
+  try {
+    return await run('git', ['-C', cfg.MATERIAL_DIR, 'rev-parse', '--short', 'HEAD']);
+  } catch {
+    return null;
+  }
+}
+
+async function convertToPdf(file, buf) {
+  const ext = path.extname(file).toLowerCase();
+  if (PDF_EXT.includes(ext)) return buf;
+  const form = new FormData();
+  form.append('files', new Blob([buf]), path.basename(file));
+  const res = await fetch(`${cfg.GOTENBERG_URL}/forms/libreoffice/convert`, { method: 'POST', body: form });
+  if (!res.ok) throw new Error(`Umwandlung fehlgeschlagen (${res.status}): ${await res.text()}`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+async function pageSizes(pdfBuf) {
+  const doc = await PDFDocument.load(pdfBuf, { ignoreEncryption: true });
+  return doc.getPages().map((p) => {
+    const { width, height } = p.getSize();
+    const rot = ((p.getRotation().angle % 360) + 360) % 360;
+    return rot === 90 || rot === 270 ? { w: height, h: width } : { w: width, h: height };
+  });
+}
+
+function listDir(dir) {
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((d) => !d.name.startsWith('.') && !d.name.startsWith('~$'))
+    .sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+}
+
+function ensureSection(classId, folder) {
+  let sec = db.prepare('SELECT * FROM sections WHERE class_id = ? AND folder = ?').get(classId, folder);
+  const area = isTeacherFolder(folder) ? 'lehrer' : 'bibliothek';
+  const title = folder === '' ? 'Allgemein' : isTeacherFolder(folder) ? 'Lehrerbereich' : stripNumber(folder);
+  if (!sec) {
+    const id = db
+      .prepare('INSERT INTO sections (class_id, folder, title, area, sort) VALUES (?, ?, ?, ?, ?)')
+      .run(classId, folder, title, area, folder).lastInsertRowid;
+    sec = db.prepare('SELECT * FROM sections WHERE id = ?').get(id);
+  }
+  return sec;
+}
+
+// Alle Schüler einer Klasse bekommen eine Kopie des Blatts.
+function distributeSheet(sheetId) {
+  const sheet = db.prepare('SELECT s.*, sec.area FROM sheets s JOIN sections sec ON sec.id = s.section_id WHERE s.id = ?').get(sheetId);
+  if (!sheet || sheet.area !== 'bibliothek' || sheet.kind !== 'pdf' || sheet.removed) return 0;
+  const students = db
+    .prepare("SELECT user_id FROM memberships WHERE class_id = ? AND role = 'student'")
+    .all(sheet.class_id);
+  let created = 0;
+  for (const { user_id } of students) {
+    const copy = db.prepare('SELECT * FROM copies WHERE sheet_id = ? AND student_id = ?').get(sheetId, user_id);
+    if (!copy) {
+      const id = db
+        .prepare('INSERT INTO copies (sheet_id, student_id, version_id) VALUES (?, ?, ?)')
+        .run(sheetId, user_id, sheet.current_version_id).lastInsertRowid;
+      db.prepare("INSERT INTO events (copy_id, to_status) VALUES (?, 'offen')").run(id);
+      created++;
+    } else if (copy.version_id !== sheet.current_version_id) {
+      const hasInk = db.prepare("SELECT 1 FROM layers WHERE copy_id = ? AND kind = 'student'").get(copy.id);
+      if (copy.status === 'offen' && !hasInk) {
+        // Noch nicht angefangen: neue Version automatisch übernehmen.
+        db.prepare('UPDATE copies SET version_id = ?, update_available = 0 WHERE id = ?').run(sheet.current_version_id, copy.id);
+      } else {
+        db.prepare('UPDATE copies SET update_available = 1 WHERE id = ?').run(copy.id);
+      }
+    }
+  }
+  return created;
+}
+
+// Neuer Schüler in einer Klasse: alle vorhandenen Blätter verteilen.
+function distributeToClass(classId) {
+  const sheets = db.prepare("SELECT id FROM sheets WHERE class_id = ? AND kind = 'pdf' AND removed = 0").all(classId);
+  let n = 0;
+  for (const s of sheets) n += distributeSheet(s.id);
+  return n;
+}
+
+async function importFile(cls, section, fullPath, relPath, commit) {
+  const buf = fs.readFileSync(fullPath);
+  const hash = crypto.createHash('sha256').update(buf).digest('hex');
+  const name = path.basename(fullPath);
+  const base = name.slice(0, name.length - path.extname(name).length);
+
+  let sheet = db.prepare('SELECT * FROM sheets WHERE path = ?').get(relPath);
+  if (!sheet) {
+    const id = db
+      .prepare('INSERT INTO sheets (class_id, section_id, kind, path, title, sort) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(cls.id, section.id, 'pdf', relPath, stripNumber(base), name).lastInsertRowid;
+    sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(id);
+  } else if (sheet.removed) {
+    db.prepare('UPDATE sheets SET removed = 0 WHERE id = ?').run(sheet.id);
+  }
+
+  const current = sheet.current_version_id
+    ? db.prepare('SELECT * FROM versions WHERE id = ?').get(sheet.current_version_id)
+    : null;
+  if (current && current.hash === hash) return { changed: false, sheetId: sheet.id };
+
+  const pdfFile = `${hash}.pdf`;
+  const target = path.join(cfg.PDF_DIR, pdfFile);
+  let pdfBuf;
+  if (fs.existsSync(target)) pdfBuf = fs.readFileSync(target);
+  else {
+    pdfBuf = await convertToPdf(fullPath, buf);
+    fs.writeFileSync(target, pdfBuf);
+  }
+  const pages = await pageSizes(pdfBuf);
+  const versionId = db
+    .prepare('INSERT INTO versions (sheet_id, hash, git_commit, pdf_file, pages_json) VALUES (?, ?, ?, ?, ?)')
+    .run(sheet.id, hash, commit, pdfFile, JSON.stringify(pages)).lastInsertRowid;
+  db.prepare('UPDATE sheets SET current_version_id = ?, title = ?, section_id = ? WHERE id = ?').run(
+    versionId,
+    stripNumber(base),
+    section.id,
+    sheet.id
+  );
+  log('info', `${current ? 'Neue Version' : 'Neu'}: ${relPath} (${pages.length} Seite${pages.length === 1 ? '' : 'n'})`);
+  return { changed: true, sheetId: sheet.id };
+}
+
+let running = null;
+
+async function syncAll() {
+  if (running) return running;
+  running = (async () => {
+    const summary = { commit: null, neu: 0, aktualisiert: 0, verteilt: 0, fehler: 0 };
+    try {
+      summary.commit = (await updateRepo()) || (await currentCommit());
+    } catch (e) {
+      log('error', `git: ${e.message}`);
+      summary.fehler++;
+    }
+    if (!fs.existsSync(cfg.MATERIAL_DIR)) {
+      log('warn', `Material-Ordner ${cfg.MATERIAL_DIR} fehlt.`);
+      return summary;
+    }
+    const classes = db.prepare('SELECT * FROM classes').all();
+    const byName = new Map(classes.map((c) => [c.name.toLowerCase(), c]));
+    const seen = new Set();
+
+    for (const classDir of listDir(cfg.MATERIAL_DIR).filter((d) => d.isDirectory())) {
+      const cls = byName.get(classDir.name.toLowerCase());
+      if (!cls) {
+        log('warn', `Ordner "${classDir.name}" passt zu keiner Klasse – bitte Klasse mit diesem Namen anlegen.`);
+        continue;
+      }
+      const classPath = path.join(cfg.MATERIAL_DIR, classDir.name);
+      const entries = [];
+      for (const d of listDir(classPath)) {
+        if (d.isDirectory()) {
+          for (const f of listDir(path.join(classPath, d.name))) {
+            if (f.isFile()) entries.push({ folder: d.name, file: f.name });
+          }
+        } else if (d.isFile()) entries.push({ folder: '', file: d.name });
+      }
+      for (const { folder, file } of entries) {
+        const ext = path.extname(file).toLowerCase();
+        if (![...PDF_EXT, ...OFFICE_EXT].includes(ext)) continue;
+        const relPath = [classDir.name, folder, file].filter(Boolean).join('/');
+        seen.add(relPath);
+        try {
+          const section = ensureSection(cls.id, folder);
+          const existed = db.prepare('SELECT 1 FROM sheets WHERE path = ? AND current_version_id IS NOT NULL').get(relPath);
+          const r = await importFile(cls, section, path.join(classPath, folder, file), relPath, summary.commit);
+          if (r.changed) existed ? summary.aktualisiert++ : summary.neu++;
+          summary.verteilt += distributeSheet(r.sheetId);
+        } catch (e) {
+          summary.fehler++;
+          log('error', `${relPath}: ${e.message}`);
+        }
+      }
+    }
+
+    // Aus dem Repo entfernte Blätter ausblenden (Schülerkopien bleiben erhalten).
+    const stale = db.prepare("SELECT id, path FROM sheets WHERE kind = 'pdf' AND removed = 0 AND path IS NOT NULL").all();
+    for (const s of stale) {
+      if (!seen.has(s.path)) {
+        db.prepare('UPDATE sheets SET removed = 1 WHERE id = ?').run(s.id);
+        log('info', `Entfernt: ${s.path}`);
+      }
+    }
+    log(
+      'info',
+      `Abgleich fertig${summary.commit ? ` (Commit ${summary.commit})` : ''}: ${summary.neu} neu, ${summary.aktualisiert} aktualisiert, ${summary.verteilt} Kopien verteilt, ${summary.fehler} Fehler`
+    );
+    return summary;
+  })();
+  try {
+    return await running;
+  } finally {
+    running = null;
+  }
+}
+
+function startTimer() {
+  if (cfg.SYNC_INTERVAL_MIN > 0) {
+    setInterval(() => syncAll().catch((e) => log('error', e.message)), cfg.SYNC_INTERVAL_MIN * 60e3).unref();
+  }
+}
+
+// GitHub/Gitea-Webhook: Signatur X-Hub-Signature-256 prüfen.
+function verifyWebhook(rawBody, signature) {
+  if (!cfg.WEBHOOK_SECRET) return false;
+  if (!signature) return false;
+  const expected = 'sha256=' + crypto.createHmac('sha256', cfg.WEBHOOK_SECRET).update(rawBody).digest('hex');
+  const a = Buffer.from(expected);
+  const b = Buffer.from(String(signature));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+module.exports = { syncAll, startTimer, distributeSheet, distributeToClass, verifyWebhook, log };

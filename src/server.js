@@ -1,0 +1,536 @@
+// Heft – Online-Notizbuch (Prototyp)
+const fs = require('fs');
+const path = require('path');
+const express = require('express');
+const cookieParser = require('cookie-parser');
+const cfg = require('./config');
+const db = require('./db');
+const auth = require('./auth');
+const sync = require('./sync');
+const { exportCopy, exportHeft } = require('./export');
+
+const app = express();
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+
+// Webhook braucht den Rohtext für die Signaturprüfung, deshalb vor express.json().
+app.post('/api/webhook', express.raw({ type: '*/*', limit: '2mb' }), (req, res) => {
+  if (!sync.verifyWebhook(req.body, req.get('x-hub-signature-256'))) {
+    return res.status(401).json({ error: 'Signatur ungültig oder WEBHOOK_SECRET nicht gesetzt.' });
+  }
+  sync.syncAll().catch((e) => sync.log('error', e.message));
+  res.json({ ok: true });
+});
+
+app.use(express.json({ limit: '15mb' }));
+app.use(cookieParser());
+app.use(auth.loadUser);
+
+const api = express.Router();
+app.use('/api', api);
+
+// ---------- Hilfsfunktionen ----------
+const now = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
+
+function bad(res, code, msg) {
+  res.status(code).json({ error: msg });
+}
+
+function makeUsername(displayName) {
+  const map = { ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss', Ä: 'ae', Ö: 'oe', Ü: 'ue', ı: 'i', İ: 'i' };
+  let base = displayName
+    .trim()
+    .replace(/[äöüßÄÖÜıİ]/g, (c) => map[c])
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, '.')
+    .replace(/[^a-z0-9.\-]/g, '')
+    .replace(/\.+/g, '.')
+    .replace(/^\.|\.$/g, '');
+  if (!base) base = 'schueler';
+  let name = base;
+  for (let i = 2; db.prepare('SELECT 1 FROM users WHERE username = ?').get(name); i++) name = `${base}${i}`;
+  return name;
+}
+
+function setStatus(copyId, from, to, userId) {
+  const col = { begonnen: 'started_at', abgegeben: 'submitted_at', korrigiert: 'corrected_at' }[to];
+  const sets = ['status = ?'];
+  const args = [to];
+  if (col) {
+    sets.push(`${col} = ?`);
+    args.push(now());
+  }
+  db.prepare(`UPDATE copies SET ${sets.join(', ')} WHERE id = ?`).run(...args, copyId);
+  db.prepare('INSERT INTO events (copy_id, from_status, to_status, by_user, at) VALUES (?, ?, ?, ?, ?)').run(
+    copyId,
+    from,
+    to,
+    userId,
+    now()
+  );
+}
+
+function classOr404(req, res) {
+  const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(Number(req.params.id));
+  if (!cls) {
+    bad(res, 404, 'Klasse nicht gefunden.');
+    return null;
+  }
+  if (!auth.memberOfClass(req.user, cls.id)) {
+    bad(res, 403, 'Kein Zugriff auf diese Klasse.');
+    return null;
+  }
+  return cls;
+}
+
+function sendPdf(res, buf, filename) {
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
+  res.send(buf);
+}
+
+const safeName = (s) => String(s).replace(/[\\/:*?"<>|]+/g, '-').trim();
+
+// ---------- Anmeldung ----------
+api.post('/login', auth.login);
+api.post('/logout', auth.logout);
+api.get('/me', auth.requireUser, (req, res) => res.json({ user: auth.publicUser(req.user) }));
+api.post('/me/password', auth.requireUser, (req, res) => {
+  const { oldPassword = '', newPassword = '' } = req.body || {};
+  const bcrypt = require('bcryptjs');
+  if (!bcrypt.compareSync(String(oldPassword), req.user.pw_hash)) return bad(res, 400, 'Altes Passwort stimmt nicht.');
+  if (String(newPassword).length < 8) return bad(res, 400, 'Das neue Passwort braucht mindestens 8 Zeichen.');
+  db.prepare('UPDATE users SET pw_hash = ? WHERE id = ?').run(auth.hashPassword(String(newPassword)), req.user.id);
+  res.json({ ok: true });
+});
+
+// ---------- Lehrkräfte (Admin) ----------
+api.get('/teachers', auth.requireTeacher, (_req, res) => {
+  res.json(
+    db.prepare("SELECT id, username, display_name AS displayName, role FROM users WHERE role IN ('teacher','admin') AND active = 1 ORDER BY display_name").all()
+  );
+});
+
+api.post('/teachers', auth.requireAdmin, (req, res) => {
+  const displayName = String(req.body?.displayName || '').trim();
+  if (!displayName) return bad(res, 400, 'Name fehlt.');
+  const username = String(req.body?.username || '').trim() || makeUsername(displayName);
+  if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) return bad(res, 400, 'Benutzername vergeben.');
+  const password = auth.randomPassword();
+  db.prepare("INSERT INTO users (username, display_name, role, pw_hash) VALUES (?, ?, 'teacher', ?)").run(
+    username,
+    displayName,
+    auth.hashPassword(password)
+  );
+  res.json({ username, displayName, password });
+});
+
+api.post('/users/:id/reset-password', auth.requireTeacher, (req, res) => {
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(req.params.id));
+  if (!user) return bad(res, 404, 'Benutzer nicht gefunden.');
+  let allowed = req.user.role === 'admin';
+  if (!allowed && user.role === 'student') {
+    const classes = db.prepare("SELECT class_id FROM memberships WHERE user_id = ? AND role = 'student'").all(user.id);
+    allowed = classes.some((c) => auth.teachesClass(req.user, c.class_id));
+  }
+  if (!allowed) return bad(res, 403, 'Kein Zugriff.');
+  const password = auth.randomPassword();
+  db.prepare('UPDATE users SET pw_hash = ? WHERE id = ?').run(auth.hashPassword(password), user.id);
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+  res.json({ username: user.username, displayName: user.display_name, password });
+});
+
+// ---------- Klassen ----------
+api.get('/classes', auth.requireUser, (req, res) => {
+  const rows =
+    req.user.role === 'admin'
+      ? db.prepare("SELECT c.*, 'teacher' AS my_role FROM classes c ORDER BY c.name").all()
+      : db
+          .prepare('SELECT c.*, m.role AS my_role FROM classes c JOIN memberships m ON m.class_id = c.id WHERE m.user_id = ? ORDER BY c.name')
+          .all(req.user.id);
+  res.json(
+    rows.map((c) => ({
+      id: c.id,
+      name: c.name,
+      schoolYear: c.school_year,
+      myRole: c.my_role,
+      students: db.prepare("SELECT COUNT(*) n FROM memberships WHERE class_id = ? AND role = 'student'").get(c.id).n,
+      teachers: db
+        .prepare("SELECT u.display_name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.class_id = ? AND m.role = 'teacher' ORDER BY u.display_name")
+        .all(c.id)
+        .map((t) => t.display_name),
+    }))
+  );
+});
+
+api.post('/classes', auth.requireTeacher, (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (!/^[\wÄÖÜäöüß.\- ]{1,40}$/.test(name)) return bad(res, 400, 'Bitte einen Klassennamen wie im Material-Repo angeben (z. B. TAI11).');
+  if (db.prepare('SELECT 1 FROM classes WHERE name = ?').get(name)) return bad(res, 400, 'Diese Klasse gibt es schon.');
+  const id = db.prepare('INSERT INTO classes (name, school_year) VALUES (?, ?)').run(name, String(req.body?.schoolYear || '')).lastInsertRowid;
+  if (req.user.role !== 'admin' || req.body?.joinAsTeacher !== false) {
+    db.prepare("INSERT INTO memberships (user_id, class_id, role) VALUES (?, ?, 'teacher')").run(req.user.id, id);
+  }
+  // Material für die neue Klasse gleich übernehmen
+  sync.syncAll().catch((e) => sync.log('error', e.message));
+  res.json({ id, name });
+});
+
+api.get('/classes/:id/members', auth.requireTeacher, (req, res) => {
+  const cls = classOr404(req, res);
+  if (!cls) return;
+  if (!auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Kein Zugriff.');
+  res.json(
+    db
+      .prepare(
+        `SELECT u.id, u.username, u.display_name AS displayName, m.role FROM memberships m JOIN users u ON u.id = m.user_id
+         WHERE m.class_id = ? ORDER BY m.role DESC, u.display_name`
+      )
+      .all(cls.id)
+  );
+});
+
+// Schüler anlegen: eine Zeile je Schüler ("Vorname Nachname").
+api.post('/classes/:id/students', auth.requireTeacher, (req, res) => {
+  const cls = classOr404(req, res);
+  if (!cls) return;
+  if (!auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Kein Zugriff.');
+  const names = String(req.body?.names || '')
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!names.length) return bad(res, 400, 'Keine Namen angegeben.');
+  const created = [];
+  const tx = db.transaction(() => {
+    for (const displayName of names.slice(0, 200)) {
+      const username = makeUsername(displayName);
+      const password = auth.randomPassword();
+      const id = db
+        .prepare("INSERT INTO users (username, display_name, role, pw_hash) VALUES (?, ?, 'student', ?)")
+        .run(username, displayName, auth.hashPassword(password)).lastInsertRowid;
+      db.prepare("INSERT INTO memberships (user_id, class_id, role) VALUES (?, ?, 'student')").run(id, cls.id);
+      created.push({ displayName, username, password });
+    }
+  });
+  tx();
+  sync.distributeToClass(cls.id);
+  res.json({ created });
+});
+
+// Kollegin/Kollegen zur Klasse hinzufügen (gemeinsame Klassen).
+api.post('/classes/:id/teachers', auth.requireTeacher, (req, res) => {
+  const cls = classOr404(req, res);
+  if (!cls) return;
+  if (!auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Kein Zugriff.');
+  const t = db.prepare("SELECT * FROM users WHERE username = ? AND role IN ('teacher','admin')").get(String(req.body?.username || '').trim());
+  if (!t) return bad(res, 404, 'Lehrkraft nicht gefunden.');
+  db.prepare("INSERT OR IGNORE INTO memberships (user_id, class_id, role) VALUES (?, ?, 'teacher')").run(t.id, cls.id);
+  res.json({ ok: true });
+});
+
+api.delete('/classes/:id/members/:userId', auth.requireTeacher, (req, res) => {
+  const cls = classOr404(req, res);
+  if (!cls) return;
+  if (!auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Kein Zugriff.');
+  db.prepare('DELETE FROM memberships WHERE class_id = ? AND user_id = ?').run(cls.id, Number(req.params.userId));
+  res.json({ ok: true });
+});
+
+// Notizbuch-Struktur: Abschnitte mit Blättern (Lehrkraft) bzw. eigenen Kopien (Schüler).
+api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
+  const cls = classOr404(req, res);
+  if (!cls) return;
+  const teacher = auth.teachesClass(req.user, cls.id);
+  const sections = db.prepare('SELECT * FROM sections WHERE class_id = ? ORDER BY CASE area WHEN \'eigene\' THEN 2 WHEN \'lehrer\' THEN 1 ELSE 0 END, sort').all(cls.id);
+  const result = [];
+  for (const sec of sections) {
+    if (sec.area === 'lehrer' && !teacher) continue;
+    let items;
+    if (teacher) {
+      if (sec.area === 'eigene') continue;
+      items = db
+        .prepare(
+          `SELECT s.id, s.title, s.path, v.git_commit AS gitCommit, v.created_at AS versionAt,
+             (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id) AS copies,
+             (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'abgegeben') AS submitted,
+             (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'korrigiert') AS corrected
+           FROM sheets s LEFT JOIN versions v ON v.id = s.current_version_id
+           WHERE s.section_id = ? AND s.removed = 0 AND s.kind = 'pdf' ORDER BY s.sort, s.id`
+        )
+        .all(sec.id);
+    } else {
+      items = db
+        .prepare(
+          `SELECT c.id AS copyId, s.id, s.title, s.kind, c.status, c.update_available AS updateAvailable,
+                  c.submitted_at AS submittedAt, c.corrected_at AS correctedAt
+           FROM copies c JOIN sheets s ON s.id = c.sheet_id
+           WHERE s.section_id = ? AND c.student_id = ? ORDER BY s.sort, s.id`
+        )
+        .all(sec.id, req.user.id);
+    }
+    if (items.length || sec.area === 'eigene') result.push({ id: sec.id, title: sec.title, area: sec.area, items });
+  }
+  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year }, teacher, sections: result });
+});
+
+// Leere Seite (kariert/liniert/blanko) im eigenen Heft anlegen.
+api.post('/classes/:id/blank', auth.requireUser, (req, res) => {
+  const cls = classOr404(req, res);
+  if (!cls) return;
+  const member = db.prepare("SELECT 1 FROM memberships WHERE class_id = ? AND user_id = ? AND role = 'student'").get(cls.id, req.user.id);
+  if (!member) return bad(res, 403, 'Nur Schüler haben ein eigenes Heft.');
+  const template = ['kariert', 'liniert', 'blanko'].includes(req.body?.template) ? req.body.template : 'kariert';
+  const title = String(req.body?.title || '').trim().slice(0, 80) || `Notizen ${new Date().toLocaleDateString('de-DE')}`;
+  let sec = db.prepare("SELECT * FROM sections WHERE class_id = ? AND folder = '__eigene__'").get(cls.id);
+  if (!sec) {
+    const id = db
+      .prepare("INSERT INTO sections (class_id, folder, title, area, sort) VALUES (?, '__eigene__', 'Eigene Seiten', 'eigene', 'zzz')")
+      .run(cls.id).lastInsertRowid;
+    sec = { id };
+  }
+  const sheetId = db
+    .prepare("INSERT INTO sheets (class_id, section_id, kind, title, sort, template, owner_id) VALUES (?, ?, 'blank', ?, ?, ?, ?)")
+    .run(cls.id, sec.id, title, now(), template, req.user.id).lastInsertRowid;
+  const copyId = db
+    .prepare("INSERT INTO copies (sheet_id, student_id, status) VALUES (?, ?, 'begonnen')")
+    .run(sheetId, req.user.id).lastInsertRowid;
+  res.json({ copyId });
+});
+
+// Statusmatrix: Schüler × Blätter
+api.get('/classes/:id/matrix', auth.requireTeacher, (req, res) => {
+  const cls = classOr404(req, res);
+  if (!cls) return;
+  if (!auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Kein Zugriff.');
+  const students = db
+    .prepare("SELECT u.id, u.display_name AS name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.class_id = ? AND m.role = 'student' ORDER BY u.display_name")
+    .all(cls.id);
+  const sheets = db
+    .prepare(
+      `SELECT s.id, s.title, sec.title AS section FROM sheets s JOIN sections sec ON sec.id = s.section_id
+       WHERE s.class_id = ? AND s.kind = 'pdf' AND s.removed = 0 AND sec.area = 'bibliothek' ORDER BY sec.sort, s.sort, s.id`
+    )
+    .all(cls.id);
+  const cells = db
+    .prepare(
+      `SELECT c.id, c.sheet_id AS sheetId, c.student_id AS studentId, c.status, c.started_at AS startedAt,
+              c.submitted_at AS submittedAt, c.corrected_at AS correctedAt,
+              (SELECT updated_at FROM layers l WHERE l.copy_id = c.id AND l.kind = 'student') AS lastEdit
+       FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.class_id = ? AND s.kind = 'pdf'`
+    )
+    .all(cls.id);
+  res.json({ class: { id: cls.id, name: cls.name }, students, sheets, cells });
+});
+
+api.get('/classes/:id/heft.pdf', auth.requireUser, async (req, res) => {
+  const cls = classOr404(req, res);
+  if (!cls) return;
+  const studentId = req.query.student ? Number(req.query.student) : req.user.id;
+  if (studentId !== req.user.id && !auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Kein Zugriff.');
+  const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(studentId);
+  if (!student) return bad(res, 404, 'Schüler nicht gefunden.');
+  const buf = await exportHeft(studentId, cls.id);
+  sendPdf(res, buf, `Heft ${safeName(student.display_name)} ${safeName(cls.name)}.pdf`);
+});
+
+// ---------- Blätter (Vorschau für Lehrkräfte) ----------
+api.get('/sheets/:id', auth.requireTeacher, (req, res) => {
+  const sheet = db
+    .prepare('SELECT s.*, v.pages_json, v.git_commit FROM sheets s LEFT JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
+    .get(Number(req.params.id));
+  if (!sheet || !auth.teachesClass(req.user, sheet.class_id)) return bad(res, 404, 'Blatt nicht gefunden.');
+  const copies = db
+    .prepare(
+      `SELECT c.id, c.status, u.display_name AS name FROM copies c JOIN users u ON u.id = c.student_id
+       WHERE c.sheet_id = ? ORDER BY u.display_name`
+    )
+    .all(sheet.id);
+  res.json({
+    id: sheet.id,
+    title: sheet.title,
+    path: sheet.path,
+    gitCommit: sheet.git_commit,
+    pages: JSON.parse(sheet.pages_json || '[]'),
+    pdfUrl: `/api/sheets/${sheet.id}/file.pdf`,
+    copies,
+  });
+});
+
+api.get('/sheets/:id/file.pdf', auth.requireTeacher, (req, res) => {
+  const row = db
+    .prepare('SELECT s.class_id, v.pdf_file FROM sheets s JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
+    .get(Number(req.params.id));
+  if (!row || !auth.teachesClass(req.user, row.class_id)) return bad(res, 404, 'Nicht gefunden.');
+  res.sendFile(path.join(cfg.PDF_DIR, row.pdf_file));
+});
+
+// ---------- Schülerkopien ----------
+function copyOr404(req, res) {
+  const { copy, role } = auth.copyAccess(req.user, Number(req.params.id));
+  if (!copy) {
+    bad(res, 404, 'Blatt nicht gefunden.');
+    return {};
+  }
+  return { copy, role };
+}
+
+function readLayer(copyId, kind) {
+  const row = db.prepare('SELECT data, updated_at FROM layers WHERE copy_id = ? AND kind = ?').get(copyId, kind);
+  return row ? { data: JSON.parse(row.data), updatedAt: row.updated_at } : { data: { pages: [] }, updatedAt: null };
+}
+
+api.get('/copies/:id', auth.requireUser, (req, res) => {
+  const { copy, role } = copyOr404(req, res);
+  if (!copy) return;
+  const sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(copy.sheet_id);
+  const version = copy.version_id ? db.prepare('SELECT * FROM versions WHERE id = ?').get(copy.version_id) : null;
+  const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(copy.student_id);
+  const studentLayer = readLayer(copy.id, 'student');
+  const pages = version
+    ? JSON.parse(version.pages_json)
+    : Array.from({ length: Math.max(1, studentLayer.data.pages?.length || 1) }, () => ({ w: 595.28, h: 841.89 }));
+  res.json({
+    id: copy.id,
+    classId: copy.class_id,
+    role,
+    status: copy.status,
+    startedAt: copy.started_at,
+    submittedAt: copy.submitted_at,
+    correctedAt: copy.corrected_at,
+    updateAvailable: !!copy.update_available,
+    sheet: { id: sheet.id, title: sheet.title, kind: sheet.kind, template: sheet.template },
+    studentName: student.display_name,
+    pages,
+    pdfUrl: version ? `/api/copies/${copy.id}/file.pdf` : null,
+    layers: { student: studentLayer, teacher: readLayer(copy.id, 'teacher') },
+  });
+});
+
+api.get('/copies/:id/file.pdf', auth.requireUser, (req, res) => {
+  const { copy } = copyOr404(req, res);
+  if (!copy) return;
+  const v = db.prepare('SELECT pdf_file FROM versions WHERE id = ?').get(copy.version_id);
+  if (!v) return bad(res, 404, 'Kein PDF.');
+  res.sendFile(path.join(cfg.PDF_DIR, v.pdf_file));
+});
+
+function validLayer(data) {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.pages)) return false;
+  return data.pages.length <= 200;
+}
+
+api.put('/copies/:id/layer/:kind', auth.requireUser, (req, res) => {
+  const { copy, role } = copyOr404(req, res);
+  if (!copy) return;
+  const kind = req.params.kind;
+  if (kind !== role) return bad(res, 403, kind === 'teacher' ? 'Nur Lehrkräfte schreiben in die Korrektur-Ebene.' : 'Das ist die Ebene des Schülers.');
+  if (kind === 'student' && ['abgegeben', 'korrigiert'].includes(copy.status)) {
+    return bad(res, 409, 'Das Blatt ist abgegeben und gesperrt.');
+  }
+  if (!validLayer(req.body?.data)) return bad(res, 400, 'Ungültige Daten.');
+  const ts = now();
+  db.prepare(
+    `INSERT INTO layers (copy_id, kind, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (copy_id, kind) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by`
+  ).run(copy.id, kind, JSON.stringify(req.body.data), ts, req.user.id);
+  let status = copy.status;
+  if (kind === 'student' && status === 'offen') {
+    setStatus(copy.id, 'offen', 'begonnen', req.user.id);
+    status = 'begonnen';
+  }
+  res.json({ ok: true, updatedAt: ts, status });
+});
+
+api.post('/copies/:id/submit', auth.requireUser, (req, res) => {
+  const { copy, role } = copyOr404(req, res);
+  if (!copy) return;
+  if (role !== 'student') return bad(res, 403, 'Nur der Schüler kann abgeben.');
+  if (copy.sheet_kind === 'blank') return bad(res, 400, 'Eigene Seiten werden nicht abgegeben.');
+  if (!['offen', 'begonnen'].includes(copy.status)) return bad(res, 409, 'Schon abgegeben.');
+  setStatus(copy.id, copy.status, 'abgegeben', req.user.id);
+  res.json({ ok: true, status: 'abgegeben' });
+});
+
+api.post('/copies/:id/return', auth.requireUser, (req, res) => {
+  const { copy, role } = copyOr404(req, res);
+  if (!copy) return;
+  if (role !== 'teacher') return bad(res, 403, 'Nur Lehrkräfte.');
+  setStatus(copy.id, copy.status, 'begonnen', req.user.id);
+  res.json({ ok: true, status: 'begonnen' });
+});
+
+api.post('/copies/:id/corrected', auth.requireUser, (req, res) => {
+  const { copy, role } = copyOr404(req, res);
+  if (!copy) return;
+  if (role !== 'teacher') return bad(res, 403, 'Nur Lehrkräfte.');
+  setStatus(copy.id, copy.status, 'korrigiert', req.user.id);
+  res.json({ ok: true, status: 'korrigiert' });
+});
+
+api.post('/copies/:id/accept-update', auth.requireUser, (req, res) => {
+  const { copy, role } = copyOr404(req, res);
+  if (!copy) return;
+  if (role !== 'student') return bad(res, 403, 'Nur der Schüler.');
+  const sheet = db.prepare('SELECT current_version_id FROM sheets WHERE id = ?').get(copy.sheet_id);
+  db.prepare('UPDATE copies SET version_id = ?, update_available = 0 WHERE id = ?').run(sheet.current_version_id, copy.id);
+  res.json({ ok: true });
+});
+
+api.get('/copies/:id/history', auth.requireUser, (req, res) => {
+  const { copy } = copyOr404(req, res);
+  if (!copy) return;
+  res.json(
+    db
+      .prepare(
+        `SELECT e.from_status AS fromStatus, e.to_status AS toStatus, e.at, u.display_name AS byName
+         FROM events e LEFT JOIN users u ON u.id = e.by_user WHERE e.copy_id = ? ORDER BY e.id`
+      )
+      .all(copy.id)
+  );
+});
+
+api.get('/copies/:id/export.pdf', auth.requireUser, async (req, res) => {
+  const { copy } = copyOr404(req, res);
+  if (!copy) return;
+  const sheet = db.prepare('SELECT title FROM sheets WHERE id = ?').get(copy.sheet_id);
+  const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(copy.student_id);
+  sendPdf(res, await exportCopy(copy.id), `${safeName(sheet.title)} - ${safeName(student.display_name)}.pdf`);
+});
+
+// ---------- Material-Abgleich ----------
+api.post('/sync', auth.requireTeacher, async (_req, res) => {
+  res.json(await sync.syncAll());
+});
+
+api.get('/sync/log', auth.requireTeacher, (_req, res) => {
+  res.json({
+    repo: cfg.MATERIAL_REPO_URL || null,
+    dir: cfg.MATERIAL_DIR,
+    intervalMin: cfg.SYNC_INTERVAL_MIN,
+    webhook: !!cfg.WEBHOOK_SECRET,
+    log: db.prepare('SELECT at, level, message FROM sync_log ORDER BY id DESC LIMIT 60').all(),
+  });
+});
+
+api.use((req, res) => bad(res, 404, 'Unbekannte Adresse.'));
+
+// ---------- Oberfläche ----------
+app.use('/vendor/pdfjs', express.static(path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'build')));
+app.use(express.static(path.join(__dirname, '..', 'public')));
+app.use((req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
+
+app.use((err, _req, res, _next) => {
+  console.error(err);
+  bad(res, 500, 'Interner Fehler: ' + err.message);
+});
+
+auth.ensureAdmin();
+app.listen(cfg.PORT, () => {
+  console.log(`Heft läuft auf Port ${cfg.PORT}`);
+  sync.syncAll().catch((e) => sync.log('error', e.message));
+  sync.startTimer();
+});
+
+module.exports = app;
