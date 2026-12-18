@@ -25,7 +25,8 @@ module.exports = {
   GOTENBERG_URL: process.env.GOTENBERG_URL || 'http://gotenberg:3000',
 
   ADMIN_USER: process.env.ADMIN_USER || 'admin',
-  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || '',
+  // Startpasswort des Admins ist "lehrer" (nach dem ersten Login ändern)
+  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'lehrer',
   SESSION_DAYS: Number(process.env.SESSION_DAYS || 30),
   COOKIE_SECURE: process.env.COOKIE_SECURE === 'true',
 };

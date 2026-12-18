@@ -136,13 +136,13 @@ function copyAccess(user, copyId) {
 function ensureAdmin() {
   const count = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
   if (count > 0) return;
-  const pw = cfg.ADMIN_PASSWORD || randomPassword();
+  const pw = cfg.ADMIN_PASSWORD;
   db.prepare(
     "INSERT INTO users (username, display_name, role, pw_hash) VALUES (?, 'Administrator', 'admin', ?)"
   ).run(cfg.ADMIN_USER, hashPassword(pw));
   console.log('================================================');
   console.log(` Erster Start: Admin-Konto "${cfg.ADMIN_USER}" angelegt.`);
-  if (!cfg.ADMIN_PASSWORD) console.log(` Passwort: ${pw}   (bitte nach dem ersten Login ändern)`);
+  console.log(` Startpasswort: ${pw}   (bitte nach dem ersten Login ändern)`);
   console.log('================================================');
 }
 
