@@ -1,0 +1,122 @@
+// SQLite-Datenbank mit dem Datenmodell aus dem Konzept (vereinfacht für den Prototyp).
+const fs = require('fs');
+const Database = require('better-sqlite3');
+const cfg = require('./config');
+
+fs.mkdirSync(cfg.DATA_DIR, { recursive: true });
+fs.mkdirSync(cfg.PDF_DIR, { recursive: true });
+
+const db = new Database(cfg.DB_FILE);
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  display_name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('admin','teacher','student')),
+  pw_hash TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS classes (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,           -- entspricht dem Ordnernamen im Material-Repo
+  school_year TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS memberships (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('teacher','student')),
+  PRIMARY KEY (user_id, class_id)
+);
+
+-- area: 'bibliothek' (Arbeitsblätter für alle), 'lehrer' (nur Lehrkräfte), 'eigene' (leere Seiten der Schüler)
+CREATE TABLE IF NOT EXISTS sections (
+  id INTEGER PRIMARY KEY,
+  class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  folder TEXT NOT NULL,
+  title TEXT NOT NULL,
+  area TEXT NOT NULL DEFAULT 'bibliothek',
+  sort TEXT NOT NULL DEFAULT '',
+  UNIQUE (class_id, folder)
+);
+
+-- kind: 'pdf' (aus dem Repo) oder 'blank' (leere Seite eines Schülers)
+CREATE TABLE IF NOT EXISTS sheets (
+  id INTEGER PRIMARY KEY,
+  class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  section_id INTEGER NOT NULL REFERENCES sections(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'pdf',
+  path TEXT UNIQUE,
+  title TEXT NOT NULL,
+  sort TEXT NOT NULL DEFAULT '',
+  template TEXT,
+  owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  current_version_id INTEGER,
+  removed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS versions (
+  id INTEGER PRIMARY KEY,
+  sheet_id INTEGER NOT NULL REFERENCES sheets(id) ON DELETE CASCADE,
+  hash TEXT NOT NULL,
+  git_commit TEXT,
+  pdf_file TEXT NOT NULL,
+  pages_json TEXT NOT NULL,            -- [{w,h}] in PDF-Punkten
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS copies (
+  id INTEGER PRIMARY KEY,
+  sheet_id INTEGER NOT NULL REFERENCES sheets(id) ON DELETE CASCADE,
+  student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  version_id INTEGER REFERENCES versions(id),
+  status TEXT NOT NULL DEFAULT 'offen' CHECK (status IN ('offen','begonnen','abgegeben','korrigiert')),
+  started_at TEXT,
+  submitted_at TEXT,
+  corrected_at TEXT,
+  update_available INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (sheet_id, student_id)
+);
+
+-- kind: 'student' (Schülerebene inkl. Notizfläche) oder 'teacher' (Korrektur-Ebene)
+CREATE TABLE IF NOT EXISTS layers (
+  copy_id INTEGER NOT NULL REFERENCES copies(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('student','teacher')),
+  data TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_by INTEGER REFERENCES users(id),
+  PRIMARY KEY (copy_id, kind)
+);
+
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY,
+  copy_id INTEGER NOT NULL REFERENCES copies(id) ON DELETE CASCADE,
+  from_status TEXT,
+  to_status TEXT NOT NULL,
+  by_user INTEGER REFERENCES users(id),
+  at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS sync_log (
+  id INTEGER PRIMARY KEY,
+  at TEXT NOT NULL DEFAULT (datetime('now')),
+  level TEXT NOT NULL,
+  message TEXT NOT NULL
+);
+`);
+
+module.exports = db;

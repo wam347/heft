@@ -1,0 +1,256 @@
+// PDF-Export: Schreibebenen werden ins Blatt "eingebrannt", die Notizfläche verbreitert die Seite.
+const fs = require('fs');
+const path = require('path');
+const { PDFDocument, rgb } = require('pdf-lib');
+const fontkit = require('@pdf-lib/fontkit');
+const db = require('./db');
+const cfg = require('./config');
+
+const FONT_DIR = path.dirname(require.resolve('dejavu-fonts-ttf/package.json'));
+const FONT = fs.readFileSync(path.join(FONT_DIR, 'ttf', 'DejaVuSans.ttf'));
+const FONT_BOLD = fs.readFileSync(path.join(FONT_DIR, 'ttf', 'DejaVuSans-Bold.ttf'));
+
+const A4 = { w: 595.28, h: 841.89 };
+const LINE = 1.25; // Zeilenhöhe der Textfelder (wie im Browser)
+
+function hexToRgb(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return rgb(0, 0, 0);
+  const n = parseInt(m[1], 16);
+  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+}
+
+function strokeToSvgPath(pts) {
+  if (!pts || pts.length < 2) return null;
+  const p = [];
+  for (let i = 0; i < pts.length; i += 2) p.push([pts[i], pts[i + 1]]);
+  if (p.length === 1) return `M ${p[0][0]} ${p[0][1]} L ${p[0][0] + 0.1} ${p[0][1] + 0.1}`;
+  let d = `M ${p[0][0]} ${p[0][1]}`;
+  for (let i = 1; i < p.length - 1; i++) {
+    const mx = (p[i][0] + p[i + 1][0]) / 2;
+    const my = (p[i][1] + p[i + 1][1]) / 2;
+    d += ` Q ${p[i][0]} ${p[i][1]} ${mx} ${my}`;
+  }
+  const last = p[p.length - 1];
+  d += ` L ${last[0]} ${last[1]}`;
+  return d;
+}
+
+function layerData(copyId, kind) {
+  const row = db.prepare('SELECT data FROM layers WHERE copy_id = ? AND kind = ?').get(copyId, kind);
+  if (!row) return { pages: [] };
+  try {
+    return JSON.parse(row.data);
+  } catch {
+    return { pages: [] };
+  }
+}
+
+// Wie weit reicht der Inhalt rechts über die Seite hinaus?
+function usedNotesWidth(pageW, ...pageLayers) {
+  let maxX = pageW;
+  for (const pl of pageLayers) {
+    if (!pl) continue;
+    for (const s of pl.strokes || []) {
+      for (let i = 0; i < (s.pts || []).length; i += 2) maxX = Math.max(maxX, s.pts[i] + (s.w || 2));
+    }
+    for (const t of pl.texts || []) {
+      const lines = String(t.t || '').split('\n');
+      const longest = Math.max(...lines.map((l) => l.length));
+      maxX = Math.max(maxX, t.x + longest * (t.s || 12) * 0.6);
+    }
+  }
+  return maxX > pageW + 1 ? Math.ceil(maxX - pageW + 24) : 0;
+}
+
+function drawTemplate(page, template, x0, w, h) {
+  const grey = rgb(0.82, 0.85, 0.9);
+  if (template === 'kariert') {
+    for (let x = x0 + 14.17; x < x0 + w; x += 14.17) page.drawLine({ start: { x, y: 0 }, end: { x, y: h }, thickness: 0.4, color: grey });
+    for (let y = 14.17; y < h; y += 14.17) page.drawLine({ start: { x: x0, y }, end: { x: x0 + w, y }, thickness: 0.4, color: grey });
+  } else if (template === 'liniert') {
+    for (let y = h - 70; y > 40; y -= 24) page.drawLine({ start: { x: x0 + 40, y }, end: { x: x0 + w - 40, y }, thickness: 0.5, color: grey });
+  }
+}
+
+function drawLayer(page, pl, pageH, font) {
+  if (!pl) return;
+  for (const s of pl.strokes || []) {
+    const d = strokeToSvgPath(s.pts);
+    if (!d) continue;
+    page.drawSvgPath(d, {
+      x: 0,
+      y: pageH,
+      borderColor: hexToRgb(s.c),
+      borderWidth: s.w || 2,
+      borderOpacity: s.a ?? 1,
+      borderLineCap: 1,
+    });
+  }
+  for (const t of pl.texts || []) {
+    const size = t.s || 12;
+    String(t.t || '')
+      .split('\n')
+      .forEach((line, i) => {
+        if (!line) return;
+        page.drawText(line, {
+          x: t.x + 2,
+          y: pageH - (t.y + 2 + size * 0.95 + i * size * LINE),
+          size,
+          font,
+          color: hexToRgb(t.c),
+        });
+      });
+  }
+}
+
+// Hängt die Seiten einer Kopie an das Zieldokument an. Gibt die Anzahl Seiten zurück.
+async function appendCopy(out, copyId, fonts) {
+  const copy = db
+    .prepare(
+      `SELECT c.*, s.kind, s.template, v.pdf_file, v.pages_json FROM copies c
+       JOIN sheets s ON s.id = c.sheet_id LEFT JOIN versions v ON v.id = c.version_id WHERE c.id = ?`
+    )
+    .get(copyId);
+  if (!copy) return 0;
+  const student = layerData(copyId, 'student');
+  const teacher = layerData(copyId, 'teacher');
+
+  let srcPages = [];
+  let sizes;
+  if (copy.kind === 'pdf' && copy.pdf_file) {
+    const src = await PDFDocument.load(fs.readFileSync(path.join(cfg.PDF_DIR, copy.pdf_file)), { ignoreEncryption: true });
+    srcPages = await out.embedPdf(src, src.getPageIndices());
+    sizes = JSON.parse(copy.pages_json);
+  } else {
+    const n = Math.max(1, student.pages?.length || 1, teacher.pages?.length || 1);
+    sizes = Array.from({ length: n }, () => A4);
+  }
+
+  sizes.forEach((size, i) => {
+    const sp = student.pages?.[i];
+    const tp = teacher.pages?.[i];
+    const notesW = usedNotesWidth(size.w, sp, tp);
+    const page = out.addPage([size.w + notesW, size.h]);
+    if (srcPages[i]) page.drawPage(srcPages[i], { x: 0, y: 0, width: size.w, height: size.h });
+    else drawTemplate(page, copy.template, 0, size.w, size.h);
+    if (notesW) {
+      page.drawLine({
+        start: { x: size.w, y: 0 },
+        end: { x: size.w, y: size.h },
+        thickness: 0.75,
+        color: rgb(0.75, 0.78, 0.84),
+      });
+    }
+    drawLayer(page, sp, size.h, fonts.regular);
+    drawLayer(page, tp, size.h, fonts.regular);
+  });
+  return sizes.length;
+}
+
+async function newDoc() {
+  const out = await PDFDocument.create();
+  out.registerFontkit(fontkit);
+  const fonts = {
+    regular: await out.embedFont(FONT, { subset: true }),
+    bold: await out.embedFont(FONT_BOLD, { subset: true }),
+  };
+  return { out, fonts };
+}
+
+async function exportCopy(copyId) {
+  const { out, fonts } = await newDoc();
+  await appendCopy(out, copyId, fonts);
+  return Buffer.from(await out.save());
+}
+
+const STATUS = { offen: 'offen', begonnen: 'begonnen', abgegeben: 'abgegeben', korrigiert: 'korrigiert' };
+
+// Das ganze Heft eines Schülers in einer Klasse: Deckblatt mit Inhaltsverzeichnis, dann alle Blätter.
+async function exportHeft(studentId, classId) {
+  const student = db.prepare('SELECT * FROM users WHERE id = ?').get(studentId);
+  const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(classId);
+  const copies = db
+    .prepare(
+      `SELECT c.id, c.status, s.title, sec.title AS section, sec.sort AS ssort, s.sort, s.kind,
+              v.pages_json
+       FROM copies c JOIN sheets s ON s.id = c.sheet_id JOIN sections sec ON sec.id = s.section_id
+       LEFT JOIN versions v ON v.id = c.version_id
+       WHERE c.student_id = ? AND s.class_id = ?
+       ORDER BY CASE sec.area WHEN 'eigene' THEN 1 ELSE 0 END, sec.sort, s.sort, s.id`
+    )
+    .all(studentId, classId);
+
+  const { out, fonts } = await newDoc();
+  const pageCount = (c) => {
+    if (c.pages_json) return JSON.parse(c.pages_json).length;
+    const sp = layerData(c.id, 'student').pages || [];
+    return Math.max(1, sp.length);
+  };
+
+  // Inhaltsverzeichnis vorbereiten
+  const perPage = 34;
+  const tocEntries = [];
+  let lastSection = null;
+  for (const c of copies) {
+    if (c.section !== lastSection) {
+      tocEntries.push({ heading: c.section });
+      lastSection = c.section;
+    }
+    tocEntries.push({ copy: c });
+  }
+  const tocPages = Math.max(1, Math.ceil(tocEntries.length / perPage));
+  let pageNo = tocPages + 1;
+  for (const e of tocEntries) {
+    if (e.copy) {
+      e.page = pageNo;
+      pageNo += pageCount(e.copy);
+    }
+  }
+
+  const ink = rgb(0.1, 0.12, 0.16);
+  const quiet = rgb(0.4, 0.43, 0.48);
+  for (let p = 0; p < tocPages; p++) {
+    const page = out.addPage([A4.w, A4.h]);
+    let y = A4.h - 70;
+    if (p === 0) {
+      page.drawText('Heft', { x: 56, y, size: 28, font: fonts.bold, color: ink });
+      y -= 30;
+      page.drawText(`${student.display_name} · ${cls.name}${cls.school_year ? ' · ' + cls.school_year : ''}`, {
+        x: 56, y, size: 13, font: fonts.regular, color: ink,
+      });
+      y -= 18;
+      page.drawText(`Exportiert am ${new Date().toLocaleDateString('de-DE')}`, { x: 56, y, size: 10, font: fonts.regular, color: quiet });
+      y -= 36;
+      page.drawText('Inhalt', { x: 56, y, size: 14, font: fonts.bold, color: ink });
+      y -= 24;
+    }
+    for (const e of tocEntries.slice(p * perPage, (p + 1) * perPage)) {
+      if (e.heading) {
+        y -= 6;
+        page.drawText(e.heading, { x: 56, y, size: 11.5, font: fonts.bold, color: ink });
+      } else {
+        const title = e.copy.title.length > 60 ? e.copy.title.slice(0, 59) + '…' : e.copy.title;
+        page.drawText(title, { x: 70, y, size: 10.5, font: fonts.regular, color: ink });
+        page.drawText(STATUS[e.copy.status] || '', { x: 400, y, size: 9, font: fonts.regular, color: quiet });
+        const num = String(e.page);
+        page.drawText(num, { x: A4.w - 56 - fonts.regular.widthOfTextAtSize(num, 10.5), y, size: 10.5, font: fonts.regular, color: ink });
+      }
+      y -= 18;
+    }
+  }
+
+  for (const c of copies) await appendCopy(out, c.id, fonts);
+
+  // Seitenzahlen unten rechts
+  const total = out.getPageCount();
+  out.getPages().forEach((page, i) => {
+    const t = `${i + 1} / ${total}`;
+    page.drawText(t, { x: page.getWidth() - 40 - fonts.regular.widthOfTextAtSize(t, 8), y: 16, size: 8, font: fonts.regular, color: quiet });
+  });
+  out.setTitle(`Heft ${student.display_name} – ${cls.name}`);
+  out.setAuthor(student.display_name);
+  return Buffer.from(await out.save());
+}
+
+module.exports = { exportCopy, exportHeft };

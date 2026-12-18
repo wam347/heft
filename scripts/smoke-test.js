@@ -1,0 +1,196 @@
+// Durchlauf der wichtigsten Abläufe gegen einen frisch gestarteten Server.
+// Aufruf: npm test
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const assert = require('assert');
+
+const PORT = 3900 + Math.floor(Math.random() * 90);
+const BASE = `http://127.0.0.1:${PORT}`;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'heft-test-'));
+const material = path.join(tmp, 'material');
+fs.cpSync(path.join(__dirname, '..', 'beispiel-material'), material, { recursive: true });
+
+const server = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], {
+  env: { ...process.env, PORT, DATA_DIR: path.join(tmp, 'data'), MATERIAL_DIR: material, ADMIN_PASSWORD: 'admin-passwort', SYNC_INTERVAL_MIN: '0', WEBHOOK_SECRET: 'geheim' },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let serverLog = '';
+server.stdout.on('data', (d) => (serverLog += d));
+server.stderr.on('data', (d) => (serverLog += d));
+
+function client() {
+  let cookie = '';
+  return async function call(p, { method, body, raw } = {}) {
+    const res = await fetch(BASE + p, {
+      method: method || (body ? 'POST' : 'GET'),
+      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const set = res.headers.get('set-cookie');
+    if (set) cookie = set.split(';')[0];
+    if (raw) return { status: res.status, buf: Buffer.from(await res.arrayBuffer()) };
+    const data = await res.json().catch(() => ({}));
+    return { ...data, code: res.status, _data: data };
+  };
+}
+
+async function waitForServer() {
+  for (let i = 0; i < 50; i++) {
+    try {
+      await fetch(BASE + '/api/me');
+      return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+  throw new Error('Server startet nicht:\n' + serverLog);
+}
+
+const step = (t) => console.log('✓', t);
+
+(async () => {
+  await waitForServer();
+  const admin = client();
+  assert.equal((await admin('/api/login', { body: { username: 'admin', password: 'falsch' } })).code, 401);
+  assert.equal((await admin('/api/login', { body: { username: 'admin', password: 'admin-passwort' } })).code, 200);
+  step('Admin-Login');
+
+  const t = await admin('/api/teachers', { body: { displayName: 'Marcus Walinski' } });
+  assert.equal(t.username, 'marcus.walinski');
+  const t2 = await admin('/api/teachers', { body: { displayName: 'Anna Huber' } });
+  step('Lehrkräfte angelegt');
+
+  const teacher = client();
+  assert.equal((await teacher('/api/login', { body: { username: t.username, password: t.password } })).code, 200);
+  const cls = await teacher('/api/classes', { body: { name: 'TAI11', schoolYear: '2026/27' } });
+  assert.ok(cls.id);
+  const st = await teacher(`/api/classes/${cls.id}/students`, { body: { names: 'Olena Kovalenko\nMehmet Yılmaz\nÖzge Şahin' } });
+  assert.equal(st.created.length, 3);
+  assert.equal(st.created[1].username, 'mehmet.yilmaz');
+  assert.equal(st.created[2].username, 'oezge.sahin');
+  step('Klasse und Schüler angelegt');
+
+  const s1 = await teacher('/api/sync', { body: {} });
+  assert.equal(s1.fehler, 0, serverLog);
+  const nbT = await teacher(`/api/classes/${cls.id}/notebook`);
+  const lib = nbT.sections.find((s) => s.area === 'bibliothek');
+  assert.equal(lib.title, 'LF2 Betriebssysteme');
+  assert.equal(lib.items.length, 2);
+  assert.ok(nbT.sections.some((s) => s.area === 'lehrer'));
+  step('Material abgeglichen, Bibliothek und Lehrerbereich vorhanden');
+
+  const olena = client();
+  await olena('/api/login', { body: { username: st.created[0].username, password: st.created[0].password } });
+  const nbS = await olena(`/api/classes/${cls.id}/notebook`);
+  assert.ok(!nbS.sections.some((s) => s.area === 'lehrer'), 'Schüler darf den Lehrerbereich nicht sehen');
+  const copyId = nbS.sections[0].items[0].copyId;
+  const copy = await olena(`/api/copies/${copyId}`);
+  assert.equal(copy.status, 'offen');
+  assert.equal(copy.pages.length, 1);
+  step('Schüler sieht seine Kopien');
+
+  const layer = {
+    pages: [
+      {
+        nw: 540,
+        strokes: [{ c: '#1d2430', w: 1.6, a: 1, pts: [60, 140, 120, 150, 200, 145] }, { c: '#ffd400', w: 12, a: 0.35, pts: [40, 100, 300, 100] }],
+        texts: [{ x: 70, y: 112, s: 12, c: '#1f5fd1', t: 'NTFS, APFS, ext4 – Привіт' }, { x: 650, y: 200, s: 12, c: '#1d2430', t: 'Notiz rechts\nzweite Zeile' }],
+      },
+    ],
+  };
+  const put = await olena(`/api/copies/${copyId}/layer/student`, { method: 'PUT', body: { data: layer } });
+  assert.equal(put.status, 'begonnen');
+  assert.equal((await olena(`/api/copies/${copyId}/layer/teacher`, { method: 'PUT', body: { data: layer } })).code, 403);
+  step('Schreiben speichert, Status → begonnen; Korrektur-Ebene gesperrt');
+
+  const mehmet = client();
+  await mehmet('/api/login', { body: { username: st.created[1].username, password: st.created[1].password } });
+  assert.equal((await mehmet(`/api/copies/${copyId}`)).code, 404);
+  assert.equal((await mehmet(`/api/copies/${copyId}/export.pdf`, { raw: true })).status, 404);
+  step('Fremde Kopie nicht sichtbar');
+
+  assert.equal((await olena(`/api/copies/${copyId}/submit`, { body: {} })).code, 200);
+  assert.equal((await olena(`/api/copies/${copyId}/layer/student`, { method: 'PUT', body: { data: layer } })).code, 409);
+  step('Abgabe sperrt das Blatt');
+
+  const teacherLayer = { pages: [{ strokes: [{ c: '#d32f2f', w: 2, a: 1, pts: [50, 160, 70, 180, 110, 130] }], texts: [{ x: 420, y: 160, s: 12, c: '#d32f2f', t: 'Gut!' }] }] };
+  assert.equal((await teacher(`/api/copies/${copyId}/layer/teacher`, { method: 'PUT', body: { data: teacherLayer } })).code, 200);
+  assert.equal((await teacher(`/api/copies/${copyId}/corrected`, { body: {} })).status, 'korrigiert');
+  const matrix = await teacher(`/api/classes/${cls.id}/matrix`);
+  assert.equal(matrix.students.length, 3);
+  assert.equal(matrix.sheets.length, 2);
+  const cell = matrix.cells.find((c) => c.id === copyId);
+  assert.equal(cell.status, 'korrigiert');
+  assert.ok(cell.startedAt && cell.submittedAt && cell.correctedAt);
+  const hist = await olena(`/api/copies/${copyId}/history`);
+  assert.deepEqual(hist._data.map((e) => e.toStatus), ['offen', 'begonnen', 'abgegeben', 'korrigiert']);
+  step('Korrektur, Statusmatrix mit Zeitstempeln, Verlauf');
+
+  const pdf = await olena(`/api/copies/${copyId}/export.pdf`, { raw: true });
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.buf.subarray(0, 4).toString(), '%PDF');
+  fs.writeFileSync(path.join(tmp, 'blatt.pdf'), pdf.buf);
+  step(`Blatt-Export (${Math.round(pdf.buf.length / 1024)} KB)`);
+
+  const blank = await olena(`/api/classes/${cls.id}/blank`, { body: { template: 'kariert', title: 'Subnetting-Notizen' } });
+  await olena(`/api/copies/${blank.copyId}/layer/student`, {
+    method: 'PUT',
+    body: { data: { pages: [{ strokes: [{ c: '#1d2430', w: 1.6, a: 1, pts: [100, 100, 300, 300] }], texts: [] }, { strokes: [], texts: [{ x: 60, y: 60, s: 12, c: '#1d2430', t: 'Seite 2' }] }] } },
+  });
+  const heft = await olena(`/api/classes/${cls.id}/heft.pdf`, { raw: true });
+  assert.equal(heft.status, 200);
+  fs.writeFileSync(path.join(tmp, 'heft.pdf'), heft.buf);
+  const { PDFDocument } = require('pdf-lib');
+  const heftDoc = await PDFDocument.load(heft.buf);
+  // Deckblatt + 2 Arbeitsblätter + 2 eigene Seiten
+  assert.equal(heftDoc.getPageCount(), 5);
+  assert.ok(heftDoc.getPage(1).getWidth() > 595.28 + 100, 'Notizfläche verbreitert die Seite');
+  assert.equal((await mehmet(`/api/classes/${cls.id}/heft.pdf?student=1`, { raw: true })).status, 403);
+  step('Eigene Seiten und Heft-Export (5 Seiten)');
+
+  // Neue Version: Olenas Kopie hat Einträge → Hinweis; Mehmets unberührte Kopie → automatisch neu
+  const f = path.join(material, 'TAI11/01_LF2 Betriebssysteme/01_Dateisysteme.pdf');
+  const doc = await PDFDocument.load(fs.readFileSync(f));
+  doc.addPage([595.28, 841.89]);
+  fs.writeFileSync(f, await doc.save());
+  const s2 = await teacher('/api/sync', { body: {} });
+  assert.equal(s2.aktualisiert, 1);
+  const oCopy = await olena(`/api/copies/${copyId}`);
+  assert.equal(oCopy.updateAvailable, true);
+  assert.equal(oCopy.pages.length, 1);
+  const mNb = await mehmet(`/api/classes/${cls.id}/notebook`);
+  const mCopy = await mehmet(`/api/copies/${mNb.sections[0].items[0].copyId}`);
+  assert.equal(mCopy.pages.length, 2);
+  assert.equal(mCopy.updateAvailable, false);
+  await olena(`/api/copies/${copyId}/accept-update`, { body: {} });
+  assert.equal((await olena(`/api/copies/${copyId}`)).pages.length, 2);
+  step('Neue Version: Hinweis bzw. automatische Übernahme');
+
+  // Kollegin hinzufügen
+  const anna = client();
+  await anna('/api/login', { body: { username: t2.username, password: t2.password } });
+  assert.equal((await anna(`/api/classes/${cls.id}/matrix`)).code, 403);
+  await teacher(`/api/classes/${cls.id}/teachers`, { body: { username: t2.username } });
+  assert.equal((await anna(`/api/classes/${cls.id}/matrix`)).code, 200);
+  step('Gemeinsame Klasse mit Kollegin');
+
+  const hook = await fetch(BASE + '/api/webhook', { method: 'POST', headers: { 'x-hub-signature-256': 'sha256=falsch' }, body: '{}' });
+  assert.equal(hook.status, 401);
+  const crypto = require('crypto');
+  const body = '{"ref":"refs/heads/main"}';
+  const sig = 'sha256=' + crypto.createHmac('sha256', 'geheim').update(body).digest('hex');
+  const hook2 = await fetch(BASE + '/api/webhook', { method: 'POST', headers: { 'x-hub-signature-256': sig, 'content-type': 'application/json' }, body });
+  assert.equal(hook2.status, 200);
+  step('Webhook prüft die Signatur');
+
+  console.log(`\nAlle Tests bestanden. Export-Dateien: ${tmp}`);
+  server.kill();
+  process.exit(0);
+})().catch((e) => {
+  console.error('✗', e);
+  console.error(serverLog.split('\n').slice(-20).join('\n'));
+  server.kill();
+  process.exit(1);
+});

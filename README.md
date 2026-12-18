@@ -1,2 +1,97 @@
-# heft
-Heft
+# Heft
+
+Online-Notizbuch für den Unterricht – eine selbst gehostete Alternative zum Microsoft Class Notebook.
+Arbeitsblätter kommen per `git push`, Schüler beschreiben sie mit Stift oder Tastatur, Lehrkräfte korrigieren
+in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
+
+> **Stand: Prototyp (Stufe 1 des Konzepts).** Für Tests mit den eigenen Klassen gedacht, noch nicht für den
+> Schulbetrieb freigegeben (Datenschutz, Backup, Betrieb siehe unten).
+
+## Was der Prototyp kann
+
+| Bereich | Funktion |
+| --- | --- |
+| Konten | Eigene Konten; Admin legt Lehrkräfte an, Lehrkräfte legen Klassen und Schüler an (Zugangsdaten zum Ausdrucken), Passwort zurücksetzen |
+| Material | Ordner im Material-Repo = Klasse/Abschnitt/Datei; PDF direkt, PPTX/DOCX werden über Gotenberg in PDF umgewandelt; Abgleich per Webhook, alle 5 Minuten oder per Knopf |
+| Verteilung | Neues Blatt geht sofort an alle Schüler der Klasse; neue Version: Wer noch nicht angefangen hat, bekommt sie automatisch, alle anderen sehen einen Hinweis |
+| Bereiche | Inhaltsbibliothek (Abschnitte), Schülerhefte, Lehrerbereich (`_Lehrer/`), eigene Seiten der Schüler (kariert, liniert, leer) |
+| Schreiben | Stift (Apple Pencil, Maus, Finger), Textmarker, Radierer, Textfelder per Tastatur, Rückgängig; mit Stift scrollt der Finger (Handballen-Schutz) |
+| Notizfläche | Rechts neben jeder Seite, wächst nach rechts mit |
+| Korrektur | Eigene rote Ebene der Lehrkraft, Schülereinträge bleiben unverändert; Durchblättern aller Schüler eines Blatts |
+| Status | offen → begonnen → abgegeben → korrigiert, jeweils mit Zeitstempel und Verlauf; Abgabe sperrt das Blatt |
+| Übersicht | Statusmatrix Schüler × Blätter |
+| Kollegen | Gemeinsame Klassen mit mehreren Lehrkräften |
+| Export | Ein Blatt oder das ganze Heft (Deckblatt, Inhaltsverzeichnis, Seitenzahlen) als PDF, Notizfläche verbreitert die Seite; Unicode-Schrift, also auch Ukrainisch und Türkisch |
+
+**Noch nicht enthalten** (spätere Stufen laut Konzept): Selbstkontrolle über PowerPoint-Platzhalter,
+Einbindung eigener Webapps, Zusammenarbeitsbereich mit Echtzeit, Offline-Modus, Upload im Browser, ZIP-Export.
+
+## Starten mit Portainer
+
+1. **Stacks → Add stack → Repository**, URL `https://github.com/wam347/heft`, Compose-Pfad `docker-compose.yml`.
+2. Unter *Environment variables* mindestens `ADMIN_PASSWORD` setzen (alle Variablen: [.env.example](.env.example)).
+3. Deploy. Die App läuft auf Port `3030`, Gotenberg nur intern.
+4. Als `admin` anmelden, Lehrkraft anlegen, mit der Lehrkraft die Klasse **TAI11** anlegen und Schüler eintragen –
+   ohne eigenes Repo erscheint dann das mitgelieferte Beispielmaterial.
+
+Hinter einem Reverse Proxy (Nginx Proxy Manager, Caddy) mit HTTPS zusätzlich `COOKIE_SECURE=true` setzen.
+
+## Material-Repo
+
+Ein eigenes Repo (z. B. `wam347/heft-material`) mit dieser Struktur:
+
+```
+TAI11/                            ← Ordnername = Klassenname im Heft
+├── 01_LF2 Betriebssysteme/       ← Abschnitt; Nummer bestimmt die Reihenfolge
+│   ├── 01_Dateisysteme.pptx      ← wird zu PDF umgewandelt
+│   └── 02_Partitionierung.pdf
+├── 02_LF3 Netzwerke/
+│   └── 01_Subnetting.docx
+└── _Lehrer/                      ← nur für Lehrkräfte sichtbar
+    └── Lösungen.pdf
+```
+
+- `MATERIAL_REPO_URL` setzen, bei privaten Repos mit Token: `https://<token>@github.com/wam347/heft-material.git`.
+- **Webhook** (sofortige Verteilung nach dem Push): GitHub → Settings → Webhooks → Payload URL
+  `https://<server>/api/webhook`, Content type `application/json`, Secret = `WEBHOOK_SECRET`.
+  Ohne Webhook gleicht der Server alle `SYNC_INTERVAL_MIN` Minuten ab.
+- Wird eine Datei gelöscht, verschwindet sie aus der Bibliothek; die Schülerkopien bleiben erhalten.
+
+## Lokal entwickeln
+
+```bash
+npm install
+npm start            # http://localhost:3000, Admin-Passwort steht beim ersten Start im Log
+npm test             # Durchlauf aller Abläufe gegen einen frischen Server
+npm run beispiel     # Beispiel-PDFs neu erzeugen
+```
+
+Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
+`docker run -p 3001:3000 gotenberg/gotenberg:8` und `GOTENBERG_URL=http://localhost:3001`.
+
+## Aufbau
+
+| Pfad | Inhalt |
+| --- | --- |
+| `src/server.js` | HTTP-Schnittstelle (Express) |
+| `src/db.js` | Datenmodell (SQLite) |
+| `src/auth.js` | Anmeldung, Sitzungen, Rechte |
+| `src/sync.js` | git-Abgleich, Umwandlung, Verteilung, Versionen |
+| `src/export.js` | PDF-Export von Blatt und Heft |
+| `public/` | Oberfläche ohne Framework; `viewer.js` ist die Blattansicht mit PDF.js |
+
+Alle Daten liegen im Volume `/data`: `heft.sqlite` (Datenbank) und `pdf/` (umgewandelte Blätter).
+Für ein Backup reicht es, dieses Volume zu sichern.
+
+### Abweichungen vom Konzept
+
+Der Prototyp ist bewusst schlank gehalten: SQLite statt PostgreSQL, Express ohne SvelteKit und Speichern
+per HTTP (letzte Änderung gewinnt) statt Yjs. Das Ebenen-Format (Vektordaten in PDF-Punkten) ist so gewählt,
+dass Echtzeit-Sync und Offline-Modus später ohne Datenumbau dazukommen können.
+
+## Vor dem echten Einsatz
+
+- Datenschutzbeauftragten und Schulleitung einbinden, Löschfrist festlegen
+- HTTPS über Reverse Proxy, `COOKIE_SECURE=true`
+- Nächtliches Backup des Volumes `/data`
+- Admin-Passwort ändern (Konto → Passwort)
