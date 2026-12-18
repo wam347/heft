@@ -119,4 +119,8 @@ CREATE TABLE IF NOT EXISTS sync_log (
 );
 `);
 
+// Nachträgliche Spalten für bestehende Datenbanken
+const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+if (!userCols.includes('pw_changed')) db.exec('ALTER TABLE users ADD COLUMN pw_changed INTEGER NOT NULL DEFAULT 0');
+
 module.exports = db;

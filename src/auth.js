@@ -134,9 +134,16 @@ function copyAccess(user, copyId) {
 }
 
 function ensureAdmin() {
-  const count = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
-  if (count > 0) return;
   const pw = cfg.ADMIN_PASSWORD;
+  const admin = db.prepare("SELECT * FROM users WHERE username = ? AND role = 'admin'").get(cfg.ADMIN_USER);
+  if (admin) {
+    // Solange der Admin sein Passwort nie selbst geändert hat, gilt bei jedem Start das Startpasswort.
+    if (!admin.pw_changed && !bcrypt.compareSync(pw, admin.pw_hash)) {
+      db.prepare('UPDATE users SET pw_hash = ?, active = 1 WHERE id = ?').run(hashPassword(pw), admin.id);
+      console.log(` Admin-Passwort von "${cfg.ADMIN_USER}" auf das Startpasswort zurückgesetzt.`);
+    }
+    return;
+  }
   db.prepare(
     "INSERT INTO users (username, display_name, role, pw_hash) VALUES (?, 'Administrator', 'admin', ?)"
   ).run(cfg.ADMIN_USER, hashPassword(pw));

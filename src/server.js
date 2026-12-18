@@ -102,7 +102,7 @@ api.post('/me/password', auth.requireUser, (req, res) => {
   const bcrypt = require('bcryptjs');
   if (!bcrypt.compareSync(String(oldPassword), req.user.pw_hash)) return bad(res, 400, 'Altes Passwort stimmt nicht.');
   if (String(newPassword).length < 8) return bad(res, 400, 'Das neue Passwort braucht mindestens 8 Zeichen.');
-  db.prepare('UPDATE users SET pw_hash = ? WHERE id = ?').run(auth.hashPassword(String(newPassword)), req.user.id);
+  db.prepare('UPDATE users SET pw_hash = ?, pw_changed = 1 WHERE id = ?').run(auth.hashPassword(String(newPassword)), req.user.id);
   res.json({ ok: true });
 });
 
