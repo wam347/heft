@@ -251,10 +251,10 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
     ];
     if (editable()) {
       groups.push(h('div', { class: 'group' },
-        toolButton('pen', '✎', 'Stift'),
-        toolButton('marker', '▮', 'Textmarker'),
-        toolButton('eraser', '⌫', 'Radierer (ganze Striche)'),
-        toolButton('text', 'T', 'Textfeld (Tastatur)'),
+        toolButton('pen', '✏️', 'Stift'),
+        toolButton('marker', '🖍️', 'Textmarker'),
+        toolButton('eraser', '🧽', 'Radierer (ganze Striche)'),
+        toolButton('text', '⌨️', 'Textfeld (Tastatur)'),
         toolButton('hand', '✋', 'Verschieben'),
         isTouch
           ? h('button', {
@@ -321,7 +321,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
           h('button', { title: 'Nächster Schüler', disabled: idx >= siblings.length - 1, onclick: () => (location.hash = `#/blatt/${siblings[idx + 1].id}`) }, '›'));
       }
     }
-    actions.push(h('a', { class: 'btn', href: `/api/copies/${copyId}/export.pdf`, title: 'Als PDF herunterladen' }, '⤓ PDF'));
+    actions.push(h('a', { class: 'btn', href: `/api/copies/${copyId}/export.pdf`, target: '_blank', rel: 'noopener', title: 'Als PDF herunterladen' }, '⤓ PDF'));
     groups.push(h('div', { class: 'group' }, actions));
     groups.push($save);
     $toolbar.replaceChildren(...groups);

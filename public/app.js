@@ -280,7 +280,7 @@ async function viewClass(id, tab = 'heft') {
   if (!nb.teacher) {
     body.push(
       h('div', { class: 'row', style: 'margin-bottom:1rem' },
-        h('a', { class: 'btn', href: `/api/classes/${cls.id}/heft.pdf` }, '⤓ Ganzes Heft als PDF'),
+        h('a', { class: 'btn', href: `/api/classes/${cls.id}/heft.pdf`, target: '_blank', rel: 'noopener' }, '⤓ Ganzes Heft als PDF'),
         h('button', { onclick: () => newBlank(cls.id, 'kariert') }, '+ Karierte Seite'),
         h('button', { onclick: () => newBlank(cls.id, 'liniert') }, '+ Linierte Seite'),
         h('button', { onclick: () => newBlank(cls.id, 'blanko') }, '+ Leere Seite')
@@ -344,7 +344,7 @@ async function matrixView(cls) {
         const pts = c.maxScore != null && c.score != null ? h('span', { class: 't' }, `${fmtNum(c.score)}/${fmtNum(c.maxScore)} P.`) : null;
         return h('td', { class: `cell ${c.status}`, title: tip, onclick: () => (location.hash = `#/blatt/${c.id}`) }, STATUS_LABEL[c.status], pts, time ? h('span', { class: 't' }, fmt(time)) : null);
       }),
-      h('td', {}, h('a', { href: `/api/classes/${cls.id}/heft.pdf?student=${st.id}`, title: 'Heft als PDF' }, '⤓ PDF'))
+      h('td', {}, h('a', { href: `/api/classes/${cls.id}/heft.pdf?student=${st.id}`, target: '_blank', rel: 'noopener', title: 'Heft als PDF' }, '⤓ PDF'))
     )));
   const tfoot = h('tfoot', {}, h('tr', {}, h('td', {}, ''),
     m.sheets.map((s) => {
@@ -526,6 +526,7 @@ function viewSettings() {
   },
   h('h1', {}, 'Konto'),
   h('p', { class: 'muted' }, `${me.displayName} · ${me.username}`),
+  h('p', { class: 'small muted' }, 'Tipp fürs iPad: In Safari auf Teilen → „Zum Home-Bildschirm“ tippen. Dann startet das Heft wie eine App, ohne Safari-Leiste.'),
   h('label', {}, 'Altes Passwort'), h('input', { name: 'o', type: 'password', autocomplete: 'current-password', required: true }),
   h('label', {}, 'Neues Passwort (mind. 8 Zeichen)'), h('input', { name: 'n', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }),
   h('div', { style: 'margin-top:1rem' }, h('button', { class: 'primary' }, 'Ändern')), msg);

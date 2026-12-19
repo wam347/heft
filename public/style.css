@@ -212,3 +212,10 @@ body.viewing { overflow: hidden; overscroll-behavior: none; }
 .details { max-height: 40vh; overflow: auto; border-bottom: 1px solid var(--line); background: var(--card); }
 .details tr.ok td:last-child { color: #1b8a3a; font-weight: 700; }
 .details tr.bad td:last-child { color: #d32f2f; font-weight: 700; }
+
+/* Als App vom Home-Bildschirm gestartet */
+@media (display-mode: standalone) {
+  .topbar { padding-top: env(safe-area-inset-top); height: calc(52px + env(safe-area-inset-top)); }
+  .viewer { top: calc(52px + env(safe-area-inset-top)); padding-bottom: env(safe-area-inset-bottom); }
+}
+.toolbar button { font-family: inherit; }
