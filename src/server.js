@@ -345,7 +345,11 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
         .all(sec.id, req.user.id);
     }
     if (sec.area === 'pruefung') {
-      for (const it of items) it.examState = exams.examState(it.id);
+      for (const it of items) {
+        it.examState = exams.examState(it.id);
+        it.examHidden = exams.isHidden(it.id);
+      }
+      if (!teacher) items = items.filter((it) => !it.examHidden);
       if (running && !teacher) items = items.filter((it) => it.id === running);
     }
     if (items.length || sec.area === 'eigene') result.push({ id: sec.id, title: sec.title, area: sec.area, items });

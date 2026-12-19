@@ -17,6 +17,14 @@ try {
 } catch {
   /* gibt es schon */
 }
+try {
+  // bei Schülern ausgeblendet (Lehrkraft behält alles)
+  db.exec('ALTER TABLE exams ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0');
+} catch {
+  /* gibt es schon */
+}
+
+const isHidden = (sheetId) => !!db.prepare('SELECT hidden FROM exams WHERE sheet_id = ?').get(sheetId)?.hidden;
 
 const now = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
 
@@ -42,6 +50,7 @@ function studentBlock(copy) {
   const running = runningExam(copy.class_id);
   if (running && running !== copy.sheet_id) return 'Während der Prüfung ist das übrige Heft gesperrt.';
   if (isExamSheet(copy.sheet_id)) {
+    if (isHidden(copy.sheet_id)) return 'Diese Prüfung ist nicht mehr im Heft.';
     const st = examState(copy.sheet_id);
     if (st === 'eingesammelt') return 'Die Prüfung ist eingesammelt und wird korrigiert.';
     if (st === 'bereit') return 'Die Prüfung hat noch nicht begonnen.';
@@ -84,6 +93,7 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
       title: sheet.title,
       classId: sheet.class_id,
       state: e.state,
+      hidden: !!e.hidden,
       startedAt: e.started_at,
       collectedAt: e.collected_at,
       releasedAt: e.released_at,
@@ -139,6 +149,17 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
     res.json({ ok: true, state: back ? 'eingesammelt' : 'freigegeben' });
   });
 
+  // Bei den Schülern aus dem Heft nehmen bzw. wieder hineinlegen; Kopien und Korrektur bleiben erhalten
+  api.post('/exams/:id/hide', auth.requireTeacher, (req, res) => {
+    const sheet = teacherOf(req, res);
+    if (!sheet) return;
+    const st = examState(sheet.id);
+    if (st === 'bereit' || st === 'laeuft') return res.status(409).json({ error: 'Erst einsammeln.' });
+    const hidden = req.body?.hidden !== false;
+    db.prepare('UPDATE exams SET hidden = ? WHERE sheet_id = ?').run(hidden ? 1 : 0, sheet.id);
+    res.json({ ok: true, hidden });
+  });
+
   // Alle Prüfungen: ZIP mit einer PDF je Schüler und einer Gesamt-PDF
   api.get('/exams/:id/export.zip', auth.requireTeacher, async (req, res) => {
     const sheet = teacherOf(req, res);
@@ -167,4 +188,4 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
   });
 }
 
-module.exports = { register, isExamFolder, examState, runningExam, isExamSheet, studentBlock, hideResults };
+module.exports = { register, isExamFolder, isHidden, examState, runningExam, isExamSheet, studentBlock, hideResults };

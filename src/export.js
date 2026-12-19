@@ -443,7 +443,7 @@ async function exportHeft(studentId, classId) {
     )
     .all(studentId, classId)
     // Prüfungen erst, wenn sie freigegeben sind
-    .filter((c) => c.area !== 'pruefung' || require('./exams').examState(c.sheetId) === 'freigegeben');
+    .filter((c) => c.area !== 'pruefung' || (require('./exams').examState(c.sheetId) === 'freigegeben' && !require('./exams').isHidden(c.sheetId)));
 
   // Gemeinsame Seiten: eigene, Zusammenarbeitsbereich, mit mir geteilt
   const { pagesOf } = require('./boards');

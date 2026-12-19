@@ -428,6 +428,15 @@ const step = (t) => console.log('✓', t);
   assert.ok(rel.results && rel.maxScore > 0, 'nach Freigabe sichtbar');
   const heftAfter = (await PDFDocument.load((await olena(`/api/classes/${cls.id}/heft.pdf`, { raw: true })).buf)).getPageCount();
   assert.ok(heftAfter > heftBefore, 'freigegebene Prüfung im Heft-PDF');
+  await teacher(`/api/exams/${exItem.id}/hide`, { body: { hidden: true } });
+  assert.ok(!(await olena(`/api/classes/${cls.id}/notebook`)).sections.some((x) => x.area === 'pruefung'), 'bei Schülern ausgeblendet');
+  assert.equal((await olena(`/api/copies/${exCopy.copyId}`)).code, 403);
+  assert.ok((await teacher(`/api/classes/${cls.id}/notebook`)).sections.find((x) => x.area === 'pruefung').items[0].examHidden, 'Lehrkraft sieht sie noch');
+  assert.equal((await teacher(`/api/exams/${exItem.id}`)).copies.length, exT.copies.length);
+  const heftHidden = (await PDFDocument.load((await olena(`/api/classes/${cls.id}/heft.pdf`, { raw: true })).buf)).getPageCount();
+  assert.equal(heftHidden, heftBefore, 'ausgeblendet auch nicht im Heft-PDF');
+  await teacher(`/api/exams/${exItem.id}/hide`, { body: { hidden: false } });
+  assert.equal((await olena(`/api/copies/${exCopy.copyId}`)).status, 'abgegeben', 'wieder eingeblendet');
   step('Prüfungen: unsichtbar bis Start, Heft gesperrt, einsammeln, ZIP, Freigabe');
 
   console.log(`\nAlle Tests bestanden. Export-Dateien: ${tmp}`);

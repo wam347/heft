@@ -413,6 +413,11 @@ function examTeacherItem(it, cls, refresh) {
   if (st === 'laeuft') buttons.push(h('button', { class: 'danger', onclick: () => act('collect', 'Eingesammelt. Das Heft ist wieder frei.', 'Jetzt einsammeln? Wer noch nicht abgegeben hat, gibt automatisch ab.') }, '■ Einsammeln'));
   if (st === 'eingesammelt') buttons.push(h('button', { onclick: () => act('release', 'Freigegeben: Schüler sehen ihre korrigierte Prüfung.', 'Korrektur für die Schüler freigeben?') }, '👁 Freigeben'));
   if (st === 'freigegeben') buttons.push(h('button', { onclick: () => act('release', 'Freigabe zurückgenommen.', null, { back: true }) }, 'Freigabe zurücknehmen'));
+  if (st === 'eingesammelt' || st === 'freigegeben') {
+    buttons.push(it.examHidden
+      ? h('button', { onclick: () => act('hide', 'Wieder bei den Schülern im Heft.', null, { hidden: false }) }, '↩ Wieder einblenden')
+      : h('button', { title: 'Bei den Schülern aus dem Heft nehmen. Bei dir bleibt alles erhalten.', onclick: () => act('hide', 'Bei den Schülern ausgeblendet.', 'Prüfung bei allen Schülern aus dem Heft nehmen? Bei dir bleibt sie mit Korrektur erhalten.', { hidden: true }) }, '🙈 Bei Schülern ausblenden'));
+  }
   if (st !== 'bereit') buttons.push(h('a', { class: 'btn', href: `/api/exams/${it.id}/export.zip`, title: 'Alle Prüfungen als PDF (je Schüler und gesamt) in einer ZIP-Datei' }, '⤓ ZIP'));
   const progress = st === 'bereit' ? 'noch nicht gestartet' : `${it.submitted + it.corrected} von ${it.copies} abgegeben · ${it.corrected} korrigiert`;
   return h('li', {},
@@ -420,6 +425,7 @@ function examTeacherItem(it, cls, refresh) {
       it.fieldCount ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, `${it.fieldCount} Felder`) : null,
       h('div', { class: 'muted small' }, progress)),
     h('span', { class: `badge exam-${st}` }, EXAM_LABEL[st]),
+    it.examHidden ? h('span', { class: 'badge', title: 'Schüler sehen diese Prüfung nicht mehr' }, 'ausgeblendet') : null,
     h('span', { class: 'row', style: 'gap:.4rem' }, buttons));
 }
 

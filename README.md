@@ -65,6 +65,10 @@ gern mit Nummer davor, z. B. `TAI11/90_Prüfungen/01_Kurzarbeit Dateisysteme.ppt
 5. **👁 Freigeben:** Schüler sehen ihre korrigierte Prüfung mit Punkten; sie steht dann auch in ihrem Heft-PDF.
    Die Freigabe lässt sich zurücknehmen.
 
+6. **🙈 Bei Schülern ausblenden** (nach dem Einsammeln): Die Prüfung verschwindet bei allen Schülern aus dem Heft
+   und aus ihrem Heft-PDF. Bei dir bleibt sie mit Antworten, Korrektur, Punkten und ZIP erhalten.
+   **↩ Wieder einblenden** macht das rückgängig.
+
 Pro Klasse läuft immer nur eine Prüfung gleichzeitig.
 
 ## Bilder
