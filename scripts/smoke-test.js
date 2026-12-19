@@ -364,6 +364,27 @@ const step = (t) => console.log('✓', t);
   assert.ok(secDeep && secDeep.items.length === 1, 'Unterordner wird eigener Abschnitt');
   step('Unterordner: eigener Abschnitt „LF2 Betriebssysteme › Vertiefung › Extra“');
 
+  // Downloads: unbekannte Dateitypen und alles im Ordner „Downloads“
+  const dl = path.join(material, 'TAI11', '01_LF2 Betriebssysteme', '04_Downloads');
+  fs.mkdirSync(dl, { recursive: true });
+  fs.writeFileSync(path.join(material, 'TAI11', '01_LF2 Betriebssysteme', '06_Übung VLAN.pkt'), Buffer.from('PKT-INHALT'));
+  fs.copyFileSync(path.join(material, 'TAI11', '01_LF2 Betriebssysteme', '02_Partitionierung.pdf'), path.join(dl, 'Vorlage.pdf'));
+  fs.writeFileSync(path.join(dl, 'README.md'), '# ignoriert');
+  await teacher('/api/sync', { body: {} });
+  const nbDl = await olena(`/api/classes/${cls.id}/notebook`);
+  const files = nbDl.sections.flatMap((x) => x.items).filter((i) => i.kind === 'file');
+  assert.deepEqual(files.map((f) => f.title).sort(), ['Vorlage', 'Übung VLAN']);
+  const pkt = files.find((f) => f.title === 'Übung VLAN');
+  const got = await olena(`/api/copies/${pkt.copyId}/download`, { raw: true });
+  assert.equal(got.buf.toString(), 'PKT-INHALT');
+  assert.equal((await olena(`/api/copies/${pkt.copyId}`)).status, 'begonnen');
+  assert.equal((await mehmet(`/api/copies/${pkt.copyId}/download`, { raw: true })).status, 404);
+  const tFile = (await teacher(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).find((i) => i.title === 'Übung VLAN');
+  assert.equal((await teacher(`/api/sheets/${tFile.id}/download`, { raw: true })).buf.toString(), 'PKT-INHALT');
+  const heftDl = await PDFDocument.load((await olena(`/api/classes/${cls.id}/heft.pdf`, { raw: true })).buf);
+  assert.ok(heftDl.getPageCount() > 0);
+  step('Downloads: .pkt und Ordner „Downloads“, Status beim Herunterladen, nicht im Heft-PDF');
+
   console.log(`\nAlle Tests bestanden. Export-Dateien: ${tmp}`);
   server.kill();
   if (gotenberg) gotenberg.close();

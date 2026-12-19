@@ -409,6 +409,7 @@ api.get('/sheets/:id', auth.requireTeacher, (req, res) => {
     pages: JSON.parse(sheet.pages_json || '[]'),
     fields: JSON.parse(sheet.fields_json || '[]'),
     pdfUrl: sheet.kind === 'pdf' ? `/api/sheets/${sheet.id}/file.pdf` : null,
+    download: sheet.kind === 'file' ? { url: `/api/sheets/${sheet.id}/download`, ...JSON.parse(sheet.meta_json || '{}') } : null,
     webapp: sheet.kind === 'webapp' ? (() => {
       const meta = JSON.parse(sheet.meta_json || '{}');
       const reg = webapp.getApp(meta.app);
@@ -479,7 +480,7 @@ api.get('/copies/:id', auth.requireUser, (req, res) => {
     sheet: { id: sheet.id, title: sheet.title, kind: sheet.kind, template: sheet.template },
     studentName: student.display_name,
     pages,
-    pdfUrl: version && version.pdf_file ? `/api/copies/${copy.id}/file.pdf` : null,
+    pdfUrl: sheet.kind === 'pdf' && version && version.pdf_file ? `/api/copies/${copy.id}/file.pdf` : null,
     layers: { student: studentLayer, teacher: readLayer(copy.id, 'teacher') },
     // Lösungen sehen Schüler erst nach der Abgabe
     fields: version ? (role === 'teacher' || evaluated ? fields : publicFields(fields)) : [],
@@ -488,7 +489,39 @@ api.get('/copies/:id', auth.requireUser, (req, res) => {
     maxScore: evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.max_score : null,
     resultAt: copy.result_at,
     webapp: sheet.kind === 'webapp' && version ? { name: sheet.title } : null,
+    download: sheet.kind === 'file' ? { url: `/api/copies/${copy.id}/download`, ...JSON.parse(version?.meta_json || '{}') } : null,
   });
+});
+
+// Datei zum Herunterladen (immer die aktuelle Version); beim Schüler zählt das als „begonnen“
+function sendDownload(res, sheet) {
+  const v = db.prepare('SELECT * FROM versions WHERE id = ?').get(sheet.current_version_id);
+  const file = v && path.join(cfg.FILE_DIR, v.pdf_file);
+  if (!v || !fs.existsSync(file)) return bad(res, 404, 'Datei nicht gefunden.');
+  const name = JSON.parse(v.meta_json || '{}').name || `${sheet.title}`;
+  const ascii = name.normalize('NFKD').replace(/[^\x20-\x7e]/g, '').replace(/["\\]/g, '') || 'datei';
+  res.set('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+  res.set('Cache-Control', 'private, no-cache');
+  res.type(path.extname(name) || 'application/octet-stream');
+  res.sendFile(file);
+}
+
+api.get('/copies/:id/download', auth.requireUser, (req, res) => {
+  const { copy, role } = copyOr404(req, res);
+  if (!copy) return;
+  const sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(copy.sheet_id);
+  if (sheet.kind !== 'file') return bad(res, 400, 'Keine Datei zum Herunterladen.');
+  if (role === 'student') {
+    db.prepare('UPDATE copies SET version_id = ?, update_available = 0 WHERE id = ?').run(sheet.current_version_id, copy.id);
+    if (copy.status === 'offen') setStatus(copy.id, 'offen', 'begonnen', req.user.id);
+  }
+  sendDownload(res, sheet);
+});
+
+api.get('/sheets/:id/download', auth.requireTeacher, (req, res) => {
+  const sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(Number(req.params.id));
+  if (!sheet || sheet.kind !== 'file' || !auth.teachesClass(req.user, sheet.class_id)) return bad(res, 404, 'Nicht gefunden.');
+  sendDownload(res, sheet);
 });
 
 // Startadresse der Webapp mit frischem Token

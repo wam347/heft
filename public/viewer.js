@@ -123,6 +123,17 @@ const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 export async function openViewer(root, copyId, ctx) {
   const data = await ctx.api(`/copies/${copyId}`);
   if (data.sheet.kind === 'webapp') return openWebapp(root, data, ctx);
+  if (data.sheet.kind === 'file') {
+    // Datei zum Herunterladen: kein Blatt zum Beschreiben
+    const { h } = ctx;
+    ctx.crumbs({ label: 'Heft', href: `#/klasse/${data.classId}` }, { label: data.sheet.title });
+    root.replaceChildren(h('div', { class: 'card', style: 'max-width:520px;margin:2rem auto' },
+      h('h2', { style: 'margin-top:0' }, data.sheet.title),
+      h('p', { class: 'muted' }, `${data.download?.name || ''} · ${Math.max(1, Math.round((data.download?.size || 0) / 1024))} KB`),
+      h('a', { class: 'btn primary', href: data.download?.url }, '⤓ Herunterladen'),
+      h('p', {}, h('a', { href: `#/klasse/${data.classId}` }, '← zurück zum Heft'))));
+    return () => true;
+  }
   return runViewer(root, data, ctx);
 }
 

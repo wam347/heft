@@ -323,6 +323,7 @@ async function viewClass(id, tab = 'heft') {
         return h('li', {},
           h('div', { class: 'title' }, h('a', { href: `#/vorschau/${it.id}` }, it.title),
             it.kind === 'webapp' ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, 'Webapp') : null,
+            it.kind === 'file' ? h('a', { class: 'badge points', style: 'margin-left:.5rem', href: `/api/sheets/${it.id}/download` }, '⤓ Download') : null,
             it.fieldCount ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, `${it.fieldCount} Lösungsfelder`) : null,
             h('div', { class: 'muted small' }, it.path)),
           sec.area === 'bibliothek' ? h('span', { class: 'muted small' }, `${it.submitted} abgegeben · ${it.corrected} korrigiert · ${it.copies} Schüler`) : h('span', { class: 'badge' }, 'nur Lehrkräfte'),
@@ -332,6 +333,13 @@ async function viewClass(id, tab = 'heft') {
             location.hash = `#/seite/${r.id}`;
           } }, '👥 Gruppenarbeit') : null
         );
+      }
+      if (it.kind === 'file') {
+        return h('li', {},
+          h('div', { class: 'title' }, h('a', { href: `/api/copies/${it.copyId}/download`, onclick: () => setTimeout(() => viewClass(id, tab), 1500) }, '⤓ ', it.title),
+            it.updateAvailable ? h('span', { class: 'badge neu', style: 'margin-left:.5rem' }, 'neue Version') : null),
+          h('span', { class: 'badge points' }, 'Download'),
+          it.status === 'offen' ? h('span', { class: 'muted small' }, 'noch nicht geladen') : h('span', { class: 'badge abgegeben' }, 'geladen'));
       }
       return h('li', {},
         h('div', { class: 'title' }, h('a', { href: `#/blatt/${it.copyId}` }, it.title),
@@ -423,7 +431,7 @@ async function matrixView(cls) {
   }
   const byKey = new Map(m.cells.map((c) => [`${c.studentId}:${c.sheetId}`, c]));
   const thead = h('thead', {}, h('tr', {}, h('th', {}, 'Schüler'),
-    m.sheets.map((s) => h('th', { title: s.title }, h('span', { class: 'sec' }, s.section + (s.kind === 'webapp' ? ' · Webapp' : '')), s.title)),
+    m.sheets.map((s) => h('th', { title: s.title }, h('span', { class: 'sec' }, s.section + (s.kind === 'webapp' ? ' · Webapp' : s.kind === 'file' ? ' · Download' : '')), s.title)),
     h('th', {}, 'Heft')));
   const tbody = h('tbody', {}, m.students.map((st) =>
     h('tr', {}, h('th', {}, st.name),
@@ -433,6 +441,10 @@ async function matrixView(cls) {
         const time = c.status === 'korrigiert' ? c.correctedAt : c.status === 'abgegeben' ? c.submittedAt : c.status === 'begonnen' ? (c.lastEdit || c.startedAt) : null;
         const tip = [`begonnen: ${fmt(c.startedAt) || '–'}`, `zuletzt bearbeitet: ${fmt(c.lastEdit) || '–'}`, `abgegeben: ${fmt(c.submittedAt) || '–'}`, `korrigiert: ${fmt(c.correctedAt) || '–'}`].join('\n');
         const pts = c.maxScore != null && c.score != null ? h('span', { class: 't' }, `${fmtNum(c.score)}/${fmtNum(c.maxScore)} P.`) : null;
+        if (s.kind === 'file') {
+          return h('td', { class: `cell ${c.status}`, title: c.startedAt ? `heruntergeladen: ${fmt(c.startedAt)}` : 'noch nicht heruntergeladen' },
+            c.status === 'offen' ? 'offen' : 'geladen', c.startedAt ? h('span', { class: 't' }, fmt(c.startedAt)) : null);
+        }
         return h('td', { class: `cell ${c.status}`, title: tip, onclick: () => (location.hash = `#/blatt/${c.id}`) }, STATUS_LABEL[c.status], pts, time ? h('span', { class: 't' }, fmt(time)) : null);
       }),
       h('td', {}, h('a', { href: `/api/classes/${cls.id}/heft.pdf?student=${st.id}`, target: '_blank', rel: 'noopener', title: 'Heft als PDF' }, '⤓ PDF'))
@@ -576,6 +588,8 @@ async function viewPreview(sheetId) {
     h('p', { class: 'muted small' }, `${s.path}${s.gitCommit ? ' · Commit ' + s.gitCommit : ''} · ${s.pages.length} Seite(n)`),
     h('div', { class: 'row', style: 'margin-bottom:1rem' },
       s.pdfUrl ? h('a', { class: 'btn', href: s.pdfUrl, target: '_blank' }, 'Original-PDF öffnen') : null,
+      s.download ? h('a', { class: 'btn primary', href: s.download.url }, `⤓ ${s.download.name || 'Datei'} herunterladen`) : null,
+      s.download ? h('span', { class: 'muted small' }, `${Math.max(1, Math.round((s.download.size || 0) / 1024))} KB`) : null,
       s.webapp ? h('button', { onclick: async () => {
         try {
           const r = await api(`/sheets/${s.id}/launch`);

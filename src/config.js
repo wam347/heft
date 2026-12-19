@@ -9,6 +9,7 @@ module.exports = {
   DB_FILE: path.join(DATA_DIR, 'heft.sqlite'),
   PDF_DIR: path.join(DATA_DIR, 'pdf'),
   IMG_DIR: path.join(DATA_DIR, 'bilder'),
+  FILE_DIR: path.join(DATA_DIR, 'dateien'),
 
   // Material-Repo: entweder eine git-URL (wird nach DATA_DIR/material geklont)
   // oder ein lokaler Ordner (MATERIAL_DIR), z. B. zum Testen.

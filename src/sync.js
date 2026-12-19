@@ -16,6 +16,10 @@ const cfg = require('./config');
 const PDF_EXT = ['.pdf'];
 const OFFICE_EXT = ['.pptx', '.ppt', '.docx', '.doc', '.odt', '.odp', '.xlsx', '.ods'];
 const WEBAPP_EXT = ['.webapp'];
+// Alle anderen Dateien (z. B. .pkt, .zip, .py) werden zum Download angeboten, ebenso alles in einem Ordner „Downloads“.
+const IGNORE_FILES = /^(\.|~\$|thumbs\.db$|desktop\.ini$|readme(\.md|\.txt)?$)/i;
+const MAX_DOWNLOAD = 200 * 1024 * 1024;
+const isDownloadFolder = (folder) => folder.split('/').some((p) => /^(downloads?|dateien)$/i.test(stripNumber(p).trim()));
 
 // Zugangsdaten in Adressen (https://TOKEN@github.com/…) nie anzeigen oder speichern
 const hideSecrets = (s) => String(s).replace(/(https?:\/\/)[^@\s/]+@/gi, '$1***@').replace(/github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9]{20,}/g, '***');
@@ -189,10 +193,11 @@ function parseWebapp(text) {
   return meta;
 }
 
-async function importFile(cls, section, fullPath, relPath, commit) {
+async function importFile(cls, section, fullPath, relPath, commit, asDownload = false) {
   const buf = fs.readFileSync(fullPath);
   const name = path.basename(fullPath);
   const ext = path.extname(name).toLowerCase();
+  if (asDownload) return importDownload(cls, section, buf, name, ext, relPath, commit);
   // Bei PowerPoint zählt auch die Version der Lösungserkennung: wird sie verbessert, werden die Blätter neu eingelesen.
   const EXTRACTOR = ext === '.pptx' ? `${cfg.LOESUNGSFARBE}:4` : '';
   const hash = crypto.createHash('sha256').update(buf).update(EXTRACTOR).digest('hex');
@@ -282,6 +287,34 @@ async function importFile(cls, section, fullPath, relPath, commit) {
   return { changed: true, sheetId: sheet.id };
 }
 
+// Datei zum Herunterladen (Packet-Tracer-Übung, ZIP, Vorlage …)
+function importDownload(cls, section, buf, name, ext, relPath, commit) {
+  const hash = crypto.createHash('sha256').update(buf).digest('hex');
+  const base = name.slice(0, name.length - ext.length);
+  let sheet = db.prepare('SELECT * FROM sheets WHERE path = ?').get(relPath);
+  if (!sheet) {
+    const id = db
+      .prepare("INSERT INTO sheets (class_id, section_id, kind, path, title, sort) VALUES (?, ?, 'file', ?, ?, ?)")
+      .run(cls.id, section.id, relPath, stripNumber(base), name).lastInsertRowid;
+    sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(id);
+  } else if (sheet.removed) {
+    db.prepare('UPDATE sheets SET removed = 0 WHERE id = ?').run(sheet.id);
+  }
+  const current = sheet.current_version_id ? db.prepare('SELECT * FROM versions WHERE id = ?').get(sheet.current_version_id) : null;
+  if (current && current.hash === hash && sheet.kind === 'file' && JSON.parse(current.meta_json || '{}').name !== name) return { changed: false, sheetId: sheet.id };
+  const stored = `${hash.slice(0, 40)}${ext.replace(/[^.\w-]/g, '')}`;
+  const target = path.join(cfg.FILE_DIR, stored);
+  if (!fs.existsSync(target)) fs.writeFileSync(target, buf);
+  // Nummer vorne gehört nur zur Reihenfolge, nicht in den Dateinamen
+  const meta = { name: `${stripNumber(base).trim() || base}${ext}`, size: buf.length };
+  const versionId = db
+    .prepare("INSERT INTO versions (sheet_id, hash, git_commit, pdf_file, pages_json, fields_json, meta_json) VALUES (?, ?, ?, ?, '[]', '[]', ?)")
+    .run(sheet.id, hash, commit, stored, JSON.stringify(meta)).lastInsertRowid;
+  db.prepare("UPDATE sheets SET current_version_id = ?, title = ?, section_id = ?, kind = 'file' WHERE id = ?").run(versionId, stripNumber(base), section.id, sheet.id);
+  log('info', `${current ? 'Neue Version' : 'Neu'}: ${relPath} (Download, ${Math.max(1, Math.round(buf.length / 1024))} KB)`);
+  return { changed: true, sheetId: sheet.id };
+}
+
 let running = null;
 
 async function syncAll() {
@@ -329,14 +362,19 @@ async function syncAll() {
       walk('', 0);
       for (const { folder, file } of entries) {
         const ext = path.extname(file).toLowerCase();
-        if (![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT].includes(ext)) continue;
+        if (IGNORE_FILES.test(file)) continue;
+        const asDownload = (isDownloadFolder(folder) && !WEBAPP_EXT.includes(ext)) || ![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT].includes(ext);
+        if (asDownload && fs.statSync(path.join(classPath, folder, file)).size > MAX_DOWNLOAD) {
+          log('warn', `${classDir.name}/${folder}/${file}: größer als 200 MB, wird nicht angeboten.`);
+          continue;
+        }
         // Eigene Blätter je Klasse: bei Parallelklassen wird die Klasse an den Pfad gehängt
         const relPath = [classDir.name, folder, file].filter(Boolean).join('/') + (exact ? '' : ` → ${cls.name}`);
         seen.add(relPath);
         try {
           const section = ensureSection(cls.id, folder);
           const existed = db.prepare('SELECT 1 FROM sheets WHERE path = ? AND current_version_id IS NOT NULL').get(relPath);
-          const r = await importFile(cls, section, path.join(classPath, folder, file), relPath, summary.commit);
+          const r = await importFile(cls, section, path.join(classPath, folder, file), relPath, summary.commit, asDownload);
           if (r.changed) existed ? summary.aktualisiert++ : summary.neu++;
           summary.verteilt += distributeSheet(r.sheetId);
         } catch (e) {

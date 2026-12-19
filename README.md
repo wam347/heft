@@ -93,6 +93,10 @@ TAI11/                            ← Ordnername = Klassenname im Heft
 - **Parallelklassen:** Ein Ordner `IT10` gilt für die Klassen `IT10`, `IT10A`, `IT10B` … (Klassenname = Ordnername plus ein
   Buchstabe). Zusätzlich kann es einen Ordner `IT10A` mit Material nur für diese Klasse geben.
 - Ordner, die mit `_` beginnen, werden auf der obersten Ebene ignoriert (z. B. `_Vorlagen`).
+- **Downloads:** Dateien, die das Heft nicht als Blatt anzeigt (z. B. Packet-Tracer `.pkt`, `.zip`, `.py`, `.vsdx`), erscheinen
+  als Download im Abschnitt. Alles in einem Ordner `Downloads` (oder `Dateien`) wird ebenfalls nur zum Herunterladen
+  angeboten, auch PDF und Office-Dateien (z. B. Excel-Vorlagen). Die Statusmatrix zeigt, wer die Datei geladen hat.
+  Nicht im Heft-PDF. Höchstens 200 MB je Datei; `README.md`, `Thumbs.db` u. Ä. werden übergangen.
 - **Unterordner** sind beliebig tief möglich (bis 6 Ebenen). Jeder Ordner mit Dateien wird ein eigener Abschnitt,
   der Titel zeigt den Weg („LF2 IT-Technik › Hardware › CPU“). Nummern vorne bestimmen die Reihenfolge und werden
   nicht angezeigt. Ein Unterordner `_Lehrer` ist auch dort nur für Lehrkräfte sichtbar.
