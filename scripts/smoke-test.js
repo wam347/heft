@@ -10,7 +10,10 @@ const PORT = 3900 + Math.floor(Math.random() * 90);
 const BASE = `http://127.0.0.1:${PORT}`;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'heft-test-'));
 const material = path.join(tmp, 'material');
-fs.cpSync(path.join(__dirname, '..', 'beispiel-material'), material, { recursive: true });
+// Nur das feste Beispielmaterial verwenden (weitere Ordner im Repo würden die Zählungen verändern)
+for (const folder of ['01_LF2 Betriebssysteme', '_Lehrer']) {
+  fs.cpSync(path.join(__dirname, '..', 'beispiel-material', 'TAI11', folder), path.join(material, 'TAI11', folder), { recursive: true });
+}
 
 // PowerPoint-Umwandlung: echtes Gotenberg (GOTENBERG_URL) oder lokales LibreOffice als Ersatz
 const GOTENBERG_PORT = PORT + 100;

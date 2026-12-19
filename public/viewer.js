@@ -607,7 +607,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
           autocomplete: 'off',
           spellcheck: 'false',
           readonly: !canAnswer,
-          placeholder: canAnswer ? (f.type === 'zahl' ? (f.unit ? `Zahl (${f.unit})` : 'Zahl') : '') : null,
+          placeholder: canAnswer && f.type === 'zahl' && f.unit ? f.unit : null,
           style: `font-size:${fontSize}px`,
         });
         input.value = answersRef()[f.id] ?? '';
@@ -626,9 +626,18 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
       }
       box.append(wrap);
     }
+    updateTextboxes();
   }
 
   function updateTextboxes() {
+    // Freitext-Felder nur mit dem Tastatur-Werkzeug bedienen, sonst darf man darüber mit dem Stift schreiben
+    for (const el of pageEls) {
+      if (!el) continue;
+      for (const fld of el.fieldBox?.querySelectorAll('.field.frei') || []) {
+        fld.style.pointerEvents = tool === 'text' ? 'auto' : 'none';
+        fld.classList.toggle('typing', tool === 'text');
+      }
+    }
     for (const el of pageEls) {
       for (const ta of el.texts.children) {
         ta.style.pointerEvents = tool === 'text' && ta.dataset.mine ? 'auto' : 'none';

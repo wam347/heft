@@ -33,7 +33,14 @@ function run(cmd, args, opts = {}) {
 }
 
 function stripNumber(name) {
-  return name.replace(/^\d+\s*[_\-.]?\s*/, '').replace(/_/g, ' ').trim() || name;
+  // "01_", "2.4.3_", "03 - " vorne weg; "_LSG"/"_Lösung" hinten weg; Unterstriche zu Leerzeichen
+  return (
+    name
+      .replace(/^\d+(?:\.\d+)*\s*[_\-.]?\s*/, '')
+      .replace(/[_\s-]+(LSG|L(ö|oe)sung(en)?)$/i, '')
+      .replace(/_/g, ' ')
+      .trim() || name
+  );
 }
 
 function isTeacherFolder(folder) {
@@ -159,9 +166,11 @@ function parseWebapp(text) {
 
 async function importFile(cls, section, fullPath, relPath, commit) {
   const buf = fs.readFileSync(fullPath);
-  const hash = crypto.createHash('sha256').update(buf).digest('hex');
   const name = path.basename(fullPath);
   const ext = path.extname(name).toLowerCase();
+  // Bei PowerPoint zählt auch die Version der Lösungserkennung: wird sie verbessert, werden die Blätter neu eingelesen.
+  const EXTRACTOR = ext === '.pptx' ? `${cfg.LOESUNGSFARBE}:3` : '';
+  const hash = crypto.createHash('sha256').update(buf).update(EXTRACTOR).digest('hex');
   const base = name.slice(0, name.length - ext.length);
   const kind = ext === '.webapp' ? 'webapp' : 'pdf';
 

@@ -219,3 +219,6 @@ body.viewing { overflow: hidden; overscroll-behavior: none; }
   .viewer { top: calc(52px + env(safe-area-inset-top)); padding-bottom: env(safe-area-inset-bottom); }
 }
 .toolbar button { font-family: inherit; }
+.field.frei textarea { background: transparent; border: 1px dashed rgba(47, 111, 219, .35); }
+.field.frei.typing textarea { background: rgba(231, 239, 252, .55); border-style: solid; }
+.field.frei.ok textarea, .field.frei.bad textarea { background: transparent; }

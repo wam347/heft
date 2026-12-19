@@ -108,6 +108,16 @@ function solutionText(sp, color, seenColors, txBody) {
   return found ? parts.join(' ').trim() : null;
 }
 
+function allText(sp) {
+  const tx = child(sp, NS.p, 'txBody');
+  if (!tx) return null;
+  return children(tx, NS.a, 'p')
+    .map((p) => children(p, NS.a, 'r').map((r) => child(r, NS.a, 't')?.textContent || '').join(''))
+    .filter((l) => l.trim())
+    .join(' ')
+    .trim();
+}
+
 // Entfernt Lösungs-Abschnitte aus einem Textkörper; true, wenn danach noch anderer Text übrig ist
 function stripSolutionRuns(tx, color, sp) {
   let rest = false;
@@ -121,7 +131,7 @@ function stripSolutionRuns(tx, color, sp) {
 }
 
 function parseField(text) {
-  const t = String(text).trim();
+  const t = String(text).trim().replace(/\s+/g, ' ');
   if (t.startsWith('?')) return { type: 'frei', solution: t.slice(1).trim(), points: 0 };
   const box = /^\[\s*([xX✓✔]?)\s*\]/.exec(t);
   if (box) return { type: 'check', expected: !!box[1], solution: box[1] ? 'angekreuzt' : 'nicht angekreuzt', points: 1 };
@@ -132,8 +142,26 @@ function parseField(text) {
     const unit = num[3].trim();
     return { type: 'zahl', value, tol, unit, solution: `${num[1]}${num[2] ? ' ±' + num[2] : ''}${unit ? ' ' + unit : ''}`, points: 1 };
   }
-  const alternatives = t.split('|').map((s) => s.trim()).filter(Boolean);
-  return { type: 'text', alternatives, solution: alternatives.join(' oder '), points: 1 };
+  // Reine Zahl mit Einheit, z. B. "4,5 GHz", "12 MB", "16"
+  const plain = /^(-?\d+(?:[.,]\d+)?)\s*([A-Za-zÄÖÜäöüµ%°/]{0,6})$/.exec(t);
+  if (plain) {
+    return { type: 'zahl', value: Number(plain[1].replace(',', '.')), tol: 0, unit: plain[2], solution: t, points: 1 };
+  }
+  // Längere Antworten, Beispiele oder Rechenwege: keine automatische Prüfung, Lösung aufdeckbar
+  const core = t.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+  const words = core.split(' ').filter(Boolean).length;
+  if (/z\.\s?B\./i.test(t) || /[=:;„“"»«]/.test(t) || /[.!?]$/.test(t) || core.length > 30 || words > 3) {
+    return { type: 'frei', solution: t, points: 0 };
+  }
+  // Wort/kurze Antwort: Alternativen mit | oder " oder "; Klammerzusatz ist optional
+  const alternatives = [];
+  for (const alt of t.split(/\s*\|\s*|\s+oder\s+/)) {
+    if (!alt) continue;
+    alternatives.push(alt);
+    const short = alt.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+    if (short && short !== alt) alternatives.push(short);
+  }
+  return { type: 'text', alternatives, solution: t, points: 1 };
 }
 
 async function readRels(zip, path) {
@@ -226,8 +254,12 @@ async function extractSolutions(buf, colorHex = 'FF00FF') {
           }
           if (tableChanged) slideChanged = true;
         } else if (n.localName === 'sp') {
-          const text = solutionText(n, color, seenColors);
-          if (text == null) continue;
+          // Textfeld mit dem Namen "Lösung…" (Auswahlbereich in PowerPoint) ist immer ein Lösungsfeld
+          const nv = child(child(n, NS.p, 'nvSpPr'), NS.p, 'cNvPr');
+          const byName = /^l(ö|oe|o)sung/i.test(String(nv?.getAttribute('name') || '').trim());
+          let text = solutionText(n, color, seenColors);
+          if (byName) text = allText(n);
+          if (text == null || (byName && !text.trim())) continue;
           const x = xfrmOf(n, 'sp');
           if (!x) {
             warnings.push(`Folie ${page + 1}: Lösungsfeld "${text}" ohne eigene Position (Platzhalter) – bitte als normales Textfeld anlegen.`);
@@ -246,7 +278,7 @@ async function extractSolutions(buf, colorHex = 'FF00FF') {
           // Nur Lösung im Textfeld → ganzes Feld entfernen, sonst nur den Lösungstext
           const tx = child(n, NS.p, 'txBody');
           const probe = tx.cloneNode(true);
-          if (stripSolutionRuns(probe, color, n)) {
+          if (!byName && stripSolutionRuns(probe, color, n)) {
             stripSolutionRuns(tx, color, n);
             slideChanged = true;
           } else toRemove.push(n);
@@ -262,10 +294,18 @@ async function extractSolutions(buf, colorHex = 'FF00FF') {
     page++;
   }
   const cleaned = changed ? await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }) : buf;
+  // Felder, die in das nächste Feld darunter hineinragen (automatisch vergrößerte Textfelder), kürzen
+  for (const f of fields) {
+    for (const g of fields) {
+      if (g === f || g.page !== f.page || g.y <= f.y + 4) continue;
+      const overlapX = Math.min(f.x + f.w, g.x + g.w) - Math.max(f.x, g.x);
+      if (overlapX > 10 && g.y < f.y + f.h) f.h = Math.max(14, g.y - f.y - 2);
+    }
+  }
   if (!fields.length) {
     const others = [...seenColors].filter((c) => c !== '000000');
     warnings.push(
-      `Keine Lösungsfelder gefunden (Lösungsfarbe ${color}).` +
+      `Keine Lösungsfelder gefunden (Lösungsfarbe ${color}, oder Textfelder mit dem Namen „Lösung …“).` +
         (others.length ? ` Gefundene Textfarben: ${others.map((c) => '#' + c).join(', ')}.` : ' Im Text ist keine eigene Farbe eingestellt.') +
         ' Tipp: Text markieren → Schriftfarbe → Weitere Farben → Hex FF00FF (bzw. RGB 255, 0, 255).'
     );
