@@ -277,9 +277,10 @@ function parseField(text) {
     if (last && results.length) return { type: 'rechnung', values: results, solution: t, points: 1 };
   }
   // Längere Antworten, Beispiele oder Rechenwege: keine automatische Prüfung, Lösung aufdeckbar
-  const core = t.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
-  const words = core.split(' ').filter(Boolean).length;
-  if (/z\.\s?B\./i.test(t) || /[=:;„“"»«]/.test(t) || /[.!?]$/.test(t) || core.length > 30 || words > 3) {
+  // Bei Alternativen ("Git oder GitHub", "DNS | Domain Name System") zählt die Länge jeder einzelnen
+  const parts = t.split(/\s*\|\s*|\s+oder\s+/).map((x) => x.replace(/\s*\([^)]*\)\s*/g, ' ').trim()).filter(Boolean);
+  const tooLong = parts.some((x) => x.length > 30 || x.split(' ').length > 3);
+  if (/z\.\s?B\./i.test(t) || /[=:;„“"»«]/.test(t) || /[.!?]$/.test(t) || tooLong) {
     return { type: 'frei', solution: t, points: 0 };
   }
   // Wort/kurze Antwort: Alternativen mit | oder " oder "; Klammerzusatz ist optional
