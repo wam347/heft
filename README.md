@@ -150,6 +150,8 @@ Beim Abgleich wird das Textfeld aus dem Blatt entfernt und durch ein Eingabefeld
 | `NTFS` | Wort; Groß-/Kleinschreibung und Leerzeichen egal; Alternativen mit `\|` trennen |
 | `#24 ±1` | Zahl mit Toleranz (auch `+-`), Einheit dahinter erlaubt |
 | `[x]` / `[ ]` | Ankreuzfeld: muss angekreuzt bzw. leer sein (Textfeld über das Kästchen legen) |
+| `X` / `✓` und `–` / `✗` | ebenso Ankreuzfeld: `X`/`✓` = ankreuzen, `–`/`✗` = leer lassen. Bei richtig/falsch in **beide** Kästchen ein Lösungsfeld legen (X und –), sonst verrät das einzelne Feld die Antwort |
+| `4 Steckplätze`, `256 GB (…)` | Zahl mit Einheit, auch als Wort; Klammerzusatz zählt nicht |
 | `?Musterlösung` | Freitext ohne Prüfung, Lösung nach der Abgabe aufdeckbar |
 
 In alle Eingabefelder (auch Freitext) tippen die Schüler direkt hinein. Auf dem iPad kann man mit dem Apple Pencil

@@ -253,6 +253,9 @@ function parseField(text) {
   if (t.startsWith('?')) return { type: 'frei', solution: t.slice(1).trim(), points: 0 };
   const box = /^\[\s*([xX✓✔]?)\s*\]/.exec(t);
   if (box) return { type: 'check', expected: !!box[1], solution: box[1] ? 'angekreuzt' : 'nicht angekreuzt', points: 1 };
+  // Einzelnes Kreuz/Häkchen im Kästchen = ankreuzen; ✗, – oder ☐ = nicht ankreuzen (z. B. richtig/falsch, ja/nein-Tabellen)
+  if (/^[xX✓✔☑☒]$/.test(t)) return { type: 'check', expected: true, solution: 'angekreuzt', points: 1 };
+  if (/^[✗✘☐–-]$/.test(t)) return { type: 'check', expected: false, solution: 'nicht angekreuzt', points: 1 };
   const num = /^#\s*(-?\d+(?:[.,]\d+)?)\s*(?:(?:±|\+-|\+\/-)\s*(\d+(?:[.,]\d+)?))?\s*(.*)$/.exec(t);
   if (num) {
     const value = Number(num[1].replace(',', '.'));
@@ -261,7 +264,8 @@ function parseField(text) {
     return { type: 'zahl', value, tol, unit, solution: `${num[1]}${num[2] ? ' ±' + num[2] : ''}${unit ? ' ' + unit : ''}`, points: 1 };
   }
   // Reine Zahl mit Einheit, z. B. "4,5 GHz", "12 MB", "16"
-  const plain = /^(-?\d+(?:[.,]\d+)?)\s*([A-Za-zÄÖÜäöüµ%°/]{0,6})$/.exec(t);
+  // (Klammerzusatz zählt nicht: "256 GB (höchstens 64 GB pro Modul)"; Einheit auch als Wort: "4 Steckplätze")
+  const plain = /^(-?\d+(?:[.,]\d+)?)\s*([A-Za-zÄÖÜäöüßµ%°/]{0,15})$/.exec(t.replace(/\s*\([^)]*\)\s*/g, ' ').trim());
   if (plain) {
     return { type: 'zahl', value: Number(plain[1].replace(',', '.')), tol: 0, unit: plain[2], solution: t, points: 1 };
   }
