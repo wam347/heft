@@ -616,7 +616,7 @@ api.post('/sync', auth.requireTeacher, async (_req, res) => {
 
 api.get('/sync/log', auth.requireTeacher, (_req, res) => {
   res.json({
-    repo: cfg.MATERIAL_REPO_URL || null,
+    repo: cfg.MATERIAL_REPO_URL ? sync.hideSecrets(cfg.MATERIAL_REPO_URL) : null,
     dir: cfg.MATERIAL_DIR,
     intervalMin: cfg.SYNC_INTERVAL_MIN,
     webhook: !!cfg.WEBHOOK_SECRET,

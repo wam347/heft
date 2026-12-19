@@ -70,6 +70,9 @@ TAI11/                            ← Ordnername = Klassenname im Heft
   `https://<server>/api/webhook`, Content type `application/json`, Secret = `WEBHOOK_SECRET`.
   Ohne Webhook gleicht der Server alle `SYNC_INTERVAL_MIN` Minuten ab.
 - Wird eine Datei gelöscht, verschwindet sie aus der Bibliothek; die Schülerkopien bleiben erhalten.
+- **Parallelklassen:** Ein Ordner `IT10` gilt für die Klassen `IT10`, `IT10A`, `IT10B` … (Klassenname = Ordnername plus ein
+  Buchstabe). Zusätzlich kann es einen Ordner `IT10A` mit Material nur für diese Klasse geben.
+- Ordner, die mit `_` beginnen, werden auf der obersten Ebene ignoriert (z. B. `_Vorlagen`).
 
 ### Selbstkontrolle in PowerPoint
 

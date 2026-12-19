@@ -262,6 +262,20 @@ const step = (t) => console.log('✓', t);
   assert.equal((await anna(`/api/classes/${cls.id}/matrix`)).code, 200);
   step('Gemeinsame Klasse mit Kollegin');
 
+  // Parallelklasse: Ordner TAI11 gilt auch für TAI11B
+  const clsB = await teacher('/api/classes', { body: { name: 'TAI11B' } });
+  await teacher(`/api/classes/${clsB.id}/students`, { body: { names: 'Bohdan Shevchenko' } });
+  await teacher('/api/sync', { body: {} });
+  const nbB = await teacher(`/api/classes/${clsB.id}/notebook`);
+  const libB = nbB.sections.find((s) => s.area === 'bibliothek');
+  assert.equal(libB.items.length, 4, serverLog);
+  assert.ok(libB.items[0].path.endsWith('→ TAI11B'));
+  const nbA = await teacher(`/api/classes/${cls.id}/notebook`);
+  assert.equal(nbA.sections.find((s) => s.area === 'bibliothek').items.length, 4);
+  const { hideSecrets } = require('../src/sync');
+  assert.equal(hideSecrets('https://github_pat_ABC123@github.com/x.git'), 'https://***@github.com/x.git');
+  step('Parallelklasse TAI11B bekommt das Material aus TAI11; Token wird nie angezeigt');
+
   const annaRow = (await admin('/api/teachers'))._data.find((x) => x.username === t2.username);
   const reset = await admin(`/api/users/${annaRow.id}/reset-password`, { body: {} });
   const anna2 = client();

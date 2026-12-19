@@ -465,7 +465,7 @@ async function materialView(cls) {
 │   └── 01_Subnetting.docx
 └── _Lehrer/
     └── Lösungen.pdf             → nur für Lehrkräfte`),
-      h('p', { class: 'muted small' }, 'Führende Nummern legen die Reihenfolge fest und werden im Titel ausgeblendet. Jede geänderte Datei wird eine neue Version: Wer noch nicht angefangen hat, bekommt sie automatisch, alle anderen sehen einen Hinweis.'),
+      h('p', { class: 'muted small' }, 'Ein Ordner ohne Buchstaben gilt auch für die Parallelklassen: „IT10“ geht an IT10A, IT10B … (zusätzlich kann es einen eigenen Ordner „IT10A“ geben). Führende Nummern legen die Reihenfolge fest und werden im Titel ausgeblendet. Jede geänderte Datei wird eine neue Version: Wer noch nicht angefangen hat, bekommt sie automatisch, alle anderen sehen einen Hinweis.'),
       h('h3', {}, 'Selbstkontrolle in PowerPoint'),
       h('p', { class: 'small' }, 'Textfelder, die im Auswahlbereich „Lösung …“ heißen, oder Text in ', h('strong', { style: `color:#${info.color}` }, `der Lösungsfarbe #${info.color}`), ' werden zu Eingabefeldern. Zahlen mit Einheit werden als Zahl geprüft, kurze Antworten als Wort, lange Antworten und Rechenwege sind Freitext mit aufdeckbarer Lösung. Geprüft wird nach der Abgabe.'),
       h('table', { class: 'list small' },

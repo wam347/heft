@@ -17,7 +17,11 @@ const PDF_EXT = ['.pdf'];
 const OFFICE_EXT = ['.pptx', '.ppt', '.docx', '.doc', '.odt', '.odp', '.xlsx', '.ods'];
 const WEBAPP_EXT = ['.webapp'];
 
+// Zugangsdaten in Adressen (https://TOKEN@github.com/…) nie anzeigen oder speichern
+const hideSecrets = (s) => String(s).replace(/(https?:\/\/)[^@\s/]+@/gi, '$1***@').replace(/github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9]{20,}/g, '***');
+
 function log(level, message) {
+  message = hideSecrets(message);
   console.log(`[sync] ${level}: ${message}`);
   db.prepare('INSERT INTO sync_log (level, message) VALUES (?, ?)').run(level, message);
   db.prepare('DELETE FROM sync_log WHERE id NOT IN (SELECT id FROM sync_log ORDER BY id DESC LIMIT 300)').run();
@@ -277,12 +281,22 @@ async function syncAll() {
     const byName = new Map(classes.map((c) => [c.name.toLowerCase(), c]));
     const seen = new Set();
 
+    // Ordner "IT10" gilt für die Klasse IT10 und für Parallelklassen IT10A, IT10B … (ein Buchstabe dahinter).
+    const norm = (x) => String(x).toLowerCase().replace(/\s+/g, '');
+    const classesFor = (folder) =>
+      classes.filter((c) => norm(c.name) === norm(folder) || new RegExp(`^${norm(folder).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[a-z]$`).test(norm(c.name)));
     for (const classDir of listDir(cfg.MATERIAL_DIR).filter((d) => d.isDirectory())) {
-      const cls = byName.get(classDir.name.toLowerCase());
-      if (!cls) {
-        log('warn', `Ordner "${classDir.name}" passt zu keiner Klasse – bitte Klasse mit diesem Namen anlegen.`);
+      if (classDir.name.startsWith('_')) continue;
+      const targets = classesFor(classDir.name);
+      if (!targets.length) {
+        log('warn', `Ordner "${classDir.name}" passt zu keiner Klasse – bitte Klasse mit diesem Namen anlegen (oder z. B. ${classDir.name}A, ${classDir.name}B).`);
         continue;
       }
+      for (const cls of targets) await importClassFolder(cls, classDir);
+    }
+
+    async function importClassFolder(cls, classDir) {
+      const exact = norm(cls.name) === norm(classDir.name);
       const classPath = path.join(cfg.MATERIAL_DIR, classDir.name);
       const entries = [];
       for (const d of listDir(classPath)) {
@@ -295,7 +309,8 @@ async function syncAll() {
       for (const { folder, file } of entries) {
         const ext = path.extname(file).toLowerCase();
         if (![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT].includes(ext)) continue;
-        const relPath = [classDir.name, folder, file].filter(Boolean).join('/');
+        // Eigene Blätter je Klasse: bei Parallelklassen wird die Klasse an den Pfad gehängt
+        const relPath = [classDir.name, folder, file].filter(Boolean).join('/') + (exact ? '' : ` → ${cls.name}`);
         seen.add(relPath);
         try {
           const section = ensureSection(cls.id, folder);
@@ -347,4 +362,4 @@ function verifyWebhook(rawBody, signature) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-module.exports = { syncAll, startTimer, distributeSheet, distributeToClass, verifyWebhook, log };
+module.exports = { hideSecrets, syncAll, startTimer, distributeSheet, distributeToClass, verifyWebhook, log };
