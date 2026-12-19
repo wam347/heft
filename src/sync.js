@@ -218,7 +218,7 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
   const ext = path.extname(name).toLowerCase();
   if (asDownload) return importDownload(cls, section, buf, name, ext, relPath, commit);
   // Bei PowerPoint zählt auch die Version der Lösungserkennung: wird sie verbessert, werden die Blätter neu eingelesen.
-  const EXTRACTOR = ext === '.pptx' ? `${cfg.LOESUNGSFARBE}:4` : '';
+  const EXTRACTOR = ext === '.pptx' ? `${cfg.LOESUNGSFARBE}:5` : '';
   const hash = crypto.createHash('sha256').update(buf).update(EXTRACTOR).digest('hex');
   const base = name.slice(0, name.length - ext.length);
   const kind = ext === '.webapp' ? 'webapp' : 'pdf';

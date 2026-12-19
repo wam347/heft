@@ -442,6 +442,16 @@ async function extractSolutions(buf, colorHex = 'FF0000') {
     }
     page++;
   }
+  // SVG-Grafiken (z. B. Schullogo in der Vorlage) auf ihr PNG-Ersatzbild umstellen: LibreOffice/Gotenberg
+  // lässt manche SVGs beim PDF-Export weg, das PNG kommt zuverlässig an.
+  const svgExt = /<a:ext uri="\{96DAC541-7B7A-43D3-8B79-37D633B846F1\}">[\s\S]*?<\/a:ext>/g;
+  for (const name of Object.keys(zip.files)) {
+    if (!/^ppt\/(slides|slideLayouts|slideMasters)\/[^/]+\.xml$/.test(name)) continue;
+    const xml = await zip.file(name).async('string');
+    if (!xml.includes('96DAC541-7B7A-43D3-8B79-37D633B846F1')) continue;
+    zip.file(name, xml.replace(svgExt, '').replace(/<a:extLst>\s*<\/a:extLst>/g, ''));
+    changed = true;
+  }
   const cleaned = changed ? await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }) : buf;
   // Ursprüngliche Lage merken (für den Abgleich mit den Marken im PDF)
   for (const f of fields) {
