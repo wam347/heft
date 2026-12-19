@@ -564,7 +564,7 @@ async function viewPreview(sheetId) {
   const s = await api(`/sheets/${sheetId}`);
   const back = location.hash;
   crumbs({ label: 'Klasse', href: 'javascript:history.back()' }, { label: s.title });
-  $app.replaceChildren(
+  $app.replaceChildren(...[
     h('h1', {}, s.title),
     h('p', { class: 'muted small' }, `${s.path}${s.gitCommit ? ' · Commit ' + s.gitCommit : ''} · ${s.pages.length} Seite(n)`),
     h('div', { class: 'row', style: 'margin-bottom:1rem' },
@@ -578,6 +578,7 @@ async function viewPreview(sheetId) {
         }
       } }, 'Webapp als Lehrkraft öffnen') : null,
       s.webapp ? h('span', { class: 'muted small' }, `${s.webapp.app} · ${s.webapp.url}`) : null),
+    s.webapp && !s.webapp.registered ? webappMissing(s) : null,
     s.fields.length ? h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, `Selbstkontrolle: ${s.fields.length} Lösungsfelder`),
       h('table', { class: 'list' }, h('tr', {}, h('th', {}, 'Seite'), h('th', {}, 'Art'), h('th', {}, 'Lösung'), h('th', {}, 'Punkte')),
         s.fields.map((f) => h('tr', {}, h('td', {}, f.page + 1), h('td', {}, { text: 'Wort', zahl: 'Zahl', check: 'Ankreuzen', frei: 'Freitext', rechnung: 'Rechnung (Ergebnis)' }[f.type]), h('td', {}, f.solution), h('td', {}, f.points))))) : null,
@@ -585,9 +586,42 @@ async function viewPreview(sheetId) {
       ? h('ul', { class: 'sheet-list' }, s.copies.map((c) => h('li', {}, h('div', { class: 'title' }, h('a', { href: `#/blatt/${c.id}` }, c.name)),
           c.maxScore != null && c.score != null ? h('span', { class: 'badge points' }, `${fmtNum(c.score)}/${fmtNum(c.maxScore)} P.`) : null,
           badge(c.status))))
-      : h('p', { class: 'muted' }, 'Dieses Blatt hat keine Schülerkopien (Lehrerbereich oder noch keine Schüler).')
-  );
+      : h('p', { class: 'muted' }, 'Dieses Blatt hat keine Schülerkopien (Lehrerbereich oder noch keine Schüler).'),
+  ].filter(Boolean));
   void back;
+}
+
+// Webapp aus der .webapp-Datei ist im Heft noch nicht registriert: Admin kann es hier mit einem Klick erledigen
+function webappMissing(s) {
+  const box = h('div', { class: 'card', style: 'border-color:#e0a800;background:#fff8e1' });
+  const base = (() => {
+    try {
+      const u = new URL(s.webapp.url);
+      return `${u.origin}/`;
+    } catch {
+      return s.webapp.url;
+    }
+  })();
+  if (me.role !== 'admin') {
+    box.append(h('b', {}, `Die Webapp „${s.webapp.app}“ ist im Heft noch nicht registriert.`),
+      h('p', { class: 'muted small' }, 'Das kann nur der Admin (Startseite → Webapps).'));
+    return box;
+  }
+  box.append(
+    h('b', {}, `Die Webapp „${s.webapp.app}“ ist im Heft noch nicht registriert.`),
+    h('p', { class: 'small' }, `Registrieren mit Kennung ${s.webapp.app} und Adresse ${base}. Danach das Secret im Stack der App als HEFT_SECRET eintragen.`),
+    h('button', { class: 'primary', onclick: async () => {
+      try {
+        const a = await api('/webapps', { body: { key: s.webapp.app, name: s.webapp.name, baseUrl: base } });
+        box.replaceChildren(
+          h('b', {}, 'Registriert. Secret für die App (HEFT_SECRET):'),
+          h('pre', { class: 'secret', style: 'user-select:all;white-space:pre-wrap;word-break:break-all' }, a.secret),
+          h('p', { class: 'muted small' }, 'Im Portainer-Stack der App als Umgebungsvariable HEFT_SECRET eintragen und neu deployen. Das Secret steht auch unter Startseite → Webapps.'));
+      } catch (x) {
+        toast(x.message, true);
+      }
+    } }, 'Jetzt registrieren'));
+  return box;
 }
 
 function viewSettings() {

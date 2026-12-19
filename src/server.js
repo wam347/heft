@@ -385,7 +385,11 @@ api.get('/sheets/:id', auth.requireTeacher, (req, res) => {
     pages: JSON.parse(sheet.pages_json || '[]'),
     fields: JSON.parse(sheet.fields_json || '[]'),
     pdfUrl: sheet.kind === 'pdf' ? `/api/sheets/${sheet.id}/file.pdf` : null,
-    webapp: sheet.kind === 'webapp' ? JSON.parse(sheet.meta_json || '{}') : null,
+    webapp: sheet.kind === 'webapp' ? (() => {
+      const meta = JSON.parse(sheet.meta_json || '{}');
+      const reg = webapp.getApp(meta.app);
+      return { ...meta, registered: !!reg, name: meta.name || sheet.title };
+    })() : null,
     copies,
   });
 });
