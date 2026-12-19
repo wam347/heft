@@ -121,6 +121,7 @@ async function login(req, res) {
   }
   function startSession() {
     failures.delete(key);
+    if (user.role !== 'student') require('./staff').syncStaff();
     const { token, expires } = createSession(user.id);
     res.cookie(COOKIE, token, {
       httpOnly: true,

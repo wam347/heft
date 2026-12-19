@@ -130,7 +130,7 @@ async function viewHome() {
           'a',
           { class: 'tile', href: `#/klasse/${c.id}` },
           h('div', { class: 'name' }, c.name),
-          h('div', { class: 'muted small' }, [c.schoolYear, isTeacher ? `${c.students} Schüler` : null].filter(Boolean).join(' · ')),
+          h('div', { class: 'muted small' }, c.staff ? 'gemeinsamer Bereich aller Lehrkräfte' : [c.schoolYear, isTeacher ? `${c.students} Schüler` : null].filter(Boolean).join(' · ')),
           h('div', { class: 'muted small' }, c.teachers.join(', '))
         )
       )

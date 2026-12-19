@@ -298,6 +298,18 @@ const step = (t) => console.log('✓', t);
   assert.equal((await mehmet(`/api/boards/${ob.id}`, { method: 'DELETE' })).code, 403);
   step('Gemeinsame Seiten: teilen, gemeinsam schreiben, Sperre, Zusammenarbeitsbereich, Export');
 
+  // Lehrerklasse: alle Lehrkräfte automatisch Teilnehmende
+  const lk = await admin('/api/classes', { body: { name: 'Lehrer' } });
+  const lkList = await teacher('/api/classes');
+  const lkEntry = lkList._data.find((c) => c.id === lk.id);
+  assert.ok(lkEntry && lkEntry.myRole === 'student', 'Lehrkraft ist Teilnehmende der Lehrerklasse');
+  assert.equal((await teacher(`/api/classes/${lk.id}/notebook`)).teacher, false);
+  assert.equal((await teacher(`/api/classes/${lk.id}/matrix`)).code, 403);
+  assert.ok((await admin(`/api/classes/${lk.id}/members`))._data.some((m) => m.role === 'student'));
+  const lkb = await teacher(`/api/classes/${lk.id}/boards`, { body: { inArea: true, title: 'Ideen SchiLF' } });
+  assert.ok(lkb.id);
+  step('Lehrerklasse: Lehrkräfte automatisch aufgenommen, gemeinsamer Bereich');
+
   // Parallelklasse: Ordner TAI11 gilt auch für TAI11B
   const clsB = await teacher('/api/classes', { body: { name: 'TAI11B' } });
   await teacher(`/api/classes/${clsB.id}/students`, { body: { names: 'Bohdan Shevchenko' } });

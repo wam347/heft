@@ -11,6 +11,7 @@ const { exportCopy, exportHeft, exportBoard } = require('./export');
 const webapp = require('./webapp');
 const { evaluate, publicFields } = require('./pptx');
 const boards = require('./boards');
+const staff = require('./staff');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -145,6 +146,7 @@ api.post('/teachers', auth.requireAdmin, (req, res) => {
     displayName,
     auth.hashPassword(password)
   );
+  staff.syncStaff();
   res.json({ username, displayName, password });
 });
 
@@ -178,6 +180,7 @@ api.get('/classes', auth.requireUser, (req, res) => {
       name: c.name,
       schoolYear: c.school_year,
       myRole: c.my_role,
+      staff: staff.isStaffName(c.name),
       students: db.prepare("SELECT COUNT(*) n FROM memberships WHERE class_id = ? AND role = 'student'").get(c.id).n,
       teachers: db
         .prepare("SELECT u.display_name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.class_id = ? AND m.role = 'teacher' ORDER BY u.display_name")
@@ -192,7 +195,10 @@ api.post('/classes', auth.requireTeacher, (req, res) => {
   if (!/^[\wÄÖÜäöüß.\- ]{1,40}$/.test(name)) return bad(res, 400, 'Bitte einen Klassennamen wie im Material-Repo angeben (z. B. TAI11).');
   if (db.prepare('SELECT 1 FROM classes WHERE name = ?').get(name)) return bad(res, 400, 'Diese Klasse gibt es schon.');
   const id = db.prepare('INSERT INTO classes (name, school_year) VALUES (?, ?)').run(name, String(req.body?.schoolYear || '')).lastInsertRowid;
-  if (req.user.role !== 'admin' || req.body?.joinAsTeacher !== false) {
+  if (staff.isStaffName(name)) {
+    // Lehrerklasse: alle Lehrkräfte sind Teilnehmende, verwaltet wird sie vom Admin
+    staff.syncStaff();
+  } else if (req.user.role !== 'admin' || req.body?.joinAsTeacher !== false) {
     db.prepare("INSERT INTO memberships (user_id, class_id, role) VALUES (?, ?, 'teacher')").run(req.user.id, id);
   }
   // Material für die neue Klasse gleich übernehmen
@@ -649,6 +655,7 @@ app.use((err, _req, res, _next) => {
 });
 
 auth.ensureAdmin();
+staff.syncStaff();
 webapp.ensureDemoApp();
 app.listen(cfg.PORT, () => {
   console.log(`Heft läuft auf Port ${cfg.PORT}`);

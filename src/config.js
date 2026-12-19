@@ -38,6 +38,8 @@ module.exports = {
   LLDAP_URL: /^(aus|off|none)$/i.test(process.env.LLDAP_URL || '') ? '' : (process.env.LLDAP_URL || '').replace(/\/+$/, ''),
   LLDAP_GROUP: (process.env.LLDAP_GROUP || 'lehrer').trim(),
   LLDAP_ADMIN_GROUP: (process.env.LLDAP_ADMIN_GROUP || '').trim(),
+  // Klasse, in der alle Lehrkräfte automatisch Teilnehmende sind (gemeinsamer Lehrerbereich); "aus" = keine
+  LEHRER_KLASSE: /^(aus|off|none)$/i.test(process.env.LEHRER_KLASSE || '') ? '' : (process.env.LEHRER_KLASSE || 'Lehrer').trim(),
   SESSION_DAYS: Number(process.env.SESSION_DAYS || 30),
   COOKIE_SECURE: process.env.COOKIE_SECURE === 'true',
 };

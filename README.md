@@ -50,6 +50,14 @@ Lehrkräfte melden sich mit ihrem Konto aus der zentralen Benutzerverwaltung an 
 - Schüler mit Heft-Konto (ausgedruckte Zugangsdaten) können sich weiterhin so anmelden.
 - Ohne LLDAP: `LLDAP_URL=aus` setzen und in `docker-compose.yml` die `networks`-Zeilen auskommentieren.
 
+## Lehrerklasse
+
+Eine Klasse mit dem Namen **Lehrer** (änderbar über `LEHRER_KLASSE`, `aus` schaltet es ab) ist der gemeinsame Bereich
+aller Lehrkräfte. Jedes Lehrerkonto (lokal oder LLDAP) wird dort automatisch Teilnehmender, beim Anlegen der Klasse,
+beim Anlegen eines Lehrerkontos und bei jeder Anmeldung. Lehrkräfte bekommen dort die Blätter aus dem Ordner `Lehrer`
+im Material-Repo, spielen eingebundene Webapps, teilen Seiten und nutzen den Zusammenarbeitsbereich.
+Statusmatrix und Mitgliederverwaltung dieser Klasse hat der Admin. Schüler haben keinen Zugang.
+
 ## Material-Repo
 
 Ein eigenes Repo (z. B. `wam347/heft-material`) mit dieser Struktur:
