@@ -57,11 +57,13 @@ function isTeacherFolder(folder) {
   return folder.split('/').some((part) => /^_?lehrer/i.test(part));
 }
 
-// Ordnernamen: "01_" / "02 " (nur Reihenfolge) weg, Kapitelnummern wie "2.4 " bleiben stehen
-function folderTitle(part) {
-  if (/^\d+(\.\d+)+\s/.test(part)) return part.replace(/_/g, ' ').trim();
-  return stripNumber(part);
+// Anzeigename: reine Ordnungsnummern ("01_", "02 ") weg, Kapitelnummern wie "2.4" oder "2.4.3_" bleiben stehen
+function displayTitle(name) {
+  const m = /^(\d+(?:\.\d+)+)[\s_.-]*(.*)$/.exec(name);
+  if (m) return `${m[1]} ${stripNumber(m[2] || '') || ''}`.trim();
+  return stripNumber(name);
 }
+const folderTitle = displayTitle;
 
 function sectionTitle(folder) {
   if (folder === '') return 'Allgemein';
@@ -225,7 +227,7 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
   if (!sheet) {
     const id = db
       .prepare('INSERT INTO sheets (class_id, section_id, kind, path, title, sort) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(cls.id, section.id, kind, relPath, stripNumber(base), name).lastInsertRowid;
+      .run(cls.id, section.id, kind, relPath, displayTitle(base), name).lastInsertRowid;
     sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(id);
   } else if (sheet.removed) {
     db.prepare('UPDATE sheets SET removed = 0 WHERE id = ?').run(sheet.id);
@@ -234,9 +236,12 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
   const current = sheet.current_version_id
     ? db.prepare('SELECT * FROM versions WHERE id = ?').get(sheet.current_version_id)
     : null;
-  if (current && current.hash === hash) return { changed: false, sheetId: sheet.id };
+  if (current && current.hash === hash) {
+    if (kind !== 'webapp' && sheet.title !== displayTitle(base)) db.prepare('UPDATE sheets SET title = ? WHERE id = ?').run(displayTitle(base), sheet.id);
+    return { changed: false, sheetId: sheet.id };
+  }
 
-  let title = stripNumber(base);
+  let title = displayTitle(base);
   let pdfFile = '';
   let pages = [];
   let fields = [];
@@ -312,13 +317,13 @@ function importDownload(cls, section, buf, name, ext, relPath, commit) {
   if (!sheet) {
     const id = db
       .prepare("INSERT INTO sheets (class_id, section_id, kind, path, title, sort) VALUES (?, ?, 'file', ?, ?, ?)")
-      .run(cls.id, section.id, relPath, stripNumber(base), name).lastInsertRowid;
+      .run(cls.id, section.id, relPath, displayTitle(base), name).lastInsertRowid;
     sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(id);
   } else if (sheet.removed) {
     db.prepare('UPDATE sheets SET removed = 0 WHERE id = ?').run(sheet.id);
   }
   const current = sheet.current_version_id ? db.prepare('SELECT * FROM versions WHERE id = ?').get(sheet.current_version_id) : null;
-  const dlName = `${stripNumber(base).trim() || base}${ext}`;
+  const dlName = `${displayTitle(base).trim() || base}${ext}`;
   if (current && current.hash === hash && sheet.kind === 'file' && JSON.parse(current.meta_json || '{}').name === dlName) return { changed: false, sheetId: sheet.id };
   const stored = `${hash.slice(0, 40)}${ext.replace(/[^.\w-]/g, '')}`;
   const target = path.join(cfg.FILE_DIR, stored);
@@ -328,7 +333,7 @@ function importDownload(cls, section, buf, name, ext, relPath, commit) {
   const versionId = db
     .prepare("INSERT INTO versions (sheet_id, hash, git_commit, pdf_file, pages_json, fields_json, meta_json) VALUES (?, ?, ?, ?, '[]', '[]', ?)")
     .run(sheet.id, hash, commit, stored, JSON.stringify(meta)).lastInsertRowid;
-  db.prepare("UPDATE sheets SET current_version_id = ?, title = ?, section_id = ?, kind = 'file' WHERE id = ?").run(versionId, stripNumber(base), section.id, sheet.id);
+  db.prepare("UPDATE sheets SET current_version_id = ?, title = ?, section_id = ?, kind = 'file' WHERE id = ?").run(versionId, displayTitle(base), section.id, sheet.id);
   log('info', `${current ? 'Neue Version' : 'Neu'}: ${relPath} (Download, ${Math.max(1, Math.round(buf.length / 1024))} KB)`);
   return { changed: true, sheetId: sheet.id };
 }

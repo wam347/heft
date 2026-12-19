@@ -131,7 +131,7 @@ TAI11/                            ← Ordnername = Klassenname im Heft
 - **Unterordner** sind beliebig tief möglich (bis 6 Ebenen). Jeder Ordner mit Dateien wird ein eigener Abschnitt,
   im Heft erscheint das Material als aufklappbarer Ordnerbaum (LF › Kapitel › …). Wer welchen Ordner auf- oder
   zugeklappt hat, merkt sich der Browser. Ordnungsnummern wie `01_` werden nicht angezeigt, Kapitelnummern wie
-  `2.4 ` bleiben stehen. Ein Unterordner `_Lehrer` ist auch dort nur für Lehrkräfte sichtbar.
+  `2.4` oder `2.4.3_` bleiben bei Ordnern, Blättern und Dateien stehen (`2.4.3_AB_Prozessor_LSG.pptx` → „2.4.3 AB Prozessor“). Ein Unterordner `_Lehrer` ist auch dort nur für Lehrkräfte sichtbar.
 
 ### Selbstkontrolle in PowerPoint
 
