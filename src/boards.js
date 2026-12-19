@@ -68,7 +68,7 @@ function pagesOf(board) {
 
 // Elemente → Ebene im Format des Viewers ({pages:[{strokes,texts,nw}]})
 function layerOf(board) {
-  const pages = pagesOf(board).map(() => ({ strokes: [], texts: [], nw: 0 }));
+  const pages = pagesOf(board).map(() => ({ strokes: [], texts: [], images: [], nw: 0 }));
   const items = db.prepare('SELECT * FROM board_items WHERE board_id = ? AND deleted = 0 ORDER BY rev').all(board.id);
   for (const it of items) {
     const p = pages[it.page];
@@ -76,6 +76,7 @@ function layerOf(board) {
     const data = JSON.parse(it.data);
     if (it.kind === 's') p.strokes.push({ ...data, id: it.id });
     else if (it.kind === 't') p.texts.push({ ...data, id: it.id });
+    else if (it.kind === 'i') p.images.push({ ...data, id: it.id });
     else if (it.kind === 'm') p.nw = Number(data.nw) || 0;
   }
   return { pages };
@@ -113,7 +114,7 @@ function validItem(it) {
     Number.isInteger(it.page) &&
     it.page >= 0 &&
     it.page < 200 &&
-    ['s', 't', 'm'].includes(it.kind) &&
+    ['s', 't', 'm', 'i'].includes(it.kind) &&
     (it.deleted || (it.data && typeof it.data === 'object'))
   );
 }

@@ -27,7 +27,7 @@ function fmtNum(n) {
 }
 
 function emptyPage() {
-  return { strokes: [], texts: [], nw: 0 };
+  return { strokes: [], texts: [], images: [], nw: 0 };
 }
 
 function normalizeLayer(layer, n) {
@@ -36,6 +36,7 @@ function normalizeLayer(layer, n) {
     const p = l.pages[i] || emptyPage();
     p.strokes = Array.isArray(p.strokes) ? p.strokes : [];
     p.texts = Array.isArray(p.texts) ? p.texts : [];
+    p.images = Array.isArray(p.images) ? p.images : [];
     p.nw = Number(p.nw) || 0;
     l.pages[i] = p;
   }
@@ -87,6 +88,34 @@ function strokeHit(s, x, y, r) {
     if (distToSegment(x, y, p[i], p[i + 1], p[i + 2], p[i + 3]) < r + s.w / 2) return true;
   }
   return false;
+}
+
+// Bild verkleinern (max. 1600 px) und als JPEG bzw. PNG (bei Transparenz klein genug) liefern
+async function prepareImage(blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = () => reject(new Error('Bild kann nicht gelesen werden (Format?).'));
+      im.src = url;
+    });
+    const max = 1600;
+    const f = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * f));
+    const hgt = Math.max(1, Math.round(img.naturalHeight * f));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = hgt;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, hgt);
+    ctx.drawImage(img, 0, 0, w, hgt);
+    const out = await new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.86));
+    return { blob: out, w, h: hgt };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
@@ -232,6 +261,10 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
         if (!t.id) t.id = rid();
         m.set(t.id, { page: i, kind: 't', json: JSON.stringify(t) });
       }
+      for (const im of p.images || []) {
+        if (!im.id) im.id = rid();
+        m.set(im.id, { page: i, kind: 'i', json: JSON.stringify(im) });
+      }
       if (p.nw) m.set(`nw:${i}`, { page: i, kind: 'm', json: JSON.stringify({ nw: p.nw }) });
     });
     return m;
@@ -285,14 +318,17 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
           if (relayout !== 'all') relayout.add(it.page);
           continue;
         }
-        for (const p of layers.student.pages) {
+        layers.student.pages.forEach((p, k) => {
+          const n = p.strokes.length + p.texts.length + p.images.length;
           p.strokes = p.strokes.filter((x) => x.id !== it.id);
           p.texts = p.texts.filter((x) => x.id !== it.id);
-        }
+          p.images = p.images.filter((x) => x.id !== it.id);
+          if (p.strokes.length + p.texts.length + p.images.length !== n) touched.add(k);
+        });
         if (it.deleted) synced.delete(it.id);
         else {
           const obj = { ...it.data, id: it.id };
-          (it.kind === 's' ? pg.strokes : pg.texts).push(obj);
+          (it.kind === 's' ? pg.strokes : it.kind === 'i' ? pg.images : pg.texts).push(obj);
           synced.set(it.id, { page: it.page, kind: it.kind, json: JSON.stringify(obj) });
         }
         touched.add(it.page);
@@ -302,6 +338,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
       if (relayout instanceof Set) for (const i of relayout) layoutPage(i);
       for (const i of touched) {
         redrawInk(i);
+        renderImages(i);
         const el = pageEls[i];
         if (el && !el.texts.contains(document.activeElement)) renderTexts(i);
       }
@@ -440,7 +477,9 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
         toolButton('marker', '🖍️', 'Textmarker'),
         toolButton('eraser', '🧽', 'Radierer (ganze Striche)'),
         toolButton('text', '⌨️', 'Textfeld (Tastatur)'),
-        toolButton('lasso', '➰', 'Lasso: Schrift markieren und verschieben'),
+        toolButton('lasso', '➰', 'Lasso: Schrift und Bilder markieren, verschieben, Bild antippen zum Markieren'),
+        h('button', { title: 'Bild einfügen: Foto, Kamera oder Datei (Bilder aus der Zwischenablage mit Strg+V bzw. Einsetzen)', onclick: () => $imgInput.click() }, '🖼️'),
+        $imgInput,
         toolButton('hand', '✋', 'Verschieben'),
         isTouch
           ? h('button', {
@@ -468,6 +507,9 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
           [[1, 'dünn'], [1.6, 'normal'], [3, 'dick']].map(([v, l]) => h('option', { value: v, selected: v === penWidth }, l))),
         h('button', { title: 'Rückgängig (Strg+Z)', onclick: undo }, '↶'),
         selection ? h('button', { title: 'Markierte Schrift löschen (Entf)', onclick: deleteSelection }, '🗑️ Auswahl') : null));
+      if (isTouch && navigator.clipboard?.read) {
+        groups[groups.length - 1].append(h('button', { title: 'Bild aus der Zwischenablage einsetzen', onclick: pasteFromClipboard }, '📋'));
+      }
     }
     groups.push(h('div', { class: 'group' },
       h('button', { title: 'Kleiner', onclick: () => zoom(1 / 1.2) }, '−'),
@@ -690,15 +732,17 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
       }
       const notes = h('div', { class: 'notes', title: 'Notizfläche' });
       const notesLabel = h('span', { class: 'notes-label' }, 'Notizen');
+      const imgs = h('div', { class: 'imgs' });
       const ink = h('canvas', { class: 'ink' });
       const live = h('canvas', { class: 'ink', style: 'pointer-events:none' });
       const texts = h('div', { class: 'texts' });
       const fieldBox = h('div', { class: 'fields' });
-      wrap.append(notes, notesLabel, ink, live, texts, fieldBox);
-      pageEls[i] = { wrap, notes, notesLabel, ink, live, texts, fieldBox };
+      wrap.append(notes, notesLabel, imgs, ink, live, texts, fieldBox);
+      pageEls[i] = { wrap, notes, notesLabel, imgs, ink, live, texts, fieldBox };
       attachPointer(i, ink);
       ink.style.touchAction = touchActionValue();
       layoutPage(i);
+      renderImages(i);
       renderTexts(i);
       renderFields(i);
       $pages.append(wrap);
@@ -734,6 +778,101 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
       layoutPage(i);
     }
   }
+
+  // ---------- Bilder ----------
+  function renderImages(i) {
+    const box = pageEls[i]?.imgs;
+    if (!box) return;
+    box.replaceChildren();
+    for (const kind of ['student', 'teacher']) {
+      for (const im of layers[kind].pages[i].images) {
+        box.append(h('img', {
+          src: `/api/images/${im.src}`,
+          alt: '',
+          draggable: 'false',
+          style: `left:${im.x * scale}px;top:${im.y * scale}px;width:${im.w * scale}px;height:${im.h * scale}px`,
+        }));
+      }
+    }
+  }
+
+  // Seite, die gerade am meisten zu sehen ist, und die Mitte ihres sichtbaren Teils (in PDF-Punkten)
+  function visibleSpot() {
+    const view = $pages.getBoundingClientRect();
+    let best = 0, bestArea = -1;
+    pageEls.forEach((el, i) => {
+      const r = el.wrap.getBoundingClientRect();
+      const area = Math.max(0, Math.min(r.bottom, view.bottom) - Math.max(r.top, view.top)) * Math.max(0, Math.min(r.right, view.right) - Math.max(r.left, view.left));
+      if (area > bestArea) { bestArea = area; best = i; }
+    });
+    const r = pageEls[best].wrap.getBoundingClientRect();
+    const cy = ((Math.max(r.top, view.top) + Math.min(r.bottom, view.bottom)) / 2 - r.top) / scale;
+    const visL = (Math.max(r.left, view.left) - r.left) / scale;
+    const visR = Math.min(pages[best].w, (Math.min(r.right, view.right) - r.left) / scale);
+    return { page: best, cx: (visL + Math.max(visL + 50, visR)) / 2, cy };
+  }
+
+  async function insertImage(file) {
+    if (!editable()) return;
+    if (!file || !/^image\//.test(file.type || 'image/')) return toast('Das ist kein Bild.', true);
+    setSaveState('Bild wird hochgeladen …');
+    try {
+      const { blob, w, h: ih } = await prepareImage(file);
+      const res = await fetch('/api/images', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob, credentials: 'same-origin' });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(r.error || `Fehler ${res.status}`);
+      const { page, cx, cy } = visibleSpot();
+      const pw = pages[page].w, ph = pages[page].h;
+      // Startgröße: höchstens 60 % der Seitenbreite bzw. 45 % der Höhe, nie größer als das Original
+      const f = Math.min(1, (pw * 0.6) / w, (ph * 0.45) / ih, 0.5 * (1600 / Math.max(w, ih)));
+      const iw = Math.round(w * f), ihh = Math.round(ih * f);
+      const im = {
+        id: rid(),
+        src: r.id,
+        x: Math.round(Math.max(4, Math.min(pw - iw - 4, cx - iw / 2))),
+        y: Math.round(Math.max(4, Math.min(ph - ihh - 4, cy - ihh / 2))),
+        w: iw,
+        h: ihh,
+      };
+      pushUndo();
+      layers[active].pages[page].images.push(im);
+      renderImages(page);
+      // gleich markieren, damit man es verschieben und in der Größe ändern kann
+      tool = 'lasso';
+      $pages.classList.toggle('tool-text', false);
+      updateTextboxes();
+      applyTouchAction();
+      clearSelection();
+      selection = { page, strokes: [], texts: [], images: [im] };
+      drawSelection();
+      renderToolbar();
+      scheduleSave();
+      toast('Bild eingefügt – ziehen zum Verschieben, blauer Punkt ändert die Größe.');
+    } catch (e) {
+      setSaveState('Bild nicht gespeichert', true);
+      toast(e.message, true);
+    }
+  }
+
+  const $imgInput = h('input', { type: 'file', accept: 'image/*', style: 'display:none' });
+  $imgInput.addEventListener('change', () => {
+    const f = $imgInput.files?.[0];
+    $imgInput.value = '';
+    if (f) insertImage(f);
+  });
+
+  // Strg+V / Einsetzen: Bild aus der Zwischenablage (nicht, wenn gerade in ein Feld getippt wird)
+  const onPaste = (e) => {
+    if (!editable()) return;
+    const t = e.target;
+    const typing = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
+    const item = [...(e.clipboardData?.items || [])].find((it) => it.kind === 'file' && it.type.startsWith('image/'));
+    if (!item) return;
+    if (typing && e.clipboardData.getData('text')) return;
+    e.preventDefault();
+    insertImage(item.getAsFile());
+  };
+  window.addEventListener('paste', onPaste);
 
   // ---------- Textfelder ----------
   function autosize(ta) {
@@ -898,7 +1037,18 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
       const r = textRect(t);
       x1 = Math.min(x1, r.x1); y1 = Math.min(y1, r.y1); x2 = Math.max(x2, r.x2); y2 = Math.max(y2, r.y2);
     }
+    for (const im of selection.images || []) {
+      x1 = Math.min(x1, im.x); y1 = Math.min(y1, im.y); x2 = Math.max(x2, im.x + im.w); y2 = Math.max(y2, im.y + im.h);
+    }
     return { x1: x1 - 6, y1: y1 - 6, x2: x2 + 6, y2: y2 + 6 };
+  }
+
+  // Einzelnes Bild markiert: Anfasser unten rechts zum Vergrößern/Verkleinern
+  function resizeHandle() {
+    if (!selection || selection.strokes.length || selection.texts.length || (selection.images || []).length !== 1) return null;
+    const b = selectionBox();
+    const r = 9 / scale + 4;
+    return { x: b.x2, y: b.y2, r };
   }
 
   function drawSelection() {
@@ -913,6 +1063,17 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
     ctx.setLineDash([6, 4]);
     ctx.fillRect(b.x1 * scale, b.y1 * scale, (b.x2 - b.x1) * scale, (b.y2 - b.y1) * scale);
     ctx.strokeRect(b.x1 * scale, b.y1 * scale, (b.x2 - b.x1) * scale, (b.y2 - b.y1) * scale);
+    const hd = resizeHandle();
+    if (hd) {
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#2f6fdb';
+      ctx.beginPath();
+      ctx.arc(hd.x * scale, hd.y * scale, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -930,10 +1091,12 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
     const pg = layers[active].pages[selection.page];
     pg.strokes = pg.strokes.filter((st) => !selection.strokes.includes(st));
     pg.texts = pg.texts.filter((t) => !selection.texts.includes(t));
+    pg.images = pg.images.filter((im) => !(selection.images || []).includes(im));
     const i = selection.page;
     clearSelection();
     redrawInk(i);
     renderTexts(i);
+    renderImages(i);
     scheduleSave();
   }
 
@@ -1017,6 +1180,12 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
       }
       if (tool === 'lasso') {
         canvas.setPointerCapture(e.pointerId);
+        const hd = selection && selection.page === i ? resizeHandle() : null;
+        if (hd && Math.hypot(x - hd.x, y - hd.y) <= hd.r + 6 / scale) {
+          pushUndo();
+          mode = 'resize';
+          return;
+        }
         if (selection && selection.page === i) {
           const b = selectionBox();
           if (x >= b.x1 && x <= b.x2 && y >= b.y1 && y <= b.y2) {
@@ -1027,6 +1196,20 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
           }
         }
         clearSelection();
+        // Bild antippen = Bild markieren (oberstes zuerst)
+        const imgs = layers[active].pages[i].images;
+        for (let k = imgs.length - 1; k >= 0; k--) {
+          const im = imgs[k];
+          if (x >= im.x && x <= im.x + im.w && y >= im.y && y <= im.y + im.h) {
+            selection = { page: i, strokes: [], texts: [], images: [im] };
+            drawSelection();
+            renderToolbar();
+            pushUndo();
+            mode = 'move';
+            last = [x, y];
+            return;
+          }
+        }
         mode = 'lasso';
         lassoPts = [x, y];
         return;
@@ -1082,8 +1265,24 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
           t.x = Math.round((t.x + dx) * 10) / 10;
           t.y = Math.round((t.y + dy) * 10) / 10;
         }
+        for (const im of selection.images || []) {
+          im.x = Math.round((im.x + dx) * 10) / 10;
+          im.y = Math.round((im.y + dy) * 10) / 10;
+        }
         redrawInk(i);
         renderTexts(i);
+        if ((selection.images || []).length) renderImages(i);
+        drawSelection();
+        return;
+      }
+      if (mode === 'resize') {
+        const [x] = pos(e);
+        const im = selection.images[0];
+        const ratio = im.h / im.w;
+        const nw = Math.max(24, Math.round((x - im.x) * 10) / 10);
+        im.w = nw;
+        im.h = Math.round(nw * ratio * 10) / 10;
+        renderImages(i);
         drawSelection();
         return;
       }
@@ -1133,14 +1332,17 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
               return pointInPolygon((r.x1 + r.x2) / 2, (r.y1 + r.y2) / 2, lassoPts);
             })
           : [];
+        const images = lassoPts.length >= 6
+          ? pg.images.filter((im) => pointInPolygon(im.x + im.w / 2, im.y + im.h / 2, lassoPts))
+          : [];
         pageEls[i].live.getContext('2d').clearRect(0, 0, 1e5, 1e5);
-        if (strokes.length || texts.length) {
-          selection = { page: i, strokes, texts };
+        if (strokes.length || texts.length || images.length) {
+          selection = { page: i, strokes, texts, images };
           drawSelection();
           renderToolbar();
         }
         lassoPts = [];
-      } else if (mode === 'move') {
+      } else if (mode === 'move' || mode === 'resize') {
         maybeGrow(i, selectionBox().x2);
         drawSelection();
         scheduleSave();
@@ -1167,6 +1369,20 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
         }
       }
       if (changed) redrawInk(i);
+    }
+  }
+
+  // iPad: Einsetzen-Knopf, weil es dort kein Strg+V gibt
+  async function pasteFromClipboard() {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const it of items) {
+        const type = it.types.find((t) => t.startsWith('image/'));
+        if (type) return insertImage(new File([await it.getType(type)], 'bild', { type }));
+      }
+      toast('In der Zwischenablage ist kein Bild.', true);
+    } catch {
+      toast('Zwischenablage nicht lesbar. Bitte erlauben oder das Bild über 🖼️ einfügen.', true);
     }
   }
 
@@ -1198,6 +1414,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
   let teardown = async () => {
     window.removeEventListener('beforeunload', beforeUnload);
     window.removeEventListener('keydown', onKey);
+    window.removeEventListener('paste', onPaste);
     clearTimeout(retryTimer);
     if (dirty) await save();
     if (events) events.close();

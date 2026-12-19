@@ -40,11 +40,11 @@ function startServer() {
 
 function client() {
   let cookie = '';
-  return async function call(p, { method, body, raw } = {}) {
+  return async function call(p, { method, body, raw, bin, type } = {}) {
     const res = await fetch(BASE + p, {
-      method: method || (body ? 'POST' : 'GET'),
-      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
+      method: method || (body || bin ? 'POST' : 'GET'),
+      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(bin ? { 'Content-Type': type } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+      body: bin || (body ? JSON.stringify(body) : undefined),
     });
     const set = res.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0];
@@ -297,6 +297,19 @@ const step = (t) => console.log('✓', t);
   assert.ok(heft2.getPageCount() >= 9, 'Heft enthält gemeinsame Seiten');
   assert.equal((await mehmet(`/api/boards/${ob.id}`, { method: 'DELETE' })).code, 403);
   step('Gemeinsame Seiten: teilen, gemeinsam schreiben, Sperre, Zusammenarbeitsbereich, Export');
+
+  // Bilder: hochladen, auf Seite legen, im Export
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==', 'base64');
+  const up = await olena('/api/images', { bin: png, type: 'image/png' });
+  assert.match(up.id, /^[a-f0-9]{32}\.png$/);
+  assert.equal((await olena('/api/images', { bin: Buffer.from('kein bild hier'), type: 'image/png' })).code, 400);
+  assert.equal((await olena(`/api/images/${up.id}`, { raw: true })).status, 200);
+  assert.equal((await client()(`/api/images/${up.id}`, { raw: true })).status, 401);
+  await mehmet(`/api/boards/${ab.id}/ops`, { body: { ops: [{ id: 'img1', page: 0, kind: 'i', data: { src: up.id, x: 300, y: 400, w: 120, h: 120 } }] } });
+  assert.equal((await olena(`/api/boards/${ab.id}`)).layer.pages[0].images.length, 1);
+  const bpdf2 = await olena(`/api/boards/${ab.id}/export.pdf`, { raw: true });
+  assert.ok(bpdf2.buf.includes(Buffer.from('/Subtype /Image')), 'Bild im PDF');
+  step('Bilder: Upload, auf gemeinsamer Seite, im PDF-Export');
 
   // Lehrerklasse: alle Lehrkräfte automatisch Teilnehmende
   const lk = await admin('/api/classes', { body: { name: 'Lehrer' } });

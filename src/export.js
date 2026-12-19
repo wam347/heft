@@ -54,6 +54,7 @@ function usedNotesWidth(pageW, ...pageLayers) {
     for (const s of pl.strokes || []) {
       for (let i = 0; i < (s.pts || []).length; i += 2) maxX = Math.max(maxX, s.pts[i] + (s.w || 2));
     }
+    for (const im of pl.images || []) maxX = Math.max(maxX, (im.x || 0) + (im.w || 0));
     for (const t of pl.texts || []) {
       const lines = String(t.t || '').split('\n');
       const longest = Math.max(...lines.map((l) => l.length));
@@ -73,8 +74,33 @@ function drawTemplate(page, template, x0, w, h) {
   }
 }
 
-function drawLayer(page, pl, pageH, font) {
+// Bilder einer Ebene einbetten (vor dem Zeichnen, weil pdf-lib dafür async ist)
+async function embedImages(out, ...layers) {
+  const map = new Map();
+  for (const l of layers) {
+    for (const p of l?.pages || []) {
+      for (const im of p?.images || []) {
+        if (map.has(im.src) || !/^[a-f0-9]{32}\.(jpg|png)$/.test(im.src || '')) continue;
+        const file = path.join(cfg.IMG_DIR, im.src);
+        if (!fs.existsSync(file)) continue;
+        try {
+          const bytes = fs.readFileSync(file);
+          map.set(im.src, im.src.endsWith('.png') ? await out.embedPng(bytes) : await out.embedJpg(bytes));
+        } catch {
+          /* defektes Bild überspringen */
+        }
+      }
+    }
+  }
+  return map;
+}
+
+function drawLayer(page, pl, pageH, font, imgs) {
   if (!pl) return;
+  for (const im of pl.images || []) {
+    const e = imgs?.get(im.src);
+    if (e) page.drawImage(e, { x: im.x, y: pageH - im.y - im.h, width: im.w, height: im.h });
+  }
   for (const s of pl.strokes || []) {
     const d = strokeToSvgPath(s.pts);
     if (!d) continue;
@@ -144,6 +170,7 @@ async function appendCopy(out, copyId, fonts) {
     sizes = Array.from({ length: n }, () => A4);
   }
 
+  const imgs = await embedImages(out, student, teacher);
   sizes.forEach((size, i) => {
     const sp = student.pages?.[i];
     const tp = teacher.pages?.[i];
@@ -159,9 +186,9 @@ async function appendCopy(out, copyId, fonts) {
         color: rgb(0.75, 0.78, 0.84),
       });
     }
-    drawLayer(page, sp, size.h, fonts.regular);
+    drawLayer(page, sp, size.h, fonts.regular, imgs);
     drawFields(page, i, fields, student.answers || {}, results, size.h, fonts.regular);
-    drawLayer(page, tp, size.h, fonts.regular);
+    drawLayer(page, tp, size.h, fonts.regular, imgs);
   });
   return sizes.length;
 }
@@ -364,6 +391,7 @@ async function appendBoard(out, boardId, fonts) {
       }
     }
   }
+  const imgs = await embedImages(out, layer);
   sizes.forEach((size, i) => {
     const lp = layer.pages[i];
     const notesW = usedNotesWidth(size.w, lp);
@@ -371,7 +399,7 @@ async function appendBoard(out, boardId, fonts) {
     if (srcPages[i]) page.drawPage(srcPages[i], { x: 0, y: 0, width: size.w, height: size.h });
     else if (!board.version_id) drawTemplate(page, board.template, 0, size.w, size.h);
     if (notesW) page.drawLine({ start: { x: size.w, y: 0 }, end: { x: size.w, y: size.h }, thickness: 0.75, color: rgb(0.75, 0.78, 0.84) });
-    drawLayer(page, lp, size.h, fonts.regular);
+    drawLayer(page, lp, size.h, fonts.regular, imgs);
   });
   return sizes.length;
 }

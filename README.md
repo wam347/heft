@@ -50,6 +50,16 @@ Lehrkräfte melden sich mit ihrem Konto aus der zentralen Benutzerverwaltung an 
 - Schüler mit Heft-Konto (ausgedruckte Zugangsdaten) können sich weiterhin so anmelden.
 - Ohne LLDAP: `LLDAP_URL=aus` setzen und in `docker-compose.yml` die `networks`-Zeilen auskommentieren.
 
+## Bilder
+
+Auf allen Seiten (Arbeitsblätter, Notizfläche, eigene und gemeinsame Seiten) lassen sich Bilder einfügen:
+
+- **🖼️** in der Werkzeugleiste: auf dem iPad Foto aufnehmen, aus der Fotomediathek oder aus Dateien, am PC eine Bilddatei
+- **Zwischenablage:** Strg+V am PC; auf dem iPad mit 📋 (Einsetzen), falls der Browser es erlaubt
+- Das Bild wird verkleinert (max. 1600 px), als JPEG gespeichert und ist danach markiert: ziehen zum Verschieben,
+  blauer Punkt unten rechts ändert die Größe. Später mit dem Lasso ➰ antippen. Man kann darauf schreiben.
+- Bilder liegen in `DATA_DIR/bilder` und sind im PDF-Export enthalten.
+
 ## Lehrerklasse
 
 Eine Klasse mit dem Namen **Lehrer** (änderbar über `LEHRER_KLASSE`, `aus` schaltet es ab) ist der gemeinsame Bereich

@@ -43,9 +43,33 @@ app.post('/demo-webapp/api/result', express.json(), (req, res) => {
   res.status(code).json(rest);
 });
 
-app.use(express.json({ limit: '15mb' }));
 app.use(cookieParser());
 app.use(auth.loadUser);
+
+// ---------- Bilder (Zwischenablage, Fotos, Kamera) ----------
+// Gespeichert nach Inhalt (Hash), Datei-Kennung ist nicht zu erraten. Nur angemeldete Benutzer.
+app.post('/api/images', express.raw({ type: 'image/*', limit: '12mb' }), (req, res) => {
+  if (!req.user) return res.status(401).json({ error: 'Bitte anmelden.' });
+  const buf = req.body;
+  if (!Buffer.isBuffer(buf) || buf.length < 8) return res.status(400).json({ error: 'Kein Bild.' });
+  const ext = buf[0] === 0xff && buf[1] === 0xd8 ? 'jpg' : buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'png' : null;
+  if (!ext) return res.status(400).json({ error: 'Nur JPEG- oder PNG-Bilder.' });
+  const id = `${require('crypto').createHash('sha256').update(buf).digest('hex').slice(0, 32)}.${ext}`;
+  const file = path.join(cfg.IMG_DIR, id);
+  if (!fs.existsSync(file)) fs.writeFileSync(file, buf);
+  res.json({ id });
+});
+
+app.get('/api/images/:id', (req, res) => {
+  if (!req.user) return res.status(401).json({ error: 'Bitte anmelden.' });
+  if (!/^[a-f0-9]{32}\.(jpg|png)$/.test(req.params.id)) return res.status(404).end();
+  const file = path.join(cfg.IMG_DIR, req.params.id);
+  if (!fs.existsSync(file)) return res.status(404).end();
+  res.set('Cache-Control', 'private, max-age=31536000, immutable');
+  res.sendFile(file);
+});
+
+app.use(express.json({ limit: '15mb' }));
 
 const api = express.Router();
 app.use('/api', api);

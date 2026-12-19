@@ -5,6 +5,7 @@ const cfg = require('./config');
 
 fs.mkdirSync(cfg.DATA_DIR, { recursive: true });
 fs.mkdirSync(cfg.PDF_DIR, { recursive: true });
+fs.mkdirSync(cfg.IMG_DIR, { recursive: true });
 
 const db = new Database(cfg.DB_FILE);
 db.pragma('journal_mode = WAL');
