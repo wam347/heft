@@ -78,6 +78,10 @@ Beim Abgleich wird das Textfeld aus dem Blatt entfernt und durch ein Eingabefeld
 | `[x]` / `[ ]` | Ankreuzfeld: muss angekreuzt bzw. leer sein (Textfeld über das Kästchen legen) |
 | `?Musterlösung` | Freitext ohne Prüfung, Lösung nach der Abgabe aufdeckbar |
 
+In alle Eingabefelder (auch Freitext) tippen die Schüler direkt hinein. Auf dem iPad kann man mit dem Apple Pencil
+auch direkt ins Feld schreiben: iPadOS wandelt die Handschrift automatisch in Text um (Funktion „Handschrift“/Scribble,
+Einstellungen → Apple Pencil).
+
 So stellst du die Farbe ein: Text markieren → Schriftfarbe → *Weitere Farben* → *Benutzerdefiniert* → Hex `FF0000`
 (bzw. RGB 255, 0, 0). Ähnliche Rottöne (z. B. `C00000`) werden auch erkannt, Designfarben nicht. Lösungen dürfen auch in
 **Tabellenzellen** stehen (das Eingabefeld bekommt dann die Größe der Zelle). Am besten steht die Lösung in einem

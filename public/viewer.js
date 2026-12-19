@@ -651,14 +651,6 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
   }
 
   function updateTextboxes() {
-    // Freitext-Felder nur mit dem Tastatur-Werkzeug bedienen, sonst darf man darüber mit dem Stift schreiben
-    for (const el of pageEls) {
-      if (!el) continue;
-      for (const fld of el.fieldBox?.querySelectorAll('.field.frei') || []) {
-        fld.style.pointerEvents = tool === 'text' ? 'auto' : 'none';
-        fld.classList.toggle('typing', tool === 'text');
-      }
-    }
     for (const el of pageEls) {
       for (const ta of el.texts.children) {
         ta.style.pointerEvents = tool === 'text' && ta.dataset.mine ? 'auto' : 'none';
