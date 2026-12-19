@@ -57,13 +57,19 @@ function isTeacherFolder(folder) {
   return folder.split('/').some((part) => /^_?lehrer/i.test(part));
 }
 
+// Ordnernamen: "01_" / "02 " (nur Reihenfolge) weg, Kapitelnummern wie "2.4 " bleiben stehen
+function folderTitle(part) {
+  if (/^\d+(\.\d+)+\s/.test(part)) return part.replace(/_/g, ' ').trim();
+  return stripNumber(part);
+}
+
 function sectionTitle(folder) {
   if (folder === '') return 'Allgemein';
   if (isTeacherFolder(folder)) {
-    const rest = folder.split('/').filter((p) => !/^_?lehrer/i.test(p)).map(stripNumber);
+    const rest = folder.split('/').filter((p) => !/^_?lehrer/i.test(p)).map(folderTitle);
     return ['Lehrerbereich', ...rest].join(' › ');
   }
-  return folder.split('/').map(stripNumber).join(' › ');
+  return folder.split('/').map(folderTitle).join(' › ');
 }
 
 // Token ohne Benutzernamen (https://TOKEN@github.com/…) → https://x-access-token:TOKEN@github.com/…
@@ -135,6 +141,10 @@ function ensureSection(classId, folder) {
   if (sec && sec.area !== area && sec.area !== 'eigene') {
     db.prepare('UPDATE sections SET area = ? WHERE id = ?').run(area, sec.id);
     sec.area = area;
+  }
+  if (sec && sec.title !== title && sec.area !== 'eigene') {
+    db.prepare('UPDATE sections SET title = ? WHERE id = ?').run(title, sec.id);
+    sec.title = title;
   }
   if (!sec) {
     const id = db

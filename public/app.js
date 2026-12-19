@@ -321,6 +321,8 @@ async function viewClass(id, tab = 'heft') {
       : 'Noch keine Arbeitsblätter.'));
   }
   const oldOwn = nb.sections.find((x) => x.area === 'eigene');
+  const tree = { children: new Map(), lists: [], items: [] };
+  let treeSlot = null;
   for (const sec of nb.sections.filter((x) => x.area !== 'eigene')) {
     const items = sec.items.map((it) => {
       if (sec.area === 'pruefung') return nb.teacher ? examTeacherItem(it, cls, () => viewClass(id, tab)) : examStudentItem(it);
@@ -356,8 +358,27 @@ async function viewClass(id, tab = 'heft') {
         it.kind === 'blank' ? h('span', { class: 'muted small' }, 'eigene Seite') : badge(it.status)
       );
     });
-    body.push(h('div', { class: 'section' + (sec.title.includes(' › ') ? ' sub' : '') }, sectionHead(sec.title), items.length ? h('ul', { class: 'sheet-list' }, items) : h('p', { class: 'muted small' }, 'Noch nichts hier.')));
+    const list = items.length ? h('ul', { class: 'sheet-list' }, items) : h('p', { class: 'muted small' }, 'Noch nichts hier.');
+    // Material aus Ordnern: aufklappbarer Baum wie im Material-Repo (LF › Kapitel › …)
+    if (sec.area === 'bibliothek' && sec.folder) {
+      const parts = sec.folder.split('/');
+      const titles = sec.title.split(' › ');
+      let node = tree;
+      parts.forEach((p, k) => {
+        if (!node.children.has(p)) node.children.set(p, { title: titles[k] || p, key: parts.slice(0, k + 1).join('/'), children: new Map(), lists: [], items: [] });
+        node = node.children.get(p);
+      });
+      node.lists.push(list);
+      node.items.push(...sec.items);
+      if (!treeSlot) {
+        treeSlot = h('div', { class: 'tree' });
+        body.push(treeSlot);
+      }
+      continue;
+    }
+    body.push(h('div', { class: 'section' + (sec.title.includes(' › ') ? ' sub' : '') }, sectionHead(sec.title), list));
   }
+  if (treeSlot) treeSlot.append(...[...tree.children.values()].map((n) => renderFolder(n, cls.id, nb.teacher, 0)));
 
   if (examMode) return $app.replaceChildren(...head, ...body);
 
@@ -384,6 +405,41 @@ async function viewClass(id, tab = 'heft') {
     body.push(h('div', { class: 'section' }, sectionAreaHead, list(area.map(boardItem), bd.locked ? 'Gerade gesperrt.' : 'Noch keine Seiten – leg die erste an.')));
   }
   $app.replaceChildren(...head, ...body);
+}
+
+// Aufklappbarer Ordner; Zustand je Klasse und Ordner im Browser gemerkt (Standard: oberste Ebene offen)
+function renderFolder(node, classId, teacher, depth) {
+  const all = [];
+  const collect = (n) => {
+    all.push(...n.items);
+    n.children.forEach(collect);
+  };
+  collect(node);
+  const key = `heft-ordner:${classId}:${node.key}`;
+  let open = depth === 0;
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved !== null) open = saved === '1';
+  } catch {
+    /* privat */
+  }
+  const open$ = all.filter((i) => ['offen', 'begonnen'].includes(i.status) && i.kind !== 'file').length;
+  const info = teacher
+    ? `${all.length} ${all.length === 1 ? 'Eintrag' : 'Einträge'}`
+    : open$ ? `${open$} offen` : all.length ? 'alles erledigt' : '';
+  const d = h('details', { class: `folder depth-${Math.min(depth, 3)}` },
+    h('summary', {}, h('span', { class: 'ftitle' }, node.title), info ? h('span', { class: `finfo${!teacher && open$ ? ' todo' : ''}` }, info) : null),
+    ...node.lists,
+    ...[...node.children.values()].map((c) => renderFolder(c, classId, teacher, depth + 1)));
+  d.open = open;
+  d.addEventListener('toggle', () => {
+    try {
+      localStorage.setItem(key, d.open ? '1' : '0');
+    } catch {
+      /* privat */
+    }
+  });
+  return d;
 }
 
 // "LF2 IT-Technik › Hardware": übergeordnete Ordner klein davor

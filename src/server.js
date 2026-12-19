@@ -352,7 +352,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
       if (!teacher) items = items.filter((it) => !it.examHidden);
       if (running && !teacher) items = items.filter((it) => it.id === running);
     }
-    if (items.length || sec.area === 'eigene') result.push({ id: sec.id, title: sec.title, area: sec.area, items });
+    if (items.length || sec.area === 'eigene') result.push({ id: sec.id, title: sec.title, area: sec.area, folder: sec.folder, items });
   }
   res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, sharingLocked: !!cls.sharing_locked, examRunning: running || null }, teacher, sections: result });
 });

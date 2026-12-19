@@ -129,8 +129,9 @@ TAI11/                            ← Ordnername = Klassenname im Heft
   angeboten, auch PDF und Office-Dateien (z. B. Excel-Vorlagen). Die Statusmatrix zeigt, wer die Datei geladen hat.
   Nicht im Heft-PDF. Höchstens 200 MB je Datei; `README.md`, `Thumbs.db` u. Ä. werden übergangen.
 - **Unterordner** sind beliebig tief möglich (bis 6 Ebenen). Jeder Ordner mit Dateien wird ein eigener Abschnitt,
-  der Titel zeigt den Weg („LF2 IT-Technik › Hardware › CPU“). Nummern vorne bestimmen die Reihenfolge und werden
-  nicht angezeigt. Ein Unterordner `_Lehrer` ist auch dort nur für Lehrkräfte sichtbar.
+  im Heft erscheint das Material als aufklappbarer Ordnerbaum (LF › Kapitel › …). Wer welchen Ordner auf- oder
+  zugeklappt hat, merkt sich der Browser. Ordnungsnummern wie `01_` werden nicht angezeigt, Kapitelnummern wie
+  `2.4 ` bleiben stehen. Ein Unterordner `_Lehrer` ist auch dort nur für Lehrkräfte sichtbar.
 
 ### Selbstkontrolle in PowerPoint
 

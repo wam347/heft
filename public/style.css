@@ -249,3 +249,19 @@ h3.row button { font-size: .85rem; padding: .25rem .6rem; }
   body.no-print > * { display: none !important; }
   body.no-print::after { content: 'Prüfungen können nicht gedruckt werden.'; display: block; padding: 2cm; font: 16pt sans-serif; }
 }
+
+/* Material als aufklappbarer Ordnerbaum */
+.tree { margin-bottom: 1.5rem; }
+details.folder { margin: .35rem 0; }
+details.folder > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: .6rem; padding: .55rem .7rem; border-radius: 8px; user-select: none; }
+details.folder > summary::-webkit-details-marker { display: none; }
+details.folder > summary::before { content: '▸'; display: inline-block; width: 1em; transition: transform .15s; color: var(--muted, #667); }
+details.folder[open] > summary::before { transform: rotate(90deg); }
+details.folder > summary:hover { background: rgba(0, 0, 0, .04); }
+details.folder.depth-0 > summary { font-size: 1.15rem; font-weight: 700; background: var(--card, #fff); border: 1px solid var(--line, #dde2ea); }
+details.folder.depth-1 > summary { font-weight: 600; }
+details.folder details.folder { margin-left: 1.1rem; }
+details.folder > .sheet-list, details.folder > p { margin: .3rem 0 .6rem 1.1rem; }
+.ftitle { flex: 1; }
+.finfo { font-size: .8rem; font-weight: 400; color: var(--muted, #667); }
+.finfo.todo { color: #b45309; font-weight: 600; }
