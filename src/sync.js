@@ -10,7 +10,7 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { PDFDocument } = require('pdf-lib');
 const db = require('./db');
-const { extractSolutions } = require('./pptx');
+const { extractSolutions, placeFieldsFromPdf } = require('./pptx');
 const cfg = require('./config');
 
 const PDF_EXT = ['.pdf'];
@@ -169,7 +169,7 @@ async function importFile(cls, section, fullPath, relPath, commit) {
   const name = path.basename(fullPath);
   const ext = path.extname(name).toLowerCase();
   // Bei PowerPoint zählt auch die Version der Lösungserkennung: wird sie verbessert, werden die Blätter neu eingelesen.
-  const EXTRACTOR = ext === '.pptx' ? `${cfg.LOESUNGSFARBE}:3` : '';
+  const EXTRACTOR = ext === '.pptx' ? `${cfg.LOESUNGSFARBE}:4` : '';
   const hash = crypto.createHash('sha256').update(buf).update(EXTRACTOR).digest('hex');
   const base = name.slice(0, name.length - ext.length);
   const kind = ext === '.webapp' ? 'webapp' : 'pdf';
@@ -227,13 +227,18 @@ async function importFile(cls, section, fullPath, relPath, commit) {
       fs.writeFileSync(target, pdfBuf);
     }
     pages = await pageSizes(pdfBuf);
-    // Folienmaß → PDF-Maß (falls LibreOffice skaliert)
-    if (slideSize && pages.length) {
-      const sx = pages[0].w / slideSize.w;
-      const sy = pages[0].h / slideSize.h;
-      fields = fields
-        .filter((f) => f.page < pages.length)
-        .map((f) => ({ ...f, x: f.x * sx, y: f.y * sy, w: f.w * sx, h: f.h * sy }));
+    if (slideSize && fields.length) {
+      // Felder genau dort platzieren, wo LibreOffice die (unsichtbaren) Marken gesetzt hat
+      try {
+        const placed = await placeFieldsFromPdf(pdfBuf, fields.filter((f) => f.page < pages.length), slideSize);
+        fields = placed.fields;
+        if (placed.markers === 0) log('warn', `${relPath}: Lage der Lösungsfelder nur aus PowerPoint berechnet (keine Marken im PDF gefunden).`);
+      } catch (e) {
+        log('warn', `${relPath}: Lage der Lösungsfelder nicht aus dem PDF bestimmbar (${e.message}).`);
+        const sx = pages[0].w / slideSize.w;
+        const sy = pages[0].h / slideSize.h;
+        fields = fields.filter((f) => f.page < pages.length).map((f) => ({ ...f, x: f.x * sx, y: f.y * sy, w: f.w * sx, h: f.h * sy }));
+      }
     }
     info = `${pages.length} Seite${pages.length === 1 ? '' : 'n'}${fields.length ? `, ${fields.length} Lösungsfelder` : ''}`;
   }

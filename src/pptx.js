@@ -108,6 +108,124 @@ function solutionText(sp, color, seenColors, txBody) {
   return found ? parts.join(' ').trim() : null;
 }
 
+const MARK = (id) => `QQ${id}QQ`;
+
+// Textfeld leeren: keine Füllung, kein Rahmen, nur die Marke in 1 pt, weiß, oben links
+function setMarker(sp, id) {
+  const doc = sp.ownerDocument;
+  const el = (name) => doc.createElementNS(NS.a, `a:${name}`);
+  const spPr = child(sp, NS.p, 'spPr');
+  if (spPr) {
+    for (const tag of ['solidFill', 'gradFill', 'pattFill', 'blipFill', 'noFill', 'ln', 'effectLst']) {
+      for (const c of children(spPr, NS.a, tag)) spPr.removeChild(c);
+    }
+    spPr.appendChild(el('noFill'));
+    const ln = el('ln');
+    ln.appendChild(el('noFill'));
+    spPr.appendChild(ln);
+  }
+  const style = child(sp, NS.p, 'style');
+  if (style) sp.removeChild(style);
+  const tx = child(sp, NS.p, 'txBody');
+  const bodyPr = el('bodyPr');
+  for (const [k, v] of Object.entries({ wrap: 'none', lIns: '0', tIns: '0', rIns: '0', bIns: '0', anchor: 't' })) bodyPr.setAttribute(k, v);
+  bodyPr.appendChild(el('noAutofit'));
+  while (tx.firstChild) tx.removeChild(tx.firstChild);
+  tx.appendChild(bodyPr);
+  tx.appendChild(el('lstStyle'));
+  const p = el('p');
+  const r = el('r');
+  const rPr = el('rPr');
+  rPr.setAttribute('lang', 'de-DE');
+  rPr.setAttribute('sz', '100');
+  const fill = el('solidFill');
+  const clr = el('srgbClr');
+  clr.setAttribute('val', 'FFFFFF');
+  fill.appendChild(clr);
+  rPr.appendChild(fill);
+  const latin = el('latin');
+  latin.setAttribute('typeface', 'Arial');
+  rPr.appendChild(latin);
+  const t = el('t');
+  t.appendChild(doc.createTextNode(MARK(id)));
+  r.appendChild(rPr);
+  r.appendChild(t);
+  p.appendChild(r);
+  tx.appendChild(p);
+}
+
+/**
+ * Lage der Felder aus dem fertigen PDF übernehmen (Marken suchen).
+ * Felder ohne Marke (Tabellenzellen, gemischte Textfelder) werden mit der Verschiebung der übrigen Felder
+ * auf derselben Seite korrigiert.
+ */
+async function placeFieldsFromPdf(pdfBuf, fields, slideSize) {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const task = pdfjs.getDocument({ data: new Uint8Array(pdfBuf), isEvalSupported: false, useSystemFonts: false });
+  const doc = await task.promise;
+  const found = new Map();
+  const pageSizes = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const vp = page.getViewport({ scale: 1 });
+    pageSizes.push({ w: vp.width, h: vp.height });
+    const content = await page.getTextContent();
+    for (const item of content.items) {
+      for (const m of String(item.str || '').matchAll(/QQ(f\d+)QQ/g)) {
+        // Grundlinie in Ansichtskoordinaten (Ursprung oben links)
+        const [x, y] = vp.convertToViewportPoint(item.transform[4], item.transform[5]);
+        const size = Math.hypot(item.transform[2], item.transform[3]) || 1;
+        found.set(m[1], { page: i - 1, x, y: y - size * 0.9 });
+      }
+    }
+  }
+  await task.destroy();
+  const out = fields.map((f) => ({ ...f }));
+  const shifts = new Map(); // Seite -> [dx, dy]
+  for (const f of out) {
+    const ps = pageSizes[f.page];
+    if (!ps) continue;
+    const sx = ps.w / slideSize.w;
+    const sy = ps.h / slideSize.h;
+    const m = found.get(f.id);
+    const ex = f.x * sx;
+    const ey = f.y * sy;
+    f.w *= sx;
+    f.h *= sy;
+    if (m && m.page === f.page) {
+      // Verschiebung der Marke gegenüber der PowerPoint-Lage auf das (ggf. an die Zelle angepasste) Feld übertragen
+      const dx = m.x - (f.ox ?? f.x) * sx;
+      const dy = m.y - (f.oy ?? f.y) * sy;
+      const list = shifts.get(f.page) || [];
+      list.push([dx, dy]);
+      shifts.set(f.page, list);
+      f.x = ex + dx;
+      f.y = ey + dy;
+    } else {
+      f.x = ex;
+      f.y = ey;
+      f.unplaced = true;
+    }
+  }
+  // Mittlere Verschiebung der gefundenen Marken auf die übrigen Felder der Seite anwenden
+  for (const f of out) {
+    if (!f.unplaced) continue;
+    const list = shifts.get(f.page);
+    if (list && list.length) {
+      const med = (k) => list.map((d) => d[k]).sort((a, b) => a - b)[Math.floor(list.length / 2)];
+      f.x += med(0);
+      f.y += med(1);
+    }
+    delete f.unplaced;
+  }
+  for (const f of out) {
+    delete f.marker;
+    delete f.ox;
+    delete f.oy;
+  }
+  return { fields: out, markers: found.size };
+}
+
 function allText(sp) {
   const tx = child(sp, NS.p, 'txBody');
   if (!tx) return null;
@@ -191,6 +309,7 @@ async function extractSolutions(buf, colorHex = 'FF0000') {
   const fields = [];
   const warnings = [];
   const seenColors = new Set();
+  const rects = [];
   let page = 0;
   let changed = false;
   for (let i = 0; i < ids.length; i++) {
@@ -254,6 +373,14 @@ async function extractSolutions(buf, colorHex = 'FF0000') {
           }
           if (tableChanged) slideChanged = true;
         } else if (n.localName === 'sp') {
+          // Rechtecke merken (Tabellen aus Einzelformen), um Felder später an die Zelle anzupassen
+          const geom = child(child(n, NS.p, 'spPr'), NS.a, 'prstGeom');
+          const gx = xfrmOf(n, 'sp');
+          const isTextBox = child(child(n, NS.p, 'nvSpPr'), NS.p, 'cNvSpPr')?.getAttribute('txBox') === '1';
+          if (gx && geom && !isTextBox && !(allText(n) || '').trim() && /^(rect|roundRect)$/.test(geom.getAttribute('prst') || '')) {
+            const r = applyGroups(gx, groups);
+            rects.push({ page, x: r.x / EMU_PER_PT, y: r.y / EMU_PER_PT, w: r.cx / EMU_PER_PT, h: r.cy / EMU_PER_PT });
+          }
           // Textfeld mit dem Namen "Lösung…" (Auswahlbereich in PowerPoint) ist immer ein Lösungsfeld
           const nv = child(child(n, NS.p, 'nvSpPr'), NS.p, 'cNvPr');
           const byName = /^l(ö|oe|o)sung/i.test(String(nv?.getAttribute('name') || '').trim());
@@ -281,12 +408,18 @@ async function extractSolutions(buf, colorHex = 'FF0000') {
           if (!byName && stripSolutionRuns(probe, color, n)) {
             stripSolutionRuns(tx, color, n);
             slideChanged = true;
-          } else toRemove.push(n);
+          } else {
+            // Ganzes Lösungsfeld: Inhalt durch eine unsichtbare Marke ersetzen. Ihre Lage im fertigen PDF
+            // zeigt später genau, wo das Feld sitzt – egal wie LibreOffice/Gotenberg die Folie setzt.
+            setMarker(n, fields[fields.length - 1].id);
+            fields[fields.length - 1].marker = true;
+            slideChanged = true;
+          }
         }
       }
     };
     if (tree) walk(tree, []);
-    if (toRemove.length || slideChanged) {
+    if (slideChanged) {
       for (const n of toRemove) n.parentNode.removeChild(n);
       zip.file(path, new XMLSerializer().serializeToString(doc));
       changed = true;
@@ -294,6 +427,33 @@ async function extractSolutions(buf, colorHex = 'FF0000') {
     page++;
   }
   const cleaned = changed ? await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }) : buf;
+  // Ursprüngliche Lage merken (für den Abgleich mit den Marken im PDF)
+  for (const f of fields) {
+    f.ox = f.x;
+    f.oy = f.y;
+  }
+  // Feld an die Tabellenzelle (Rechteck) anpassen, in der seine Mitte liegt
+  for (const f of fields) {
+    const cx = f.x + Math.min(f.w, 40) / 2;
+    const cy = f.y + f.h / 2;
+    const cell = rects
+      .filter((r) => r.page === f.page && cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h)
+      .filter((r) => r.w * r.h < f.w * f.h * 6 && r.h < 200)
+      .sort((a, b) => a.w * a.h - b.w * b.h)[0];
+    if (!cell) continue;
+    const pad = 2;
+    // Feld füllt die ganze Zelle
+    const x1 = cell.x + pad;
+    const y1 = cell.y + pad;
+    const x2 = cell.x + cell.w - pad;
+    const y2 = cell.y + cell.h - pad;
+    if (x2 - x1 > 10 && y2 - y1 > 8) {
+      f.x = x1;
+      f.y = y1;
+      f.w = x2 - x1;
+      f.h = y2 - y1;
+    }
+  }
   // Felder, die in das nächste Feld darunter hineinragen (automatisch vergrößerte Textfelder), kürzen
   for (const f of fields) {
     for (const g of fields) {
@@ -351,4 +511,4 @@ function publicFields(fields) {
   return fields.map(({ id, page, x, y, w, h, type, points, unit }) => ({ id, page, x, y, w, h, type, points, unit }));
 }
 
-module.exports = { extractSolutions, parseField, evaluate, checkField, publicFields };
+module.exports = { extractSolutions, placeFieldsFromPdf, parseField, evaluate, checkField, publicFields };
