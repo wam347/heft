@@ -459,7 +459,7 @@ async function materialView(cls) {
     └── Lösungen.pdf             → nur für Lehrkräfte`),
       h('p', { class: 'muted small' }, 'Führende Nummern legen die Reihenfolge fest und werden im Titel ausgeblendet. Jede geänderte Datei wird eine neue Version: Wer noch nicht angefangen hat, bekommt sie automatisch, alle anderen sehen einen Hinweis.'),
       h('h3', {}, 'Selbstkontrolle in PowerPoint'),
-      h('p', { class: 'small' }, 'Schreibe die Lösung als Textfeld in ', h('strong', { style: 'color:#ff00ff' }, 'Magenta (RGB 255, 0, 255)'), ' an die Stelle, wo die Antwort hingehört. Das Textfeld verschwindet aus dem Blatt und wird zum Eingabefeld. Geprüft wird nach der Abgabe.'),
+      h('p', { class: 'small' }, 'Textfelder, die im Auswahlbereich „Lösung …“ heißen, oder Text in ', h('strong', { style: 'color:#ff00ff' }, 'Magenta (RGB 255, 0, 255)'), ' werden zu Eingabefeldern. Zahlen mit Einheit werden als Zahl geprüft, kurze Antworten als Wort, lange Antworten und Rechenwege sind Freitext mit aufdeckbarer Lösung. Geprüft wird nach der Abgabe.'),
       h('table', { class: 'list small' },
         h('tr', {}, h('th', {}, 'Im Textfeld'), h('th', {}, 'Bedeutung')),
         h('tr', {}, h('td', {}, h('code', {}, 'NTFS')), h('td', {}, 'Wort, Groß-/Kleinschreibung und Leerzeichen egal (Alternativen mit | trennen)')),

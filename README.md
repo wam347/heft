@@ -61,6 +61,13 @@ TAI11/                            ← Ordnername = Klassenname im Heft
 
 ### Selbstkontrolle in PowerPoint
 
+**Weg 1 – Name:** Textfelder, die im Auswahlbereich (Start → Anordnen → Auswahlbereich) **„Lösung …“** heißen
+(z. B. „Lösung 1“), werden zu Eingabefeldern – egal in welcher Farbe. Die Feldart ergibt sich aus dem Inhalt:
+Zahl mit Einheit (`4,5 GHz`) → Zahl, kurze Antwort (`UHD 730`, `i3-13100 oder i5-13400`) → Wort,
+längere Antworten, „z. B.“ oder Rechenwege → Freitext (keine Prüfung, Lösung nach der Abgabe aufdeckbar).
+
+**Weg 2 – Farbe:**
+
 Die Lösung als Textfeld in **Magenta (RGB 255, 0, 255)** genau dorthin schreiben, wo die Antwort hingehört.
 Beim Abgleich wird das Textfeld aus dem Blatt entfernt und durch ein Eingabefeld ersetzt.
 
