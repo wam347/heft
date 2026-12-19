@@ -62,12 +62,15 @@ gern mit Nummer davor, z. B. `TAI11/90_Prüfungen/01_Kurzarbeit Dateisysteme.ppt
    die Prüfung selbst ist für die Schüler bis zur Freigabe nicht mehr zu öffnen.
 3. **Korrigieren** wie gewohnt in der Korrektur-Ebene. Rote Lösungsfelder ergeben einen Punktevorschlag, den nur du siehst.
 4. **⤓ ZIP:** eine PDF je Schüler („Name - Titel.pdf“) und eine Gesamt-PDF aller Prüfungen, mit Korrektur und Punkten.
-5. **👁 Freigeben:** Schüler sehen ihre korrigierte Prüfung mit Punkten; sie steht dann auch in ihrem Heft-PDF.
+5. **👁 Freigeben:** Schüler sehen ihre korrigierte Prüfung mit Punkten, nur im Heft.
    Die Freigabe lässt sich zurücknehmen.
 
 6. **🙈 Bei Schülern ausblenden** (nach dem Einsammeln): Die Prüfung verschwindet bei allen Schülern aus dem Heft
    und aus ihrem Heft-PDF. Bei dir bleibt sie mit Antworten, Korrektur, Punkten und ZIP erhalten.
    **↩ Wieder einblenden** macht das rückgängig.
+
+Schüler können Prüfungen **nie** als PDF speichern: Sie stehen nicht im Heft-PDF, der PDF-Knopf fehlt, der Server
+verweigert den Export, und die Druckansicht des Browsers bleibt leer. Nur Lehrkräfte bekommen PDFs (ZIP oder einzeln).
 
 Pro Klasse läuft immer nur eine Prüfung gleichzeitig.
 

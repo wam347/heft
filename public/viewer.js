@@ -157,6 +157,8 @@ export async function openBoard(root, boardId, ctx) {
 }
 
 async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
+  // Prüfungen: Schüler dürfen nicht drucken (Druckansicht bleibt leer)
+  document.body.classList.toggle('no-print', !!(data.exam && data.role === 'student'));
   const copyId = data.id;
   const board = data.board || null;
   const role = data.role;
@@ -594,7 +596,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
           h('button', { title: 'Nächster Schüler', disabled: idx >= siblings.length - 1, onclick: () => (location.hash = `#/blatt/${siblings[idx + 1].id}`) }, '›'));
       }
     }
-    actions.push(h('a', { class: 'btn', href: board ? `/api/boards/${copyId}/export.pdf` : `/api/copies/${copyId}/export.pdf`, target: '_blank', rel: 'noopener', title: 'Als PDF herunterladen' }, '⤓ PDF'));
+    if (!(data.exam && role === 'student')) actions.push(h('a', { class: 'btn', href: board ? `/api/boards/${copyId}/export.pdf` : `/api/copies/${copyId}/export.pdf`, target: '_blank', rel: 'noopener', title: 'Als PDF herunterladen' }, '⤓ PDF'));
     groups.push(h('div', { class: 'group' }, actions));
     groups.push($save);
     $toolbar.replaceChildren(...groups);
@@ -1440,6 +1442,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
     clearTimeout(retryTimer);
     if (dirty) await save();
     if (events) events.close();
+    document.body.classList.remove('no-print');
     clearInterval(pollTimer);
     if (loadingTask) await loadingTask.destroy().catch(() => {});
     return true;

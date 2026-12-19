@@ -443,7 +443,8 @@ async function exportHeft(studentId, classId) {
     )
     .all(studentId, classId)
     // Prüfungen erst, wenn sie freigegeben sind
-    .filter((c) => c.area !== 'pruefung' || (require('./exams').examState(c.sheetId) === 'freigegeben' && !require('./exams').isHidden(c.sheetId)));
+    // Prüfungen kommen nie ins Heft-PDF (Lehrkräfte speichern sie über den ZIP-Download)
+    .filter((c) => c.area !== 'pruefung');
 
   // Gemeinsame Seiten: eigene, Zusammenarbeitsbereich, mit mir geteilt
   const { pagesOf } = require('./boards');

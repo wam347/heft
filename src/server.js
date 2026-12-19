@@ -676,8 +676,9 @@ api.get('/copies/:id/history', auth.requireUser, (req, res) => {
 });
 
 api.get('/copies/:id/export.pdf', auth.requireUser, async (req, res) => {
-  const { copy } = copyOr404(req, res);
+  const { copy, role } = copyOr404(req, res);
   if (!copy) return;
+  if (role === 'student' && exams.isExamSheet(copy.sheet_id)) return bad(res, 403, 'Prüfungen können nicht als PDF gespeichert werden.');
   const sheet = db.prepare('SELECT title FROM sheets WHERE id = ?').get(copy.sheet_id);
   const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(copy.student_id);
   sendPdf(res, await exportCopy(copy.id), `${safeName(sheet.title)} - ${safeName(student.display_name)}.pdf`);
