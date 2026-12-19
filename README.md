@@ -46,7 +46,8 @@ Lehrkräfte melden sich mit ihrem Konto aus der zentralen Benutzerverwaltung an 
 - Optional `LLDAP_ADMIN_GROUP` setzen (z. B. `lehrer`), dann werden diese Lehrkräfte im Heft Admin.
 - Passwörter dieser Konten werden nur in LLDAP geändert.
 - Das Admin-Konto (`ADMIN_USER`) bleibt immer lokal und ist der Notfallzugang.
-- Schüler behalten ihre Heft-Konten mit den ausgedruckten Zugangsdaten.
+- **Schüler über LLDAP:** Ist ein Konto in einer Gruppe, die wie eine Heft-Klasse heißt, meldet es sich als Schüler an und kommt automatisch in diese Klasse (z. B. Gruppe `tai11` → Klasse `TAI11`; Groß-/Kleinschreibung und Leerzeichen egal). Die Klasse muss im Heft schon angelegt sein. Der Schüler erscheint in der Klassenliste erst nach seiner ersten Anmeldung. Aus Klassen wird niemand automatisch entfernt.
+- Schüler mit Heft-Konto (ausgedruckte Zugangsdaten) können sich weiterhin so anmelden.
 - Ohne LLDAP: `LLDAP_URL=aus` setzen und in `docker-compose.yml` die `networks`-Zeilen auskommentieren.
 
 ## Material-Repo

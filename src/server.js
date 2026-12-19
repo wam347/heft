@@ -206,7 +206,7 @@ api.get('/classes/:id/members', auth.requireTeacher, (req, res) => {
   res.json(
     db
       .prepare(
-        `SELECT u.id, u.username, u.display_name AS displayName, m.role FROM memberships m JOIN users u ON u.id = m.user_id
+        `SELECT u.id, u.username, u.display_name AS displayName, m.role, u.ldap FROM memberships m JOIN users u ON u.id = m.user_id
          WHERE m.class_id = ? ORDER BY m.role DESC, u.display_name`
       )
       .all(cls.id)

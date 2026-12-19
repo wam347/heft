@@ -409,7 +409,7 @@ async function membersView(cls) {
       rows.map((u) => h('tr', {},
         h('td', {}, u.displayName), h('td', {}, u.username), h('td', {}, u.role === 'teacher' ? 'Lehrkraft' : 'Schüler'),
         h('td', { style: 'text-align:right' },
-          u.role === 'student' ? h('button', { onclick: async () => {
+          u.ldap ? h('span', { class: 'muted small' }, 'LLDAP') : u.role === 'student' ? h('button', { onclick: async () => {
             if (!confirm(`Neues Passwort für ${u.displayName} erzeugen?`)) return;
             const r = await api(`/users/${u.id}/reset-password`, { body: {} });
             result.replaceChildren(credTable([r]));

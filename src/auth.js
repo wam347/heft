@@ -41,6 +41,13 @@ function noteFailure(key) {
   failures.set(key, list);
 }
 
+// Heft-Klassen, deren Name zu einer LLDAP-Gruppe passt (ohne Leerzeichen, Groß-/Kleinschreibung egal)
+const norm = (x) => String(x).toLowerCase().replace(/\s+/g, '');
+function classesForGroups(groups) {
+  const wanted = new Set(groups.map(norm));
+  return db.prepare('SELECT id, name FROM classes').all().filter((c) => wanted.has(norm(c.name))).map((c) => c.id);
+}
+
 async function login(req, res) {
   const { username = '', password = '' } = req.body || {};
   const name = String(username).trim();
@@ -59,8 +66,30 @@ async function login(req, res) {
     const l = await lldapLogin(name, String(password));
     if (l.ok) {
       if (!l.groups.includes(cfg.LLDAP_GROUP)) {
-        if (user && !user.ldap) return localLogin(); // z. B. Schülerkonto mit gleichem Namen
-        return fail(403, `Dein Konto ist nicht in der Gruppe „${cfg.LLDAP_GROUP}“.`);
+        // Schüler: LLDAP-Gruppe mit dem Namen einer Heft-Klasse (z. B. „tai11“ → Klasse „TAI11“)
+        const classIds = classesForGroups(l.groups);
+        if (!classIds.length) {
+          if (user && !user.ldap) return localLogin();
+          return fail(403, 'Dein Konto gehört zu keiner Klasse im Heft. Bitte die Lehrkraft fragen.');
+        }
+        if (user && user.role !== 'student') return fail(409, `„${name}“ ist im Heft ein Lehrerkonto. Bitte den Admin fragen.`);
+        if (!user) {
+          const id = db
+            .prepare("INSERT INTO users (username, display_name, role, pw_hash, ldap) VALUES (?, ?, 'student', 'ldap', 1)")
+            .run(l.user.toLowerCase(), (l.name || l.user).slice(0, 80)).lastInsertRowid;
+          user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+        } else {
+          db.prepare("UPDATE users SET ldap = 1, pw_hash = 'ldap', active = 1 WHERE id = ?").run(user.id);
+          if (l.name && user.display_name === user.username) db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(l.name.slice(0, 80), user.id);
+          user = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+        }
+        // in fehlende Klassen aufnehmen und Blätter verteilen (aus Klassen wird niemand automatisch entfernt)
+        const sync = require('./sync');
+        for (const cid of classIds) {
+          const added = db.prepare("INSERT OR IGNORE INTO memberships (user_id, class_id, role) VALUES (?, ?, 'student')").run(user.id, cid).changes;
+          if (added) sync.distributeToClass(cid);
+        }
+        return startSession();
       }
       if (user && user.role === 'student') return fail(409, `„${name}“ ist im Heft ein Schülerkonto. Bitte den Admin fragen.`);
       const role = cfg.LLDAP_ADMIN_GROUP && l.groups.includes(cfg.LLDAP_ADMIN_GROUP) ? 'admin' : null;
