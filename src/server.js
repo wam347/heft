@@ -7,9 +7,10 @@ const cfg = require('./config');
 const db = require('./db');
 const auth = require('./auth');
 const sync = require('./sync');
-const { exportCopy, exportHeft } = require('./export');
+const { exportCopy, exportHeft, exportBoard } = require('./export');
 const webapp = require('./webapp');
 const { evaluate, publicFields } = require('./pptx');
+const boards = require('./boards');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -294,7 +295,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
     }
     if (items.length || sec.area === 'eigene') result.push({ id: sec.id, title: sec.title, area: sec.area, items });
   }
-  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year }, teacher, sections: result });
+  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, sharingLocked: !!cls.sharing_locked }, teacher, sections: result });
 });
 
 // Leere Seite (kariert/liniert/blanko) im eigenen Heft anlegen.
@@ -623,6 +624,15 @@ api.get('/sync/log', auth.requireTeacher, (_req, res) => {
     color: cfg.LOESUNGSFARBE,
     log: db.prepare('SELECT at, level, message FROM sync_log ORDER BY id DESC LIMIT 60').all(),
   });
+});
+
+// ---------- Gemeinsame Seiten ----------
+boards.register(api);
+
+api.get('/boards/:id/export.pdf', auth.requireUser, async (req, res) => {
+  const r = boards.access(req.user, Number(req.params.id));
+  if (!r.board || !r.can) return bad(res, 404, 'Seite nicht gefunden.');
+  sendPdf(res, await exportBoard(r.board.id), `${safeName(r.board.title)}.pdf`);
 });
 
 api.use((req, res) => bad(res, 404, 'Unbekannte Adresse.'));

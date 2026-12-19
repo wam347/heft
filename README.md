@@ -155,3 +155,10 @@ dass Echtzeit-Sync und Offline-Modus später ohne Datenumbau dazukommen können.
 - HTTPS über Reverse Proxy, `COOKIE_SECURE=true`
 - Nächtliches Backup des Volumes `/data`
 - Admin-Passwort ändern (Konto → Passwort)
+
+## Zusammenarbeit (gemeinsame Seiten)
+
+- **Eigene Seiten** sind zuerst privat. In der Seite gibt „👥 Teilen“ sie einzelnen Mitschülern oder der ganzen Klasse frei. Alle Freigegebenen schreiben gleichzeitig (Abgleich live über Server-Sent Events, Fallback alle 15 s).
+- **Zusammenarbeitsbereich** je Klasse: Seiten, die alle aus der Klasse bearbeiten. Lehrkräfte legen dort leere Seiten an oder stellen ein Arbeitsblatt mit „👥 Gruppenarbeit“ hinein.
+- **Lehrkräfte** sehen alle geteilten Seiten, schreiben mit (rot) und können mit „🔒 Teilen sperren“ Teilen und Zusammenarbeit einer Klasse sperren, z. B. während einer Prüfung. Eigene Seiten bleiben für ihre Besitzer weiter nutzbar.
+- Gemeinsame Seiten sind im Heft-PDF enthalten (Eigene Seiten, Zusammenarbeitsbereich, Mit mir geteilt).

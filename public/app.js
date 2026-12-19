@@ -1,5 +1,5 @@
 // Oberfläche: kleine Single-Page-App ohne Framework, Routing über #/...
-import { openViewer } from './viewer.js';
+import { openViewer, openBoard } from './viewer.js';
 
 const $app = document.getElementById('app');
 const $crumbs = document.getElementById('crumbs');
@@ -284,23 +284,40 @@ async function viewClass(id, tab = 'heft') {
   if (tab === 'mitglieder' && nb.teacher) return $app.replaceChildren(...head, await membersView(cls));
   if (tab === 'material' && nb.teacher) return $app.replaceChildren(...head, await materialView(cls));
 
+  const bd = await api(`/classes/${cls.id}/boards`);
   const body = [];
   if (!nb.teacher) {
     body.push(
       h('div', { class: 'row', style: 'margin-bottom:1rem' },
         h('a', { class: 'btn', href: `/api/classes/${cls.id}/heft.pdf`, target: '_blank', rel: 'noopener' }, '⤓ Ganzes Heft als PDF'),
-        h('button', { onclick: () => newBlank(cls.id, 'kariert') }, '+ Karierte Seite'),
-        h('button', { onclick: () => newBlank(cls.id, 'liniert') }, '+ Linierte Seite'),
-        h('button', { onclick: () => newBlank(cls.id, 'blanko') }, '+ Leere Seite')
+        h('button', { onclick: () => newBoard(cls.id, false) }, '+ Neue Seite')
       )
     );
+  } else {
+    body.push(
+      h('div', { class: 'row', style: 'margin-bottom:1rem' },
+        h('button', {
+          class: bd.locked ? 'danger' : '',
+          title: 'Sperrt eigene geteilte Seiten und den Zusammenarbeitsbereich für die Schüler, z. B. während einer Prüfung',
+          onclick: async () => {
+            await api(`/classes/${cls.id}/sharing`, { method: 'PUT', body: { locked: !bd.locked } });
+            toast(bd.locked ? 'Teilen wieder erlaubt.' : 'Teilen und Zusammenarbeit gesperrt.');
+            viewClass(id, tab);
+          },
+        }, bd.locked ? '🔒 Teilen gesperrt – entsperren' : '🔓 Teilen sperren')
+      )
+    );
+  }
+  if (bd.locked && !nb.teacher) {
+    body.push(h('div', { class: 'banner info', style: 'margin-bottom:1rem;border-radius:6px' }, '🔒 Teilen und Zusammenarbeit sind gerade von der Lehrkraft gesperrt.'));
   }
   if (!nb.sections.length) {
     body.push(h('p', { class: 'muted' }, nb.teacher
       ? 'Noch kein Material. Lege im Material-Repo einen Ordner mit dem Klassennamen an und pushe Arbeitsblätter hinein (siehe Reiter „Material“).'
       : 'Noch keine Arbeitsblätter.'));
   }
-  for (const sec of nb.sections) {
+  const oldOwn = nb.sections.find((x) => x.area === 'eigene');
+  for (const sec of nb.sections.filter((x) => x.area !== 'eigene')) {
     const items = sec.items.map((it) => {
       if (nb.teacher) {
         return h('li', {},
@@ -308,7 +325,12 @@ async function viewClass(id, tab = 'heft') {
             it.kind === 'webapp' ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, 'Webapp') : null,
             it.fieldCount ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, `${it.fieldCount} Lösungsfelder`) : null,
             h('div', { class: 'muted small' }, it.path)),
-          sec.area === 'bibliothek' ? h('span', { class: 'muted small' }, `${it.submitted} abgegeben · ${it.corrected} korrigiert · ${it.copies} Schüler`) : h('span', { class: 'badge' }, 'nur Lehrkräfte')
+          sec.area === 'bibliothek' ? h('span', { class: 'muted small' }, `${it.submitted} abgegeben · ${it.corrected} korrigiert · ${it.copies} Schüler`) : h('span', { class: 'badge' }, 'nur Lehrkräfte'),
+          it.kind === 'pdf' ? h('button', { title: 'Als gemeinsame Seite in den Zusammenarbeitsbereich stellen', onclick: async () => {
+            const r = await api(`/classes/${cls.id}/boards`, { body: { inArea: true, sheetId: it.id } });
+            toast('Im Zusammenarbeitsbereich abgelegt.');
+            location.hash = `#/seite/${r.id}`;
+          } }, '👥 Gruppenarbeit') : null
         );
       }
       return h('li', {},
@@ -323,7 +345,61 @@ async function viewClass(id, tab = 'heft') {
     });
     body.push(h('div', { class: 'section' }, h('h3', {}, sec.title), items.length ? h('ul', { class: 'sheet-list' }, items) : h('p', { class: 'muted small' }, 'Noch nichts hier.')));
   }
+
+  // ---------- Gemeinsame Seiten ----------
+  const boardItem = (b) =>
+    h('li', {},
+      h('div', { class: 'title' }, h('a', { href: `#/seite/${b.id}` }, b.title),
+        !b.mine && b.ownerName ? h('div', { class: 'muted small' }, `von ${b.ownerName}`) : null),
+      h('span', { class: 'badge points' }, boardLabel(b)),
+      h('span', { class: 'muted small' }, fmt(b.updatedAt)));
+  const list = (items, empty) => (items.length ? h('ul', { class: 'sheet-list' }, items) : h('p', { class: 'muted small' }, empty));
+  const area = bd.boards.filter((b) => b.inArea);
+  const sectionAreaHead = h('h3', { class: 'row', style: 'justify-content:space-between' }, 'Zusammenarbeitsbereich',
+    !bd.locked || nb.teacher ? h('button', { onclick: () => newBoard(cls.id, true) }, '+ Seite') : null);
+  if (nb.teacher) {
+    body.push(h('div', { class: 'section' }, sectionAreaHead, list(area.map(boardItem), 'Noch keine Seiten. „+ Seite“ legt eine leere Seite an, „👥 Gruppenarbeit“ bei einem Blatt legt es hier ab.')));
+    body.push(h('div', { class: 'section' }, h('h3', {}, 'Geteilte Seiten der Schüler'), list(bd.boards.filter((b) => !b.inArea).map(boardItem), 'Keine Seiten geteilt.')));
+  } else {
+    const own = bd.boards.filter((b) => b.mine && !b.inArea).map(boardItem);
+    const oldItems = (oldOwn?.items || []).map((it) => h('li', {}, h('div', { class: 'title' }, h('a', { href: `#/blatt/${it.copyId}` }, it.title)), h('span', { class: 'muted small' }, 'eigene Seite')));
+    body.push(h('div', { class: 'section' }, h('h3', {}, 'Eigene Seiten'), list([...own, ...oldItems], 'Mit „+ Neue Seite“ legst du eine Seite an. Teilen kannst du sie in der Seite mit „👥 Teilen“.')));
+    const shared = bd.boards.filter((b) => !b.mine && !b.inArea);
+    if (shared.length) body.push(h('div', { class: 'section' }, h('h3', {}, 'Mit mir geteilt'), list(shared.map(boardItem), '')));
+    body.push(h('div', { class: 'section' }, sectionAreaHead, list(area.map(boardItem), bd.locked ? 'Gerade gesperrt.' : 'Noch keine Seiten – leg die erste an.')));
+  }
   $app.replaceChildren(...head, ...body);
+}
+
+function boardLabel(b) {
+  if (b.inArea) return 'für alle';
+  if (b.shareClass) return 'mit Klasse geteilt';
+  if (b.shares?.length) return `geteilt mit ${b.shares.length}`;
+  return 'privat';
+}
+
+function newBoard(classId, inArea) {
+  const box = h('div', { class: 'modal-back', onclick: (e) => e.target === box && box.remove() });
+  const title = h('input', { value: inArea ? 'Gruppenarbeit' : 'Notizen', style: 'width:100%' });
+  const tpl = h('select', {}, h('option', { value: 'kariert' }, 'kariert'), h('option', { value: 'liniert' }, 'liniert'), h('option', { value: 'blanko' }, 'leer'));
+  const create = async () => {
+    try {
+      const r = await api(`/classes/${classId}/boards`, { body: { inArea, title: title.value, template: tpl.value } });
+      box.remove();
+      location.hash = `#/seite/${r.id}`;
+    } catch (x) {
+      toast(x.message, true);
+    }
+  };
+  title.addEventListener('keydown', (e) => e.key === 'Enter' && create());
+  box.append(h('div', { class: 'modal' },
+    h('h2', { style: 'margin-top:0' }, inArea ? 'Neue Seite im Zusammenarbeitsbereich' : 'Neue eigene Seite'),
+    h('label', {}, 'Titel'), title,
+    h('label', {}, 'Vorlage'), tpl,
+    h('p', { class: 'muted small' }, inArea ? 'Alle aus der Klasse können diese Seite bearbeiten.' : 'Die Seite ist zuerst privat. Teilen kannst du sie in der Seite mit „👥 Teilen“.'),
+    h('div', { class: 'row', style: 'justify-content:flex-end' }, h('button', { onclick: () => box.remove() }, 'Abbrechen'), h('button', { class: 'primary', onclick: create }, 'Anlegen'))));
+  document.body.append(box);
+  title.select();
 }
 
 async function newBlank(classId, template) {
@@ -565,6 +641,12 @@ async function route() {
   try {
     if (parts[0] === 'login') return viewLogin();
     if (parts[0] === 'klasse') return await viewClass(Number(parts[1]), parts[2] || 'heft');
+    if (parts[0] === 'seite') {
+      document.querySelector('main').className = 'wide';
+      document.body.classList.add('viewing');
+      cleanup = await openBoard($app, Number(parts[1]), { me, api, h, toast, crumbs, fmt });
+      return;
+    }
     if (parts[0] === 'blatt') {
       document.querySelector('main').className = 'wide';
       document.body.classList.add('viewing');

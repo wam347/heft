@@ -262,6 +262,42 @@ const step = (t) => console.log('✓', t);
   assert.equal((await anna(`/api/classes/${cls.id}/matrix`)).code, 200);
   step('Gemeinsame Klasse mit Kollegin');
 
+  // ---------- Gemeinsame Seiten ----------
+  const ob = await olena(`/api/classes/${cls.id}/boards`, { body: { title: 'Projektplan', template: 'kariert' } });
+  assert.ok(ob.id);
+  const r1 = await olena(`/api/boards/${ob.id}/ops`, { body: { ops: [{ id: 'a1', page: 0, kind: 's', data: { c: '#000', w: 2, a: 1, pts: [10, 10, 50, 50] } }], pageCount: 1 } });
+  assert.equal(r1.rev, 1);
+  assert.equal((await mehmet(`/api/boards/${ob.id}`)).code, 403);
+  await olena(`/api/boards/${ob.id}/shares`, { method: 'PUT', body: { shareClass: false, userIds: [ (await teacher(`/api/classes/${cls.id}/members`))._data.find((m) => m.username === st.created[1].username).id ] } });
+  const mb = await mehmet(`/api/boards/${ob.id}`);
+  assert.equal(mb.layer.pages[0].strokes.length, 1);
+  assert.equal(mb.role, 'member');
+  await mehmet(`/api/boards/${ob.id}/ops`, { body: { ops: [{ id: 'b1', page: 0, kind: 't', data: { x: 20, y: 80, s: 12, c: '#1f5fd1', t: 'Ich mache Teil 2' } }, { id: 'a1', page: 0, kind: 's', deleted: true }] } });
+  const ch = await olena(`/api/boards/${ob.id}/changes?since=1`);
+  assert.equal(ch.rev, 2);
+  assert.deepEqual(ch.items.map((i) => [i.id, i.deleted]).sort(), [['a1', true], ['b1', false]]);
+  assert.equal((await mehmet(`/api/boards/${ob.id}/shares`, { method: 'PUT', body: { shareClass: true } })).code, 403);
+  const tb = await teacher(`/api/classes/${cls.id}/boards`);
+  assert.ok(tb.boards.some((b) => b.id === ob.id && b.shares.length === 1));
+  // Sperre
+  await teacher(`/api/classes/${cls.id}/sharing`, { method: 'PUT', body: { locked: true } });
+  assert.equal((await mehmet(`/api/boards/${ob.id}`)).code, 403);
+  assert.equal((await olena(`/api/boards/${ob.id}`)).code, 200);
+  await teacher(`/api/classes/${cls.id}/sharing`, { method: 'PUT', body: { locked: false } });
+  assert.equal((await mehmet(`/api/boards/${ob.id}`)).code, 200);
+  // Zusammenarbeitsbereich mit Arbeitsblatt
+  const libItem = nbT.sections.find((x) => x.area === 'bibliothek').items.find((i) => i.kind === 'pdf');
+  const ab = await teacher(`/api/classes/${cls.id}/boards`, { body: { inArea: true, sheetId: libItem.id } });
+  const ma = await mehmet(`/api/boards/${ab.id}`);
+  assert.ok(ma.pdfUrl && ma.inArea);
+  await mehmet(`/api/boards/${ab.id}/ops`, { body: { ops: [{ id: 'c1', page: 0, kind: 's', data: { c: '#000', w: 2, a: 1, pts: [100, 100, 200, 120] } }] } });
+  const bpdf = await olena(`/api/boards/${ab.id}/export.pdf`, { raw: true });
+  assert.equal(bpdf.buf.subarray(0, 4).toString(), '%PDF');
+  const heft2 = await PDFDocument.load((await olena(`/api/classes/${cls.id}/heft.pdf`, { raw: true })).buf);
+  assert.ok(heft2.getPageCount() >= 9, 'Heft enthält gemeinsame Seiten');
+  assert.equal((await mehmet(`/api/boards/${ob.id}`, { method: 'DELETE' })).code, 403);
+  step('Gemeinsame Seiten: teilen, gemeinsam schreiben, Sperre, Zusammenarbeitsbereich, Export');
+
   // Parallelklasse: Ordner TAI11 gilt auch für TAI11B
   const clsB = await teacher('/api/classes', { body: { name: 'TAI11B' } });
   await teacher(`/api/classes/${clsB.id}/students`, { body: { names: 'Bohdan Shevchenko' } });

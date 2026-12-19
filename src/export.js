@@ -346,6 +346,42 @@ function fmtNum(n) {
   return Number.isInteger(n) ? String(n) : Number(n).toLocaleString('de-DE', { maximumFractionDigits: 1 });
 }
 
+// Gemeinsame Seite: Hintergrund (Arbeitsblatt oder Vorlage) und die gemeinsame Ebene
+async function appendBoard(out, boardId, fonts) {
+  const { layerOf, pagesOf } = require('./boards');
+  const board = db.prepare('SELECT * FROM boards WHERE id = ?').get(boardId);
+  if (!board) return 0;
+  const sizes = pagesOf(board);
+  const layer = layerOf(board);
+  let srcPages = [];
+  if (board.version_id) {
+    const v = db.prepare('SELECT pdf_file FROM versions WHERE id = ?').get(board.version_id);
+    if (v) {
+      const src = await PDFDocument.load(fs.readFileSync(path.join(cfg.PDF_DIR, v.pdf_file)), { ignoreEncryption: true });
+      for (const k of src.getPageIndices()) {
+        const pg = src.getPage(k);
+        srcPages.push(pg.node.Contents() ? await out.embedPage(pg) : null);
+      }
+    }
+  }
+  sizes.forEach((size, i) => {
+    const lp = layer.pages[i];
+    const notesW = usedNotesWidth(size.w, lp);
+    const page = out.addPage([size.w + notesW, size.h]);
+    if (srcPages[i]) page.drawPage(srcPages[i], { x: 0, y: 0, width: size.w, height: size.h });
+    else if (!board.version_id) drawTemplate(page, board.template, 0, size.w, size.h);
+    if (notesW) page.drawLine({ start: { x: size.w, y: 0 }, end: { x: size.w, y: size.h }, thickness: 0.75, color: rgb(0.75, 0.78, 0.84) });
+    drawLayer(page, lp, size.h, fonts.regular);
+  });
+  return sizes.length;
+}
+
+async function exportBoard(boardId) {
+  const { out, fonts } = await newDoc();
+  await appendBoard(out, boardId, fonts);
+  return Buffer.from(await out.save());
+}
+
 async function newDoc() {
   const out = await PDFDocument.create();
   out.registerFontkit(fontkit);
@@ -378,6 +414,23 @@ async function exportHeft(studentId, classId) {
        ORDER BY CASE sec.area WHEN 'eigene' THEN 1 ELSE 0 END, sec.sort, s.sort, s.id`
     )
     .all(studentId, classId);
+
+  // Gemeinsame Seiten: eigene, Zusammenarbeitsbereich, mit mir geteilt
+  const { pagesOf } = require('./boards');
+  const boardRows = db
+    .prepare(
+      `SELECT b.*, CASE WHEN b.in_area = 1 THEN 'Zusammenarbeitsbereich'
+                        WHEN b.owner_id = ? THEN 'Eigene Seiten'
+                        ELSE 'Mit mir geteilt' END AS section
+       FROM boards b WHERE b.class_id = ? AND (
+         b.in_area = 1 OR b.owner_id = ? OR b.share_class = 1
+         OR EXISTS (SELECT 1 FROM board_shares s WHERE s.board_id = b.id AND s.user_id = ?))
+       ORDER BY CASE WHEN b.owner_id = ? AND b.in_area = 0 THEN 0 WHEN b.in_area = 1 THEN 1 ELSE 2 END, b.title`
+    )
+    .all(studentId, classId, studentId, studentId, studentId);
+  for (const b of boardRows) {
+    copies.push({ id: `b${b.id}`, boardId: b.id, status: '', title: b.title, section: b.section, kind: 'board', pages_json: JSON.stringify(pagesOf(b)) });
+  }
 
   const { out, fonts } = await newDoc();
   const pageCount = (c) => {
@@ -454,7 +507,8 @@ async function exportHeft(studentId, classId) {
   const startOf = new Map();
   for (const c of copies) {
     startOf.set(c.id, out.getPageCount());
-    await appendCopy(out, c.id, fonts);
+    if (c.kind === 'board') await appendBoard(out, c.boardId, fonts);
+    else await appendCopy(out, c.id, fonts);
   }
 
   // Inhaltsverzeichnis anklickbar machen und Lesezeichen anlegen
@@ -487,4 +541,4 @@ async function exportHeft(studentId, classId) {
   return Buffer.from(await out.save());
 }
 
-module.exports = { exportCopy, exportHeft };
+module.exports = { exportCopy, exportHeft, exportBoard };

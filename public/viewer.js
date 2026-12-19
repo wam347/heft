@@ -89,13 +89,41 @@ function strokeHit(s, x, y, r) {
   return false;
 }
 
-export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt }) {
-  let data = await api(`/copies/${copyId}`);
-  if (data.sheet.kind === 'webapp') return openWebapp(root, data, { api, h, toast, crumbs, fmt });
+const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+
+export async function openViewer(root, copyId, ctx) {
+  const data = await ctx.api(`/copies/${copyId}`);
+  if (data.sheet.kind === 'webapp') return openWebapp(root, data, ctx);
+  return runViewer(root, data, ctx);
+}
+
+// Gemeinsame Seite: eine Ebene für alle, Änderungen werden live abgeglichen
+export async function openBoard(root, boardId, ctx) {
+  const b = await ctx.api(`/boards/${boardId}`);
+  return runViewer(root, {
+    id: b.id,
+    board: b,
+    classId: b.classId,
+    role: b.role === 'teacher' ? 'teacher' : 'student',
+    status: 'board',
+    sheet: { id: null, title: b.title, kind: 'board', template: b.template },
+    studentName: b.ownerName || '',
+    pages: b.pages,
+    pdfUrl: b.pdfUrl,
+    layers: { student: { data: b.layer }, teacher: { data: { pages: [] } } },
+    fields: [],
+    results: null,
+  }, ctx);
+}
+
+async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
+  const copyId = data.id;
+  const board = data.board || null;
   const role = data.role;
-  const active = role; // 'student' oder 'teacher'
-  const other = role === 'student' ? 'teacher' : 'student';
-  const isBlank = data.sheet.kind === 'blank';
+  // Auf gemeinsamen Seiten schreiben alle (auch Lehrkräfte) in dieselbe Ebene
+  const active = board ? 'student' : role;
+  const palette = board && role === 'teacher' ? COLORS.teacher : COLORS[active];
+  const isBlank = data.sheet.kind === 'blank' || (board && !data.pdfUrl);
 
   const layers = {
     student: normalizeLayer(data.layers.student.data, data.pages.length),
@@ -110,7 +138,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
   }
 
   let status = data.status;
-  const editable = () => role === 'teacher' || ['offen', 'begonnen'].includes(status);
+  const editable = () => !!board || role === 'teacher' || ['offen', 'begonnen'].includes(status);
 
   // Selbstkontrolle
   const fields = data.fields || [];
@@ -123,7 +151,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
   };
 
   let tool = 'pen';
-  let color = COLORS[active][0];
+  let color = palette[0];
   let penWidth = 1.6;
   let scale = 1;
   let penSeen = false;
@@ -158,7 +186,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
     dirty = true;
     setSaveState('Ungespeichert …');
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(save, 1000);
+    saveTimer = setTimeout(save, board ? 350 : 1000);
   }
 
   async function save() {
@@ -168,6 +196,11 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
     dirty = false;
     setSaveState('Speichert …');
     try {
+      if (board) {
+        await saveBoard();
+        setSaveState(`Gespeichert ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`);
+        return;
+      }
       const r = await api(`/copies/${copyId}/layer/${active}`, { method: 'PUT', body: { data: layers[active] } });
       if (r.status && r.status !== status) {
         status = r.status;
@@ -184,6 +217,151 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
       saving = false;
       if (dirty && !retryTimer) scheduleSave();
     }
+  }
+
+  // ---------- Gemeinsame Seite: Abgleich ----------
+  // Alle Elemente der Ebene mit Kennung; "synced" ist der Stand, den der Server kennt.
+  function itemsOf(layer) {
+    const m = new Map();
+    layer.pages.forEach((p, i) => {
+      for (const st of p.strokes) {
+        if (!st.id) st.id = rid();
+        m.set(st.id, { page: i, kind: 's', json: JSON.stringify(st) });
+      }
+      for (const t of p.texts) {
+        if (!t.id) t.id = rid();
+        m.set(t.id, { page: i, kind: 't', json: JSON.stringify(t) });
+      }
+      if (p.nw) m.set(`nw:${i}`, { page: i, kind: 'm', json: JSON.stringify({ nw: p.nw }) });
+    });
+    return m;
+  }
+  let synced = board ? itemsOf(layers.student) : null;
+  let seenRev = board ? board.rev : 0;
+  let syncedPages = board ? pages.length : 0;
+
+  async function saveBoard() {
+    const cur = itemsOf(layers.student);
+    const ops = [];
+    for (const [id, it] of cur) {
+      if (synced.get(id)?.json !== it.json) ops.push({ id, page: it.page, kind: it.kind, data: JSON.parse(it.json) });
+    }
+    for (const [id, it] of synced) if (!cur.has(id)) ops.push({ id, page: it.page, kind: it.kind, deleted: true });
+    if (!ops.length && syncedPages === pages.length) return;
+    await api(`/boards/${board.id}/ops`, { body: { ops, pageCount: pages.length } });
+    synced = cur;
+    syncedPages = pages.length;
+  }
+
+  // Änderungen der anderen holen und einarbeiten (eigene, noch nicht gesendete bleiben unangetastet)
+  let pulling = false;
+  async function pullBoard() {
+    if (!board || pulling) return;
+    pulling = true;
+    try {
+      const r = await api(`/boards/${board.id}/changes?since=${seenRev}`);
+      const cur = itemsOf(layers.student);
+      const touched = new Set();
+      let relayout = false;
+      if (r.pageCount > pages.length && isBlank) {
+        while (pages.length < r.pageCount) pages.push({ w: 595.28, h: 841.89 });
+        normalizeLayer(layers.student, pages.length);
+        normalizeLayer(layers.teacher, pages.length);
+        syncedPages = pages.length;
+        relayout = 'all';
+      }
+      for (const it of r.items) {
+        const local = cur.get(it.id);
+        const pending = (local && synced.get(it.id)?.json !== local.json) || (!local && synced.has(it.id));
+        if (pending) continue;
+        const pg = layers.student.pages[it.page];
+        if (!pg) continue;
+        if (it.kind === 'm') {
+          if (!it.deleted) {
+            pg.nw = Number(it.data.nw) || 0;
+            synced.set(it.id, { page: it.page, kind: 'm', json: JSON.stringify({ nw: pg.nw }) });
+          }
+          relayout = relayout || new Set();
+          if (relayout !== 'all') relayout.add(it.page);
+          continue;
+        }
+        for (const p of layers.student.pages) {
+          p.strokes = p.strokes.filter((x) => x.id !== it.id);
+          p.texts = p.texts.filter((x) => x.id !== it.id);
+        }
+        if (it.deleted) synced.delete(it.id);
+        else {
+          const obj = { ...it.data, id: it.id };
+          (it.kind === 's' ? pg.strokes : pg.texts).push(obj);
+          synced.set(it.id, { page: it.page, kind: it.kind, json: JSON.stringify(obj) });
+        }
+        touched.add(it.page);
+      }
+      seenRev = r.rev;
+      if (relayout === 'all') return buildPages();
+      if (relayout instanceof Set) for (const i of relayout) layoutPage(i);
+      for (const i of touched) {
+        redrawInk(i);
+        const el = pageEls[i];
+        if (el && !el.texts.contains(document.activeElement)) renderTexts(i);
+      }
+    } catch (e) {
+      if (/gesperrt|Kein Zugriff/.test(e.message)) {
+        toast(e.message, true);
+        location.hash = `#/klasse/${data.classId}`;
+      }
+    } finally {
+      pulling = false;
+    }
+  }
+
+  let events = null;
+  let pollTimer = null;
+  if (board) {
+    try {
+      events = new EventSource(`/api/boards/${board.id}/events`);
+      events.onmessage = (e) => {
+        const msg = JSON.parse(e.data || '{}');
+        if (msg.rev > seenRev) pullBoard();
+      };
+    } catch {
+      events = null;
+    }
+    pollTimer = setInterval(pullBoard, 15000);
+  }
+
+  async function shareDialog() {
+    const fresh = await api(`/boards/${board.id}`);
+    const box = h('div', { class: 'modal-back', onclick: (e) => e.target === box && box.remove() });
+    const all = h('input', { type: 'checkbox', checked: fresh.shareClass });
+    const list = fresh.classmates.map((m) => ({ m, cb: h('input', { type: 'checkbox', checked: fresh.shares.some((x) => x.id === m.id) }) }));
+    box.append(h('div', { class: 'modal' },
+      h('h2', { style: 'margin-top:0' }, 'Seite teilen'),
+      h('p', { class: 'muted small' }, 'Alle, mit denen du teilst, können die Seite gleichzeitig mit dir bearbeiten.'),
+      h('label', { class: 'check' }, all, ' Ganze Klasse'),
+      h('div', { class: 'share-list' }, list.map(({ m, cb }) => h('label', { class: 'check' }, cb, ' ', m.name))),
+      h('div', { class: 'row', style: 'margin-top:1rem;justify-content:flex-end' },
+        h('button', { onclick: () => box.remove() }, 'Abbrechen'),
+        h('button', { class: 'primary', onclick: async () => {
+          try {
+            await api(`/boards/${board.id}/shares`, { method: 'PUT', body: { shareClass: all.checked, userIds: list.filter((x) => x.cb.checked).map((x) => x.m.id) } });
+            board.shareClass = all.checked;
+            board.shares = list.filter((x) => x.cb.checked).map((x) => x.m);
+            toast(all.checked ? 'Mit der ganzen Klasse geteilt.' : board.shares.length ? `Mit ${board.shares.length} Mitschüler(n) geteilt.` : 'Seite ist privat.');
+            box.remove();
+            renderToolbar();
+          } catch (e) {
+            toast(e.message, true);
+          }
+        } }, 'Speichern'))));
+    document.body.append(box);
+  }
+
+  function shareLabel() {
+    if (board.inArea) return 'Zusammenarbeitsbereich';
+    if (board.shareClass) return 'mit der Klasse geteilt';
+    if (board.shares?.length) return `geteilt mit ${board.shares.map((x) => x.name.split(' ')[0]).join(', ')}`;
+    return 'privat';
   }
 
   function pushUndo() {
@@ -216,12 +394,12 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
 
   crumbs(
     { label: 'Heft', href: `#/klasse/${data.classId}` },
-    { label: role === 'teacher' ? `${data.sheet.title} – ${data.studentName}` : data.sheet.title }
+    { label: role === 'teacher' && !board ? `${data.sheet.title} – ${data.studentName}` : data.sheet.title }
   );
 
   // Für Lehrkräfte: Blätter der anderen Schüler zum Durchblättern
   let siblings = [];
-  if (role === 'teacher' && !isBlank) {
+  if (role === 'teacher' && !isBlank && !board) {
     try {
       siblings = (await api(`/sheets/${data.sheet.id}`)).copies;
     } catch {
@@ -245,12 +423,15 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
   }
 
   function renderToolbar() {
-    const badge = h('span', { class: `badge ${status}` }, isBlank ? 'eigene Seite' : status);
+    const badge = board
+      ? h('span', { class: 'badge points' }, shareLabel())
+      : h('span', { class: `badge ${status}` }, isBlank ? 'eigene Seite' : status);
     const groups = [
       h('div', { class: 'group' },
         h('a', { href: `#/klasse/${data.classId}`, title: 'Zurück zum Heft' }, '←'),
         h('span', { class: 'title', title: data.sheet.title }, data.sheet.title),
-        role === 'teacher' ? h('span', { class: 'muted small' }, data.studentName) : null,
+        role === 'teacher' && !board ? h('span', { class: 'muted small' }, data.studentName) : null,
+        board && !board.mine && board.ownerName ? h('span', { class: 'muted small' }, `von ${board.ownerName}`) : null,
         badge),
     ];
     if (editable()) {
@@ -279,7 +460,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
             }, fingerDraws ? '☝ schreibt' : '☝ scrollt')
           : null));
       groups.push(h('div', { class: 'group' },
-        COLORS[active].map((c) => h('button', {
+        palette.map((c) => h('button', {
           class: 'swatch' + (c === color ? ' on' : ''), style: `background:${c}`, title: 'Farbe',
           onclick: () => { color = c; if (tool === 'eraser' || tool === 'hand') tool = 'pen'; renderToolbar(); },
         })),
@@ -309,10 +490,36 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
         }, showSolutions ? 'Lösung ausblenden' : 'Lösung einblenden'));
       }
     }
-    if (role === 'student' && !isBlank && editable()) {
+    if (board) {
+      if (!board.inArea && (board.role === 'owner' || board.role === 'teacher')) {
+        actions.push(h('button', { class: 'primary', onclick: shareDialog }, '👥 Teilen'));
+      }
+      if (board.role === 'owner' || board.role === 'teacher' || board.inArea) {
+        actions.push(h('button', { title: 'Umbenennen', onclick: async () => {
+          const t = prompt('Neuer Titel:', data.sheet.title);
+          if (!t) return;
+          try {
+            await api(`/boards/${board.id}/title`, { method: 'PUT', body: { title: t } });
+            data.sheet.title = t;
+            renderToolbar();
+          } catch (e) {
+            toast(e.message, true);
+          }
+        } }, '✎ Titel'));
+      }
+      if (board.mine || board.role === 'teacher') {
+        actions.push(h('button', { class: 'danger', title: 'Seite löschen', onclick: async () => {
+          if (!confirm('Diese Seite für alle löschen?')) return;
+          await api(`/boards/${board.id}`, { method: 'DELETE' });
+          dirty = false;
+          location.hash = `#/klasse/${data.classId}`;
+        } }, '🗑️'));
+      }
+    }
+    if (role === 'student' && !isBlank && !board && editable()) {
       actions.push(h('button', { class: 'primary', onclick: submit }, 'Abgeben'));
     }
-    if (role === 'teacher') {
+    if (role === 'teacher' && !board) {
       if (status === 'abgegeben' || status === 'korrigiert') {
         actions.push(h('button', { onclick: () => changeStatus('return', 'Zurückgegeben – der Schüler kann wieder bearbeiten.') }, 'Zurückgeben'));
       }
@@ -327,7 +534,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
           h('button', { title: 'Nächster Schüler', disabled: idx >= siblings.length - 1, onclick: () => (location.hash = `#/blatt/${siblings[idx + 1].id}`) }, '›'));
       }
     }
-    actions.push(h('a', { class: 'btn', href: `/api/copies/${copyId}/export.pdf`, target: '_blank', rel: 'noopener', title: 'Als PDF herunterladen' }, '⤓ PDF'));
+    actions.push(h('a', { class: 'btn', href: board ? `/api/boards/${copyId}/export.pdf` : `/api/copies/${copyId}/export.pdf`, target: '_blank', rel: 'noopener', title: 'Als PDF herunterladen' }, '⤓ PDF'));
     groups.push(h('div', { class: 'group' }, actions));
     groups.push($save);
     $toolbar.replaceChildren(...groups);
@@ -348,8 +555,11 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
           ? `Korrigiert am ${fmt(data.correctedAt) || ''}. Die Korrektur steht in Rot auf deinem Blatt.`
           : `Abgegeben am ${fmt(data.submittedAt) || ''}. Zum Weiterarbeiten muss die Lehrkraft das Blatt zurückgeben.`));
     }
-    if (role === 'teacher') {
+    if (role === 'teacher' && !board) {
       out.push(h('div', { class: 'banner info' }, 'Du schreibst in die Korrektur-Ebene. Die Einträge des Schülers bleiben unverändert.'));
+    }
+    if (board && (board.inArea || board.shareClass || board.shares?.length)) {
+      out.push(h('div', { class: 'banner info' }, 'Gemeinsame Seite: Was du schreibst, sehen die anderen nach einem Moment.'));
     }
     $banners.replaceChildren(...out);
   }
@@ -388,7 +598,8 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
     const old = teardown;
     await old();
     root.replaceChildren();
-    teardown = await openViewer(root, copyId, { me, api, h, toast, crumbs, fmt });
+    const ctx = { me, api, h, toast, crumbs, fmt };
+    teardown = board ? await openBoard(root, board.id, ctx) : await openViewer(root, copyId, ctx);
   }
 
   // ---------- Seiten ----------
@@ -492,7 +703,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
       renderFields(i);
       $pages.append(wrap);
     }
-    if (isBlank && editable() && role === 'student') {
+    if (isBlank && editable() && (role === 'student' || board)) {
       $pages.append(h('div', { class: 'add-page' }, h('button', {
         onclick: () => {
           pushUndo();
@@ -797,7 +1008,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
       if (tool === 'text') {
         e.preventDefault();
         pushUndo();
-        const t = { x: Math.round(x * 10) / 10, y: Math.round((y - 8) * 10) / 10, s: 12, c: color, t: '' };
+        const t = { id: rid(), x: Math.round(x * 10) / 10, y: Math.round((y - 8) * 10) / 10, s: 12, c: color, t: '' };
         layers[active].pages[i].texts.push(t);
         const ta = addTextbox(i, active, t);
         ta.focus({ preventScroll: true });
@@ -829,7 +1040,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
       }
       mode = 'draw';
       const style = tool === 'marker' ? MARKER : { c: color, w: penWidth, a: 1 };
-      stroke = { c: style.c, w: style.w, a: style.a, pts: [Math.round(x * 10) / 10, Math.round(y * 10) / 10] };
+      stroke = { id: rid(), c: style.c, w: style.w, a: style.a, pts: [Math.round(x * 10) / 10, Math.round(y * 10) / 10] };
       last = [x, y];
       drawLive();
     });
@@ -989,6 +1200,8 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
     window.removeEventListener('keydown', onKey);
     clearTimeout(retryTimer);
     if (dirty) await save();
+    if (events) events.close();
+    clearInterval(pollTimer);
     if (loadingTask) await loadingTask.destroy().catch(() => {});
     return true;
   };

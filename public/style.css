@@ -221,3 +221,12 @@ body.viewing { overflow: hidden; overscroll-behavior: none; }
   .viewer { top: calc(52px + env(safe-area-inset-top)); padding-bottom: env(safe-area-inset-bottom); }
 }
 .toolbar button { font-family: inherit; }
+
+/* Dialog (Teilen) */
+.modal-back { position: fixed; inset: 0; background: rgba(20, 30, 50, .35); z-index: 60; display: flex; align-items: center; justify-content: center; padding: 1rem; }
+.modal { background: var(--card); border-radius: 10px; padding: 1.25rem; width: min(440px, 100%); max-height: 85vh; overflow: auto; box-shadow: 0 10px 40px rgba(0, 0, 0, .2); }
+.modal label.check { display: flex; align-items: center; gap: .5rem; color: var(--ink); font-size: 1rem; margin: .35rem 0; }
+.modal label.check input { width: 1.1rem; height: 1.1rem; }
+.share-list { border-top: 1px solid var(--line); margin-top: .5rem; padding-top: .5rem; max-height: 45vh; overflow: auto; }
+h3.row { display: flex; align-items: center; gap: .5rem; }
+h3.row button { font-size: .85rem; padding: .25rem .6rem; }

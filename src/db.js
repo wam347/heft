@@ -146,4 +146,41 @@ CREATE TABLE IF NOT EXISTS webapps (
 );
 `);
 
+// Gemeinsame Seiten (Zusammenarbeit): eine Ebene, die mehrere gleichzeitig bearbeiten
+db.exec(`
+CREATE TABLE IF NOT EXISTS boards (
+  id INTEGER PRIMARY KEY,
+  class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  template TEXT NOT NULL DEFAULT 'kariert',
+  version_id INTEGER REFERENCES versions(id),  -- Arbeitsblatt als Hintergrund (Gruppenarbeit)
+  in_area INTEGER NOT NULL DEFAULT 0,          -- 1 = Zusammenarbeitsbereich der Klasse
+  share_class INTEGER NOT NULL DEFAULT 0,      -- 1 = mit der ganzen Klasse geteilt
+  page_count INTEGER NOT NULL DEFAULT 1,
+  rev INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS board_shares (
+  board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (board_id, user_id)
+);
+-- kind: s = Strich, t = Textfeld, m = Seiteneinstellung (Notizbreite)
+CREATE TABLE IF NOT EXISTS board_items (
+  board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+  id TEXT NOT NULL,
+  page INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  data TEXT NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  rev INTEGER NOT NULL,
+  author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (board_id, id)
+);
+CREATE INDEX IF NOT EXISTS board_items_rev ON board_items (board_id, rev);
+`);
+addColumn('classes', 'sharing_locked', 'INTEGER NOT NULL DEFAULT 0');
+
 module.exports = db;
