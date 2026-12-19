@@ -124,7 +124,20 @@ async function appendCopy(out, copyId, fonts) {
   let sizes;
   if (copy.kind === 'pdf' && copy.pdf_file) {
     const src = await PDFDocument.load(fs.readFileSync(path.join(cfg.PDF_DIR, copy.pdf_file)), { ignoreEncryption: true });
-    srcPages = await out.embedPdf(src, src.getPageIndices());
+    // Seite für Seite einbetten: leere Seiten ohne Inhalt würden sonst den ganzen Export abbrechen
+    srcPages = [];
+    for (const k of src.getPageIndices()) {
+      const pg = src.getPage(k);
+      if (!pg.node.Contents()) {
+        srcPages.push(null);
+        continue;
+      }
+      try {
+        srcPages.push(await out.embedPage(pg));
+      } catch {
+        srcPages.push(null);
+      }
+    }
     sizes = JSON.parse(copy.pages_json);
   } else {
     const n = Math.max(1, student.pages?.length || 1, teacher.pages?.length || 1);
@@ -137,7 +150,7 @@ async function appendCopy(out, copyId, fonts) {
     const notesW = usedNotesWidth(size.w, sp, tp);
     const page = out.addPage([size.w + notesW, size.h]);
     if (srcPages[i]) page.drawPage(srcPages[i], { x: 0, y: 0, width: size.w, height: size.h });
-    else drawTemplate(page, copy.template, 0, size.w, size.h);
+    else if (copy.kind !== 'pdf') drawTemplate(page, copy.template, 0, size.w, size.h);
     if (notesW) {
       page.drawLine({
         start: { x: size.w, y: 0 },
@@ -180,12 +193,33 @@ function drawFields(page, pageIndex, fields, answers, results, pageH, font) {
   }
 }
 
-// Webapp-Seite: Titel und Ergebnis
+// Text auf eine Breite umbrechen
+function wrap(text, font, size, width) {
+  const words = String(text ?? '').split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    const test = line ? `${line} ${w}` : w;
+    if (font.widthOfTextAtSize(test, size) <= width || !line) line = test;
+    else {
+      lines.push(line);
+      line = w;
+    }
+  }
+  if (line) lines.push(line);
+  return lines.length ? lines : [''];
+}
+
+// Webapp-Seite(n): Titel, Ergebnis und die Auswertung des letzten Versuchs
 function appendWebapp(out, copy, fonts) {
-  const page = out.addPage([A4.w, A4.h]);
   const ink = rgb(0.1, 0.12, 0.16);
   const quiet = rgb(0.4, 0.43, 0.48);
+  const green = rgb(0.1, 0.55, 0.23);
+  const red = rgb(0.83, 0.18, 0.18);
+  const grid = rgb(0.85, 0.87, 0.9);
   const meta = JSON.parse(copy.meta_json || '{}');
+  let page = out.addPage([A4.w, A4.h]);
+  let count = 1;
   page.drawText('Webapp', { x: 56, y: A4.h - 80, size: 11, font: fonts.regular, color: quiet });
   page.drawText(copy.title, { x: 56, y: A4.h - 108, size: 20, font: fonts.bold, color: ink });
   let y = A4.h - 150;
@@ -195,10 +229,69 @@ function appendWebapp(out, copy, fonts) {
     y -= 20;
   };
   line('Status', copy.status);
-  line('Ergebnis', copy.score != null ? `${fmtNum(copy.score)}${copy.max_score != null ? ' von ' + fmtNum(copy.max_score) : ''} Punkte` : 'noch keines');
-  if (copy.result_at) line('Gemeldet am', new Date(copy.result_at.replace(' ', 'T') + 'Z').toLocaleString('de-DE'));
+  line('Bestes Ergebnis', copy.score != null ? `${fmtNum(copy.score)}${copy.max_score != null ? ' von ' + fmtNum(copy.max_score) : ''} Punkte` : 'noch keines');
+  if (copy.result_at) line('Zuletzt gespielt', new Date(copy.result_at.replace(' ', 'T') + 'Z').toLocaleString('de-DE', { timeZone: 'Europe/Berlin' }));
   if (meta.url && /^https?:/.test(meta.url)) line('Adresse', meta.url.slice(0, 70));
-  return 1;
+
+  let rows = null;
+  try {
+    rows = JSON.parse(copy.results_json || 'null');
+  } catch {
+    rows = null;
+  }
+  if (!Array.isArray(rows) || !rows.length) return count;
+  rows = rows.filter((r) => r && typeof r === 'object');
+  const keys = [...new Set(rows.flatMap((r) => Object.keys(r)))];
+  const label = { nr: 'Nr.', frage: 'Frage', antwort: 'Antwort', loesung: 'Lösung', richtig: '', punkte: 'Punkte' };
+  // Spaltenbreiten: Nr. und Haken schmal, Frage breit, Rest gleich
+  const left = 56;
+  const total = A4.w - 112;
+  const fixed = { nr: 28, richtig: 22, punkte: 46 };
+  const flexKeys = keys.filter((k) => !(k in fixed));
+  const fixedSum = keys.filter((k) => k in fixed).reduce((a, k) => a + fixed[k], 0);
+  const weights = Object.fromEntries(flexKeys.map((k) => [k, k === 'frage' ? 2 : 1]));
+  const wsum = flexKeys.reduce((a, k) => a + weights[k], 0) || 1;
+  const widths = keys.map((k) => (k in fixed ? fixed[k] : ((total - fixedSum) * weights[k]) / wsum));
+  const size = 9.5;
+  const lh = size * 1.3;
+  const cell = (v) => (v === true ? '✓' : v === false ? '✗' : v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+
+  const header = () => {
+    let x = left;
+    keys.forEach((k, idx) => {
+      page.drawText(label[k] ?? k, { x: x + 3, y, size: 9, font: fonts.bold, color: quiet });
+      x += widths[idx];
+    });
+    y -= 6;
+    page.drawLine({ start: { x: left, y }, end: { x: left + total, y }, thickness: 0.8, color: grid });
+    y -= size + 5;
+  };
+
+  y -= 16;
+  page.drawText('Auswertung des letzten Versuchs', { x: left, y, size: 13, font: fonts.bold, color: ink });
+  y -= 24;
+  header();
+  for (const r of rows) {
+    const cols = keys.map((k, idx) => wrap(cell(r[k]), fonts.regular, size, widths[idx] - 6));
+    const n = Math.max(...cols.map((c) => c.length));
+    if (y - (n - 1) * lh - 12 < 50) {
+      page = out.addPage([A4.w, A4.h]);
+      count++;
+      y = A4.h - 70;
+      header();
+    }
+    let x = left;
+    cols.forEach((c, idx) => {
+      const k = keys[idx];
+      const color = k === 'richtig' ? (r[k] ? green : red) : ink;
+      c.forEach((text, n) => page.drawText(text, { x: x + 3, y: y - n * lh, size: k === 'richtig' ? 11 : size, font: fonts.regular, color }));
+      x += widths[idx];
+    });
+    const bottom = y - (n - 1) * lh - 6;
+    page.drawLine({ start: { x: left, y: bottom }, end: { x: left + total, y: bottom }, thickness: 0.5, color: grid });
+    y = bottom - size - 5;
+  }
+  return count;
 }
 
 // Lesezeichen (Inhaltsverzeichnis in der Seitenleiste des PDF-Programms): Abschnitt → Blätter
@@ -288,7 +381,16 @@ async function exportHeft(studentId, classId) {
 
   const { out, fonts } = await newDoc();
   const pageCount = (c) => {
-    if (c.kind === 'webapp') return 1;
+    if (c.kind === 'webapp') {
+      const rows = (() => {
+        try {
+          return JSON.parse(db.prepare('SELECT results_json FROM copies WHERE id = ?').get(c.id).results_json || 'null');
+        } catch {
+          return null;
+        }
+      })();
+      return Array.isArray(rows) && rows.length > 18 ? 1 + Math.ceil((rows.length - 18) / 30) : 1;
+    }
     if (c.pages_json) return JSON.parse(c.pages_json).length;
     const sp = layerData(c.id, 'student').pages || [];
     return Math.max(1, sp.length);

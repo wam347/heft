@@ -138,6 +138,8 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
   // iPad/iPhone-Safari meldet touchType 'stylus' für den Apple Pencil – dort darf der Finger nativ scrollen
   let stylusAware = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   let pendingFocus = null;
+  // Lasso-Auswahl: { page, strokes: [...], texts: [...] } (Objekte der aktiven Ebene)
+  let selection = null;
   const undoStack = [];
 
   // ---------- Speichern ----------
@@ -191,6 +193,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
 
   function undo() {
     if (!undoStack.length || !editable()) return;
+    selection = null;
     layers[active] = normalizeLayer(JSON.parse(undoStack.pop()), pages.length);
     buildPages();
     scheduleSave();
@@ -232,6 +235,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
       title,
       onclick: () => {
         tool = id;
+        clearSelection();
         applyTouchAction();
         $pages.classList.toggle('tool-text', tool === 'text');
         renderToolbar();
@@ -255,6 +259,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
         toolButton('marker', '🖍️', 'Textmarker'),
         toolButton('eraser', '🧽', 'Radierer (ganze Striche)'),
         toolButton('text', '⌨️', 'Textfeld (Tastatur)'),
+        toolButton('lasso', '➰', 'Lasso: Schrift markieren und verschieben'),
         toolButton('hand', '✋', 'Verschieben'),
         isTouch
           ? h('button', {
@@ -280,7 +285,8 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
         })),
         h('select', { title: 'Strichstärke', onchange: (e) => (penWidth = Number(e.target.value)) },
           [[1, 'dünn'], [1.6, 'normal'], [3, 'dick']].map(([v, l]) => h('option', { value: v, selected: v === penWidth }, l))),
-        h('button', { title: 'Rückgängig (Strg+Z)', onclick: undo }, '↶')));
+        h('button', { title: 'Rückgängig (Strg+Z)', onclick: undo }, '↶'),
+        selection ? h('button', { title: 'Markierte Schrift löschen (Entf)', onclick: deleteSelection }, '🗑️ Auswahl') : null));
     }
     groups.push(h('div', { class: 'group' },
       h('button', { title: 'Kleiner', onclick: () => zoom(1 / 1.2) }, '−'),
@@ -630,6 +636,74 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
     }
   }
 
+  // ---------- Lasso ----------
+  function pointInPolygon(x, y, poly) {
+    let inside = false;
+    for (let a = 0, b = poly.length - 2; a < poly.length; b = a, a += 2) {
+      const xi = poly[a], yi = poly[a + 1], xj = poly[b], yj = poly[b + 1];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+
+  function textRect(t) {
+    const lines = String(t.t || '').split('\n');
+    const size = t.s || 12;
+    const w = Math.max(20, Math.max(...lines.map((l) => l.length)) * size * 0.6);
+    return { x1: t.x, y1: t.y, x2: t.x + w, y2: t.y + lines.length * size * 1.25 + 4 };
+  }
+
+  function selectionBox() {
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (const st of selection.strokes) {
+      for (let k = 0; k < st.pts.length; k += 2) {
+        x1 = Math.min(x1, st.pts[k] - st.w / 2); x2 = Math.max(x2, st.pts[k] + st.w / 2);
+        y1 = Math.min(y1, st.pts[k + 1] - st.w / 2); y2 = Math.max(y2, st.pts[k + 1] + st.w / 2);
+      }
+    }
+    for (const t of selection.texts) {
+      const r = textRect(t);
+      x1 = Math.min(x1, r.x1); y1 = Math.min(y1, r.y1); x2 = Math.max(x2, r.x2); y2 = Math.max(y2, r.y2);
+    }
+    return { x1: x1 - 6, y1: y1 - 6, x2: x2 + 6, y2: y2 + 6 };
+  }
+
+  function drawSelection() {
+    if (!selection) return;
+    const ctx = pageEls[selection.page].live.getContext('2d');
+    ctx.clearRect(0, 0, 1e5, 1e5);
+    const b = selectionBox();
+    ctx.save();
+    ctx.strokeStyle = '#2f6fdb';
+    ctx.fillStyle = 'rgba(47, 111, 219, 0.07)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    ctx.fillRect(b.x1 * scale, b.y1 * scale, (b.x2 - b.x1) * scale, (b.y2 - b.y1) * scale);
+    ctx.strokeRect(b.x1 * scale, b.y1 * scale, (b.x2 - b.x1) * scale, (b.y2 - b.y1) * scale);
+    ctx.restore();
+  }
+
+  function clearSelection() {
+    if (!selection) return;
+    const el = pageEls[selection.page];
+    if (el) el.live.getContext('2d').clearRect(0, 0, 1e5, 1e5);
+    selection = null;
+    renderToolbar();
+  }
+
+  function deleteSelection() {
+    if (!selection) return;
+    pushUndo();
+    const pg = layers[active].pages[selection.page];
+    pg.strokes = pg.strokes.filter((st) => !selection.strokes.includes(st));
+    pg.texts = pg.texts.filter((t) => !selection.texts.includes(t));
+    const i = selection.page;
+    clearSelection();
+    redrawInk(i);
+    renderTexts(i);
+    scheduleSave();
+  }
+
   // ---------- Eingabe (Stift, Maus, Finger) ----------
   // touch-action entscheidet, ob der Browser selbst scrollt (flüssig) oder wir die Berührung bekommen.
   function touchActionValue() {
@@ -650,6 +724,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
     let stroke = null;
     let last = null;
     let scrollStart = null;
+    let lassoPts = [];
 
     const pos = (e) => {
       const r = canvas.getBoundingClientRect();
@@ -707,6 +782,22 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
         pendingFocus = ta;
         return;
       }
+      if (tool === 'lasso') {
+        canvas.setPointerCapture(e.pointerId);
+        if (selection && selection.page === i) {
+          const b = selectionBox();
+          if (x >= b.x1 && x <= b.x2 && y >= b.y1 && y <= b.y2) {
+            pushUndo();
+            mode = 'move';
+            last = [x, y];
+            return;
+          }
+        }
+        clearSelection();
+        mode = 'lasso';
+        lassoPts = [x, y];
+        return;
+      }
       canvas.setPointerCapture(e.pointerId);
       pushUndo();
       if (tool === 'eraser') {
@@ -726,6 +817,41 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
       if (mode === 'scroll') {
         $pages.scrollTop = scrollStart.top - (e.clientY - scrollStart.y);
         $pages.scrollLeft = scrollStart.left - (e.clientX - scrollStart.x);
+        return;
+      }
+      if (mode === 'lasso') {
+        const [x, y] = pos(e);
+        lassoPts.push(x, y);
+        const ctx = pageEls[i].live.getContext('2d');
+        ctx.clearRect(0, 0, 1e5, 1e5);
+        ctx.save();
+        ctx.strokeStyle = '#2f6fdb';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        for (let k = 0; k < lassoPts.length; k += 2) ctx[k ? 'lineTo' : 'moveTo'](lassoPts[k] * scale, lassoPts[k + 1] * scale);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+        return;
+      }
+      if (mode === 'move') {
+        const [x, y] = pos(e);
+        const dx = x - last[0], dy = y - last[1];
+        last = [x, y];
+        for (const st of selection.strokes) {
+          for (let k = 0; k < st.pts.length; k += 2) {
+            st.pts[k] = Math.round((st.pts[k] + dx) * 10) / 10;
+            st.pts[k + 1] = Math.round((st.pts[k + 1] + dy) * 10) / 10;
+          }
+        }
+        for (const t of selection.texts) {
+          t.x = Math.round((t.x + dx) * 10) / 10;
+          t.y = Math.round((t.y + dy) * 10) / 10;
+        }
+        redrawInk(i);
+        renderTexts(i);
+        drawSelection();
         return;
       }
       const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
@@ -759,6 +885,32 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
         scheduleSave();
       } else if (mode === 'erase') {
         scheduleSave();
+      } else if (mode === 'lasso') {
+        const pg = layers[active].pages[i];
+        const strokes = lassoPts.length >= 6
+          ? pg.strokes.filter((st) => {
+              let n = 0;
+              for (let k = 0; k < st.pts.length; k += 2) if (pointInPolygon(st.pts[k], st.pts[k + 1], lassoPts)) n++;
+              return n / (st.pts.length / 2) >= 0.6;
+            })
+          : [];
+        const texts = lassoPts.length >= 6
+          ? pg.texts.filter((t) => {
+              const r = textRect(t);
+              return pointInPolygon((r.x1 + r.x2) / 2, (r.y1 + r.y2) / 2, lassoPts);
+            })
+          : [];
+        pageEls[i].live.getContext('2d').clearRect(0, 0, 1e5, 1e5);
+        if (strokes.length || texts.length) {
+          selection = { page: i, strokes, texts };
+          drawSelection();
+          renderToolbar();
+        }
+        lassoPts = [];
+      } else if (mode === 'move') {
+        maybeGrow(i, selectionBox().x2);
+        drawSelection();
+        scheduleSave();
       }
       mode = null;
     };
@@ -786,6 +938,12 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
   }
 
   const onKey = (e) => {
+    if (selection && (e.key === 'Delete' || e.key === 'Backspace') && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLInputElement)) {
+      e.preventDefault();
+      deleteSelection();
+      return;
+    }
+    if (e.key === 'Escape') clearSelection();
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !(e.target instanceof HTMLTextAreaElement)) {
       e.preventDefault();
       undo();
