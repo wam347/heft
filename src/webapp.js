@@ -139,17 +139,15 @@ function acceptResult(rawBody, signature, { setStatus }) {
   const maxScore = Number.isFinite(Number(body.maxScore)) ? Number(body.maxScore) : null;
   // Bestes Ergebnis behalten, falls mehrfach gespielt wird.
   const better = score != null && (copy.score == null || score >= copy.score);
-  const details = body.details != null ? JSON.stringify(body.details).slice(0, 20000) : copy.results_json;
   const ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  // Punkte: das beste Ergebnis zählt. Auswertung (details): immer die des letzten Versuchs.
   if (better || copy.score == null) {
-    db.prepare('UPDATE copies SET score = ?, max_score = ?, results_json = ?, result_at = ? WHERE id = ?').run(
-      score ?? copy.score,
-      maxScore ?? copy.max_score,
-      details,
-      ts,
-      copy.id
-    );
+    db.prepare('UPDATE copies SET score = ?, max_score = ? WHERE id = ?').run(score ?? copy.score, maxScore ?? copy.max_score, copy.id);
   }
+  if (body.details != null) {
+    db.prepare('UPDATE copies SET results_json = ? WHERE id = ?').run(JSON.stringify(body.details).slice(0, 20000), copy.id);
+  }
+  db.prepare('UPDATE copies SET result_at = ? WHERE id = ?').run(ts, copy.id);
   const userId = Number(payload.sub.slice(1));
   if (body.done && ['offen', 'begonnen'].includes(copy.status)) setStatus(copy.id, copy.status, 'abgegeben', userId);
   else if (copy.status === 'offen') setStatus(copy.id, 'offen', 'begonnen', userId);

@@ -127,7 +127,9 @@ code { background: var(--accent-soft); padding: .05rem .3rem; border-radius: 4px
 pre.tree { background: var(--card); border: 1px solid var(--line); padding: .75rem 1rem; border-radius: 6px; font-size: .85rem; overflow: auto; }
 
 /* ---------- Blattansicht ---------- */
-.viewer { display: flex; flex-direction: column; height: calc(100vh - 52px); }
+.viewer { display: flex; flex-direction: column; position: fixed; top: 52px; left: 0; right: 0; bottom: 0; }
+body.viewing { overflow: hidden; overscroll-behavior: none; }
+.toolbar { flex: none; position: relative; z-index: 10; }
 .toolbar {
   display: flex; align-items: center; gap: .4rem; flex-wrap: wrap;
   padding: .45rem .75rem; background: var(--card); border-bottom: 1px solid var(--line);
@@ -144,7 +146,7 @@ pre.tree { background: var(--card); border: 1px solid var(--line); padding: .75r
 .banner { padding: .5rem 1rem; background: #fff4e5; border-bottom: 1px solid #f3d19e; display: flex; gap: 1rem; align-items: center; }
 .banner.info { background: var(--accent-soft); border-color: #c6d7f5; }
 
-.pages { flex: 1; overflow: auto; padding: 1.25rem; background: #e9ecf0; }
+.pages { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 1.25rem; background: #e9ecf0; }
 .page-wrap {
   position: relative; margin: 0 auto 1.25rem 0; background: white;
   box-shadow: 0 1px 3px rgba(20, 30, 50, .18);
@@ -157,7 +159,7 @@ pre.tree { background: var(--card); border: 1px solid var(--line); padding: .75r
   background-image: radial-gradient(#cfd6df 1px, transparent 1px);
 }
 .page-wrap .notes-label { position: absolute; top: 6px; font-size: 11px; color: #9aa4b1; pointer-events: none; }
-.page-wrap canvas.ink { position: absolute; left: 0; top: 0; touch-action: none; }
+.page-wrap canvas.ink { position: absolute; left: 0; top: 0; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .page-wrap .tpl.kariert { background-image: linear-gradient(#d6dde8 1px, transparent 1px), linear-gradient(90deg, #d6dde8 1px, transparent 1px); }
 .page-wrap .tpl.liniert { background-image: linear-gradient(transparent calc(100% - 1px), #c9d3e0 1px); }
 .page-wrap .pageno { position: absolute; left: -2.2rem; top: 0; font-size: .75rem; color: var(--quiet); }

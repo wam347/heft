@@ -127,6 +127,16 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
   let penWidth = 1.6;
   let scale = 1;
   let penSeen = false;
+  // Touch-Geräte: Finger scrollt (nativ, flüssig), Stift schreibt. Ohne Stift kann man "Finger schreibt" einschalten.
+  const isTouch = navigator.maxTouchPoints > 0;
+  let fingerDraws = false;
+  try {
+    fingerDraws = localStorage.getItem('heft.fingerDraws') === '1';
+  } catch {
+    /* kein localStorage */
+  }
+  // iPad/iPhone-Safari meldet touchType 'stylus' für den Apple Pencil – dort darf der Finger nativ scrollen
+  let stylusAware = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   let pendingFocus = null;
   const undoStack = [];
 
@@ -222,6 +232,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
       title,
       onclick: () => {
         tool = id;
+        applyTouchAction();
         $pages.classList.toggle('tool-text', tool === 'text');
         renderToolbar();
         updateTextboxes();
@@ -244,7 +255,24 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
         toolButton('marker', '▮', 'Textmarker'),
         toolButton('eraser', '⌫', 'Radierer (ganze Striche)'),
         toolButton('text', 'T', 'Textfeld (Tastatur)'),
-        toolButton('hand', '✋', 'Verschieben')));
+        toolButton('hand', '✋', 'Verschieben'),
+        isTouch
+          ? h('button', {
+              class: fingerDraws ? 'on' : '',
+              title: fingerDraws ? 'Finger schreibt – tippen zum Umschalten auf Scrollen' : 'Finger scrollt – tippen, um mit dem Finger zu schreiben',
+              onclick: () => {
+                fingerDraws = !fingerDraws;
+                try {
+                  localStorage.setItem('heft.fingerDraws', fingerDraws ? '1' : '0');
+                } catch {
+                  /* egal */
+                }
+                applyTouchAction();
+                renderToolbar();
+                toast(fingerDraws ? 'Finger schreibt. Scrollen mit dem ✋-Werkzeug.' : 'Finger scrollt, Stift schreibt.');
+              },
+            }, fingerDraws ? '☝ schreibt' : '☝ scrollt')
+          : null));
       groups.push(h('div', { class: 'group' },
         COLORS[active].map((c) => h('button', {
           class: 'swatch' + (c === color ? ' on' : ''), style: `background:${c}`, title: 'Farbe',
@@ -452,6 +480,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
       wrap.append(notes, notesLabel, ink, live, texts, fieldBox);
       pageEls[i] = { wrap, notes, notesLabel, ink, live, texts, fieldBox };
       attachPointer(i, ink);
+      ink.style.touchAction = touchActionValue();
       layoutPage(i);
       renderTexts(i);
       renderFields(i);
@@ -602,6 +631,20 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
   }
 
   // ---------- Eingabe (Stift, Maus, Finger) ----------
+  // touch-action entscheidet, ob der Browser selbst scrollt (flüssig) oder wir die Berührung bekommen.
+  function touchActionValue() {
+    if (!isTouch) return 'none';
+    if (!editable() || tool === 'hand') return 'pan-x pan-y pinch-zoom';
+    if (fingerDraws) return 'none';
+    // Stift ohne touchType-Unterstützung (z. B. Windows-Tablet): Browser würde mit dem Stift scrollen
+    if (penSeen && !stylusAware) return 'none';
+    return 'pan-x pan-y pinch-zoom';
+  }
+  function applyTouchAction() {
+    const v = touchActionValue();
+    for (const el of pageEls) if (el) el.ink.style.touchAction = v;
+  }
+
   function attachPointer(i, canvas) {
     let mode = null; // 'draw' | 'erase' | 'scroll'
     let stroke = null;
@@ -613,13 +656,43 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
       return [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale];
     };
 
+    // iPad: Apple-Pencil-Berührungen dürfen nicht scrollen, Finger schon.
+    canvas.addEventListener(
+      'touchstart',
+      (e) => {
+        const t = e.changedTouches[0];
+        if (t && 'touchType' in t) stylusAware = true;
+        if (t && t.touchType === 'stylus' && editable() && tool !== 'hand') e.preventDefault();
+      },
+      { passive: false }
+    );
+    canvas.addEventListener(
+      'touchmove',
+      (e) => {
+        const t = e.changedTouches[0];
+        if (t && t.touchType === 'stylus' && mode && mode !== 'scroll') e.preventDefault();
+      },
+      { passive: false }
+    );
+
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'pen') penSeen = true;
-      const fingerWhilePen = e.pointerType === 'touch' && penSeen;
-      if (tool === 'hand' || !editable() || fingerWhilePen) {
+      if (e.pointerType === 'pen' && !penSeen) {
+        penSeen = true;
+        applyTouchAction();
+      }
+      const nativeScroll = canvas.style.touchAction !== 'none';
+      const startManualScroll = () => {
         mode = 'scroll';
         scrollStart = { x: e.clientX, y: e.clientY, top: $pages.scrollTop, left: $pages.scrollLeft };
         canvas.setPointerCapture(e.pointerId);
+      };
+      // Finger: scrollt (nativ, wenn erlaubt) – außer "Finger schreibt" oder Textwerkzeug
+      if (e.pointerType === 'touch' && !fingerDraws && tool !== 'text') {
+        if (!nativeScroll) startManualScroll();
+        return;
+      }
+      if (tool === 'hand' || !editable()) {
+        if (!(e.pointerType === 'touch' && nativeScroll)) startManualScroll();
         return;
       }
       if (e.button !== undefined && e.button > 0) return;
@@ -785,6 +858,7 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
     const label = { nr: 'Nr.', frage: 'Frage', antwort: 'Antwort', loesung: 'Lösung', richtig: '', punkte: 'Punkte' };
     const cell = (v) => (v === true ? '✓' : v === false ? '✗' : v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
     return h('div', { class: 'details' },
+      h('div', { class: 'small muted', style: 'padding:.5rem .7rem 0' }, `Auswertung des letzten Versuchs${data.score != null ? ` · bestes Ergebnis: ${fmtNum(data.score)}${data.maxScore != null ? '/' + fmtNum(data.maxScore) : ''} Punkte` : ''}`),
       h('table', { class: 'list' },
         h('tr', {}, keys.map((k) => h('th', {}, label[k] ?? k))),
         rows.map((r) => h('tr', { class: r && r.richtig === false ? 'bad' : r && r.richtig === true ? 'ok' : '' },

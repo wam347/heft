@@ -540,6 +540,7 @@ async function route() {
     if ((await c()) === false) return;
   }
   document.querySelector('main').className = '';
+  document.body.classList.remove('viewing');
   const hash = location.hash || '#/';
   if (!me && hash !== '#/login') {
     try {
@@ -555,6 +556,7 @@ async function route() {
     if (parts[0] === 'klasse') return await viewClass(Number(parts[1]), parts[2] || 'heft');
     if (parts[0] === 'blatt') {
       document.querySelector('main').className = 'wide';
+      document.body.classList.add('viewing');
       cleanup = await openViewer($app, Number(parts[1]), { me, api, h, toast, crumbs, fmt });
       return;
     }
