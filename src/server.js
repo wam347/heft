@@ -143,9 +143,26 @@ const safeName = (s) => String(s).replace(/[\\/:*?"<>|]+/g, '-').trim();
 api.post('/login', auth.login);
 api.post('/logout', auth.logout);
 api.get('/me', auth.requireUser, (req, res) => res.json({ user: auth.publicUser(req.user) }));
-api.post('/me/password', auth.requireUser, (req, res) => {
-  if (req.user.ldap) return bad(res, 400, 'Dein Passwort wird zentral verwaltet. Bitte in LLDAP ändern.');
+api.post('/me/password', auth.requireUser, async (req, res) => {
   const { oldPassword = '', newPassword = '' } = req.body || {};
+  if (req.user.ldap) {
+    // Zentrales Konto: in LLDAP ändern, gilt danach für alle Dienste
+    if (String(newPassword).length < 8) return bad(res, 400, 'Das neue Passwort braucht mindestens 8 Zeichen.');
+    if (String(newPassword) === String(oldPassword)) return bad(res, 400, 'Das neue Passwort muss sich vom alten unterscheiden.');
+    try {
+      await require('./ldap-passwd').changePassword({
+        url: cfg.LLDAP_LDAP_URL,
+        baseDn: cfg.LLDAP_BASE_DN,
+        username: req.user.username,
+        oldPassword: String(oldPassword),
+        newPassword: String(newPassword),
+      });
+      console.log(`Passwort in LLDAP geändert: ${req.user.username}`);
+      return res.json({ ok: true, central: true });
+    } catch (e) {
+      return bad(res, e.code === 'wrong' ? 400 : 502, e.message);
+    }
+  }
   const bcrypt = require('bcryptjs');
   if (!bcrypt.compareSync(String(oldPassword), req.user.pw_hash)) return bad(res, 400, 'Altes Passwort stimmt nicht.');
   if (String(newPassword).length < 8) return bad(res, 400, 'Das neue Passwort braucht mindestens 8 Zeichen.');

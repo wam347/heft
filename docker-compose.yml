@@ -30,6 +30,9 @@ services:
       LLDAP_URL: ${LLDAP_URL:-http://lldap:17170}
       LLDAP_GROUP: ${LLDAP_GROUP:-lehrer}
       LLDAP_ADMIN_GROUP: ${LLDAP_ADMIN_GROUP:-}
+      # Passwort ändern im Heft (Konto): LDAP-Port und Base-DN von LLDAP
+      LLDAP_LDAP_URL: ${LLDAP_LDAP_URL:-ldap://lldap:3890}
+      LLDAP_BASE_DN: ${LLDAP_BASE_DN:-dc=schule,dc=lokal}
     volumes:
       - heft-data:/data
     networks: [default, login]   # Netz des LLDAP-Stacks

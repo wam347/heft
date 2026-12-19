@@ -77,6 +77,13 @@ Auf allen Seiten (Arbeitsblätter, Notizfläche, eigene und gemeinsame Seiten) l
   blauer Punkt unten rechts ändert die Größe. Später mit dem Lasso ➰ antippen. Man kann darauf schreiben.
 - Bilder liegen in `DATA_DIR/bilder` und sind im PDF-Export enthalten.
 
+## Passwort ändern
+
+Unter **Konto** (oben rechts) ändern alle ihr Passwort. Bei Schulkonten aus LLDAP ändert das Heft das Passwort direkt
+in LLDAP (LDAP-Bind mit dem bisherigen Passwort, dann „Password Modify“ nach RFC 3062). Es gilt danach für alle
+angebundenen Dienste. Nötig sind `LLDAP_LDAP_URL` (Standard `ldap://lldap:3890` im Netz `login`) und `LLDAP_BASE_DN`
+(Standard `dc=schule,dc=lokal`). Vergessene Passwörter setzt der LLDAP-Admin in der LLDAP-Oberfläche zurück.
+
 ## Lehrerklasse
 
 Eine Klasse mit dem Namen **Lehrer** (änderbar über `LEHRER_KLASSE`, `aus` schaltet es ab) ist der gemeinsame Bereich

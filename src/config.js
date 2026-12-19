@@ -40,6 +40,9 @@ module.exports = {
   LLDAP_URL: /^(aus|off|none)$/i.test(process.env.LLDAP_URL || '') ? '' : (process.env.LLDAP_URL || '').replace(/\/+$/, ''),
   LLDAP_GROUP: (process.env.LLDAP_GROUP || 'lehrer').trim(),
   LLDAP_ADMIN_GROUP: (process.env.LLDAP_ADMIN_GROUP || '').trim(),
+  // Für „Passwort ändern“: LDAP-Port von LLDAP und Base-DN (wie im Repo wam347/login)
+  LLDAP_LDAP_URL: (process.env.LLDAP_LDAP_URL || 'ldap://lldap:3890').trim(),
+  LLDAP_BASE_DN: (process.env.LLDAP_BASE_DN || 'dc=schule,dc=lokal').trim(),
   // Klasse, in der alle Lehrkräfte automatisch Teilnehmende sind (gemeinsamer Lehrerbereich); "aus" = keine
   LEHRER_KLASSE: /^(aus|off|none)$/i.test(process.env.LEHRER_KLASSE || '') ? '' : (process.env.LEHRER_KLASSE || 'Lehrer').trim(),
   SESSION_DAYS: Number(process.env.SESSION_DAYS || 30),

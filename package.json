@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node src/server.js",
     "beispiel": "node scripts/beispiel-material.js",
-    "test": "node scripts/smoke-test.js"
+    "test": "node scripts/smoke-test.js && node scripts/ldap-passwd-test.js"
   },
   "repository": {
     "type": "git",

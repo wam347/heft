@@ -720,10 +720,17 @@ function viewSettings() {
     class: 'card', style: 'max-width:420px',
     onsubmit: async (e) => {
       e.preventDefault();
+      if (f.n.value !== f.w.value) {
+        msg.className = 'error';
+        msg.textContent = 'Die beiden neuen Passwörter sind nicht gleich.';
+        return;
+      }
+      msg.className = 'muted';
+      msg.textContent = '…';
       try {
-        await api('/me/password', { body: { oldPassword: f.o.value, newPassword: f.n.value } });
+        const r = await api('/me/password', { body: { oldPassword: f.o.value, newPassword: f.n.value } });
         msg.className = '';
-        msg.textContent = 'Passwort geändert.';
+        msg.textContent = r.central ? 'Passwort geändert. Es gilt ab sofort für alle Schuldienste (Heft, Spiele …).' : 'Passwort geändert.';
         f.reset();
       } catch (x) {
         msg.className = 'error';
@@ -734,11 +741,12 @@ function viewSettings() {
   h('h1', {}, 'Konto'),
   h('p', { class: 'muted' }, `${me.displayName} · ${me.username}`),
   h('p', { class: 'small muted' }, 'Tipp fürs iPad: In Safari auf Teilen → „Zum Home-Bildschirm“ tippen. Dann startet das Heft wie eine App, ohne Safari-Leiste.'),
-  me.ldap
-    ? h('p', {}, 'Dein Passwort wird zentral in der Benutzerverwaltung (LLDAP) geändert.')
-    : [h('label', {}, 'Altes Passwort'), h('input', { name: 'o', type: 'password', autocomplete: 'current-password', required: true }),
-      h('label', {}, 'Neues Passwort (mind. 8 Zeichen)'), h('input', { name: 'n', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }),
-      h('div', { style: 'margin-top:1rem' }, h('button', { class: 'primary' }, 'Ändern')), msg]);
+  h('h2', { style: 'font-size:1.1rem;margin-bottom:0' }, 'Passwort ändern'),
+  me.ldap ? h('p', { class: 'small muted' }, 'Dein Schulkonto gilt für alle Dienste. Das neue Passwort gilt danach überall.') : null,
+  h('label', {}, 'Bisheriges Passwort'), h('input', { name: 'o', type: 'password', autocomplete: 'current-password', required: true }),
+  h('label', {}, 'Neues Passwort (mind. 8 Zeichen)'), h('input', { name: 'n', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }),
+  h('label', {}, 'Neues Passwort wiederholen'), h('input', { name: 'w', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }),
+  h('div', { style: 'margin-top:1rem' }, h('button', { class: 'primary' }, 'Ändern')), msg);
   $app.replaceChildren(f);
 }
 
