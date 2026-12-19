@@ -195,8 +195,16 @@ async function adminTeachers() {
     'div',
     { class: 'card' },
     h('h2', { style: 'margin-top:0' }, 'Lehrkräfte (Administration)'),
-    h('table', { class: 'list' }, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Benutzername'), h('th', {}, 'Rolle')),
-      list.map((t) => h('tr', {}, h('td', {}, t.displayName), h('td', {}, t.username), h('td', {}, t.role === 'admin' ? 'Admin' : 'Lehrkraft')))),
+    h('table', { class: 'list' }, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Benutzername'), h('th', {}, 'Rolle'), h('th', {}, '')),
+      list.map((t) => h('tr', {}, h('td', {}, t.displayName), h('td', {}, t.username), h('td', {}, t.role === 'admin' ? 'Admin' : 'Lehrkraft'),
+        h('td', { style: 'text-align:right' }, t.id !== me.id ? h('button', { onclick: async () => {
+          if (!confirm(`Neues Passwort für ${t.displayName} erzeugen? Das alte gilt dann nicht mehr.`)) return;
+          try {
+            result.replaceChildren(credTable([await api(`/users/${t.id}/reset-password`, { body: {} })]));
+          } catch (x) {
+            toast(x.message, true);
+          }
+        } }, 'Passwort zurücksetzen') : null)))),
     h('div', { style: 'margin-top:1rem' }, f),
     result
   );

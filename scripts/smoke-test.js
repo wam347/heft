@@ -262,6 +262,14 @@ const step = (t) => console.log('✓', t);
   assert.equal((await anna(`/api/classes/${cls.id}/matrix`)).code, 200);
   step('Gemeinsame Klasse mit Kollegin');
 
+  const annaRow = (await admin('/api/teachers'))._data.find((x) => x.username === t2.username);
+  const reset = await admin(`/api/users/${annaRow.id}/reset-password`, { body: {} });
+  const anna2 = client();
+  assert.equal((await anna2('/api/login', { body: { username: t2.username, password: reset.password } })).code, 200);
+  assert.equal((await anna2('/api/login', { body: { username: t2.username, password: t2.password } })).code, 401);
+  assert.equal((await teacher(`/api/users/${annaRow.id}/reset-password`, { body: {} })).code, 403);
+  step('Admin setzt Lehrer-Passwort zurück (Lehrkräfte untereinander nicht)');
+
   const hook = await fetch(BASE + '/api/webhook', { method: 'POST', headers: { 'x-hub-signature-256': 'sha256=falsch' }, body: '{}' });
   assert.equal(hook.status, 401);
   const crypto = require('crypto');

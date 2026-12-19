@@ -1,9 +1,10 @@
 # Heft – Stack für Portainer (Stacks → Add stack → Repository: https://github.com/wam347/heft)
+# Das Image wird bei jedem Push von GitHub gebaut (ghcr.io/wam347/heft) – Portainer zieht es nur noch.
 # Variablen in Portainer unter "Environment variables" setzen (siehe .env.example).
 services:
   heft:
-    build: .
-    image: heft:latest
+    image: ghcr.io/wam347/heft:latest
+    pull_policy: always
     container_name: heft
     restart: unless-stopped
     depends_on:
