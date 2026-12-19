@@ -434,14 +434,16 @@ async function exportHeft(studentId, classId) {
   const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(classId);
   const copies = db
     .prepare(
-      `SELECT c.id, c.status, c.score, c.max_score, s.title, sec.title AS section, sec.sort AS ssort, s.sort, s.kind,
+      `SELECT c.id, c.status, c.score, c.max_score, s.title, sec.title AS section, sec.sort AS ssort, s.sort, s.kind, s.id AS sheetId, sec.area,
               v.pages_json
        FROM copies c JOIN sheets s ON s.id = c.sheet_id JOIN sections sec ON sec.id = s.section_id
        LEFT JOIN versions v ON v.id = c.version_id
        WHERE c.student_id = ? AND s.class_id = ? AND s.kind != 'file'
        ORDER BY CASE sec.area WHEN 'eigene' THEN 1 ELSE 0 END, sec.sort, s.sort, s.id`
     )
-    .all(studentId, classId);
+    .all(studentId, classId)
+    // Prüfungen erst, wenn sie freigegeben sind
+    .filter((c) => c.area !== 'pruefung' || require('./exams').examState(c.sheetId) === 'freigegeben');
 
   // Gemeinsame Seiten: eigene, Zusammenarbeitsbereich, mit mir geteilt
   const { pagesOf } = require('./boards');

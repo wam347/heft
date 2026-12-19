@@ -12,6 +12,7 @@ const webapp = require('./webapp');
 const { evaluate, publicFields } = require('./pptx');
 const boards = require('./boards');
 const staff = require('./staff');
+const exams = require('./exams');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -295,10 +296,13 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
   const cls = classOr404(req, res);
   if (!cls) return;
   const teacher = auth.teachesClass(req.user, cls.id);
-  const sections = db.prepare('SELECT * FROM sections WHERE class_id = ? ORDER BY CASE area WHEN \'eigene\' THEN 2 WHEN \'lehrer\' THEN 1 ELSE 0 END, sort').all(cls.id);
+  const sections = db.prepare('SELECT * FROM sections WHERE class_id = ? ORDER BY CASE area WHEN \'pruefung\' THEN -1 WHEN \'eigene\' THEN 2 WHEN \'lehrer\' THEN 1 ELSE 0 END, sort').all(cls.id);
   const result = [];
+  const running = exams.runningExam(cls.id);
   for (const sec of sections) {
     if (sec.area === 'lehrer' && !teacher) continue;
+    // Während einer Prüfung sehen Schüler nur die Prüfung
+    if (running && !teacher && sec.area !== 'pruefung') continue;
     let items;
     if (teacher) {
       if (sec.area === 'eigene') continue;
@@ -323,9 +327,13 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
         )
         .all(sec.id, req.user.id);
     }
+    if (sec.area === 'pruefung') {
+      for (const it of items) it.examState = exams.examState(it.id);
+      if (running && !teacher) items = items.filter((it) => it.id === running);
+    }
     if (items.length || sec.area === 'eigene') result.push({ id: sec.id, title: sec.title, area: sec.area, items });
   }
-  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, sharingLocked: !!cls.sharing_locked }, teacher, sections: result });
+  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, sharingLocked: !!cls.sharing_locked, examRunning: running || null }, teacher, sections: result });
 });
 
 // Leere Seite (kariert/liniert/blanko) im eigenen Heft anlegen.
@@ -409,6 +417,7 @@ api.get('/sheets/:id', auth.requireTeacher, (req, res) => {
     pages: JSON.parse(sheet.pages_json || '[]'),
     fields: JSON.parse(sheet.fields_json || '[]'),
     pdfUrl: sheet.kind === 'pdf' ? `/api/sheets/${sheet.id}/file.pdf` : null,
+    exam: exams.isExamSheet(sheet.id) ? { state: exams.examState(sheet.id) } : null,
     download: sheet.kind === 'file' ? { url: `/api/sheets/${sheet.id}/download`, ...JSON.parse(sheet.meta_json || '{}') } : null,
     webapp: sheet.kind === 'webapp' ? (() => {
       const meta = JSON.parse(sheet.meta_json || '{}');
@@ -443,9 +452,10 @@ api.get('/sheets/:id/file.pdf', auth.requireTeacher, (req, res) => {
 
 // ---------- Schülerkopien ----------
 function copyOr404(req, res) {
-  const { copy, role } = auth.copyAccess(req.user, Number(req.params.id));
+  const { copy, role, blocked } = auth.copyAccess(req.user, Number(req.params.id));
   if (!copy) {
-    bad(res, 404, 'Blatt nicht gefunden.');
+    if (blocked) bad(res, 403, blocked);
+    else bad(res, 404, 'Blatt nicht gefunden.');
     return {};
   }
   return { copy, role };
@@ -464,7 +474,8 @@ api.get('/copies/:id', auth.requireUser, (req, res) => {
   const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(copy.student_id);
   const studentLayer = readLayer(copy.id, 'student');
   const fields = version ? JSON.parse(version.fields_json || '[]') : [];
-  const evaluated = ['abgegeben', 'korrigiert'].includes(copy.status) && copy.results_json != null && sheet.kind === 'pdf';
+  const evaluated = ['abgegeben', 'korrigiert'].includes(copy.status) && copy.results_json != null && sheet.kind === 'pdf' && !(role === 'student' && exams.hideResults(copy));
+  const isExam = exams.isExamSheet(sheet.id);
   const pages = version
     ? JSON.parse(version.pages_json)
     : Array.from({ length: Math.max(1, studentLayer.data.pages?.length || 1) }, () => ({ w: 595.28, h: 841.89 }));
@@ -489,6 +500,7 @@ api.get('/copies/:id', auth.requireUser, (req, res) => {
     maxScore: evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.max_score : null,
     resultAt: copy.result_at,
     webapp: sheet.kind === 'webapp' && version ? { name: sheet.title } : null,
+    exam: isExam ? { state: exams.examState(sheet.id) } : null,
     download: sheet.kind === 'file' ? { url: `/api/copies/${copy.id}/download`, ...JSON.parse(version?.meta_json || '{}') } : null,
   });
 });
@@ -600,6 +612,7 @@ api.post('/copies/:id/submit', auth.requireUser, (req, res) => {
     );
   }
   setStatus(copy.id, copy.status, 'abgegeben', req.user.id);
+  if (exams.hideResults(copy)) return res.json({ ok: true, status: 'abgegeben', score: null, maxScore: null, exam: true });
   res.json({ ok: true, status: 'abgegeben', score: result?.score ?? null, maxScore: result?.max ?? null });
 });
 
@@ -695,6 +708,9 @@ api.get('/sync/log', auth.requireTeacher, (_req, res) => {
 
 // ---------- Gemeinsame Seiten ----------
 boards.register(api);
+
+// ---------- Prüfungen ----------
+exams.register(api, { evaluate, readLayer, setStatus, distributeSheet: require('./sync').distributeSheet, exportCopy });
 
 api.get('/boards/:id/export.pdf', auth.requireUser, async (req, res) => {
   const r = boards.access(req.user, Number(req.params.id));

@@ -50,6 +50,23 @@ Lehrkräfte melden sich mit ihrem Konto aus der zentralen Benutzerverwaltung an 
 - Schüler mit Heft-Konto (ausgedruckte Zugangsdaten) können sich weiterhin so anmelden.
 - Ohne LLDAP: `LLDAP_URL=aus` setzen und in `docker-compose.yml` die `networks`-Zeilen auskommentieren.
 
+## Prüfungen
+
+Prüfungen liegen im Material-Repo in einem Ordner **`Prüfungen`** (auch `Pruefungen`, `Klausuren`, `Leistungsnachweise`,
+gern mit Nummer davor, z. B. `TAI11/90_Prüfungen/01_Kurzarbeit Dateisysteme.pptx`). Schüler sehen sie nicht, bis du sie startest.
+
+1. **▶ Starten** (Notizbuch der Klasse, Abschnitt „Prüfungen“): Alle Schüler der Klasse bekommen die Prüfung.
+   Solange sie läuft, sehen sie nur die Prüfung. Alle anderen Blätter, eigene Seiten, Teilen und
+   Zusammenarbeit sind gesperrt. Wer abgibt, kann nichts mehr ändern.
+2. **■ Einsammeln:** Wer noch nicht abgegeben hat, gibt automatisch ab. Das Heft ist danach wieder frei,
+   die Prüfung selbst ist für die Schüler bis zur Freigabe nicht mehr zu öffnen.
+3. **Korrigieren** wie gewohnt in der Korrektur-Ebene. Rote Lösungsfelder ergeben einen Punktevorschlag, den nur du siehst.
+4. **⤓ ZIP:** eine PDF je Schüler („Name - Titel.pdf“) und eine Gesamt-PDF aller Prüfungen, mit Korrektur und Punkten.
+5. **👁 Freigeben:** Schüler sehen ihre korrigierte Prüfung mit Punkten; sie steht dann auch in ihrem Heft-PDF.
+   Die Freigabe lässt sich zurücknehmen.
+
+Pro Klasse läuft immer nur eine Prüfung gleichzeitig.
+
 ## Bilder
 
 Auf allen Seiten (Arbeitsblätter, Notizfläche, eigene und gemeinsame Seiten) lassen sich Bilder einfügen:

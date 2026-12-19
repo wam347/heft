@@ -130,8 +130,12 @@ function listDir(dir) {
 
 function ensureSection(classId, folder) {
   let sec = db.prepare('SELECT * FROM sections WHERE class_id = ? AND folder = ?').get(classId, folder);
-  const area = isTeacherFolder(folder) ? 'lehrer' : 'bibliothek';
+  const area = isTeacherFolder(folder) ? 'lehrer' : require('./exams').isExamFolder(folder) ? 'pruefung' : 'bibliothek';
   const title = sectionTitle(folder);
+  if (sec && sec.area !== area && sec.area !== 'eigene') {
+    db.prepare('UPDATE sections SET area = ? WHERE id = ?').run(area, sec.id);
+    sec.area = area;
+  }
   if (!sec) {
     const id = db
       .prepare('INSERT INTO sections (class_id, folder, title, area, sort) VALUES (?, ?, ?, ?, ?)')
@@ -144,7 +148,10 @@ function ensureSection(classId, folder) {
 // Alle Schüler einer Klasse bekommen eine Kopie des Blatts.
 function distributeSheet(sheetId) {
   const sheet = db.prepare('SELECT s.*, sec.area FROM sheets s JOIN sections sec ON sec.id = s.section_id WHERE s.id = ?').get(sheetId);
-  if (!sheet || sheet.area !== 'bibliothek' || sheet.kind === 'blank' || sheet.removed) return 0;
+  if (!sheet || sheet.kind === 'blank' || sheet.removed) return 0;
+  // Prüfungen bekommen die Schüler erst, wenn die Lehrkraft sie startet
+  const ok = sheet.area === 'bibliothek' || (sheet.area === 'pruefung' && require('./exams').examState(sheet.id) === 'laeuft');
+  if (!ok) return 0;
   const students = db
     .prepare("SELECT user_id FROM memberships WHERE class_id = ? AND role = 'student'")
     .all(sheet.class_id);

@@ -253,6 +253,13 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
       clearTimeout(retryTimer);
       retryTimer = setTimeout(save, 5000);
       if (/gesperrt/.test(e.message)) toast(e.message, true);
+      // Prüfung gestartet oder eingesammelt: zurück ins Heft
+      if (/Prüfung|eingesammelt/.test(e.message)) {
+        dirty = false;
+        clearTimeout(retryTimer);
+        toast(e.message, true);
+        location.hash = `#/klasse/${data.classId}`;
+      }
     } finally {
       saving = false;
       if (dirty && !retryTimer) scheduleSave();
@@ -618,10 +625,14 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
   }
 
   async function submit() {
-    if (!confirm('Blatt abgeben? Danach kannst du nichts mehr ändern, bis die Lehrkraft es zurückgibt.')) return;
+    if (!confirm(data.exam ? 'Prüfung abgeben? Danach kannst du nichts mehr ändern.' : 'Blatt abgeben? Danach kannst du nichts mehr ändern, bis die Lehrkraft es zurückgibt.')) return;
     await save();
     try {
       const r = await api(`/copies/${copyId}/submit`, { body: {} });
+      if (r.exam) {
+        toast('Prüfung abgegeben. Die Bewertung siehst du, wenn die Lehrkraft sie freigibt.');
+        return await reopen();
+      }
       toast(r.maxScore ? `Abgegeben – ${fmtNum(r.score)} von ${fmtNum(r.maxScore)} Punkten richtig.` : 'Abgegeben.');
       await reopen();
     } catch (e) {

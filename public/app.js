@@ -286,7 +286,11 @@ async function viewClass(id, tab = 'heft') {
 
   const bd = await api(`/classes/${cls.id}/boards`);
   const body = [];
-  if (!nb.teacher) {
+  const examMode = !nb.teacher && cls.examRunning;
+  if (!nb.teacher) watchExam(id, tab, cls.examRunning, nb);
+  if (examMode) {
+    body.push(h('div', { class: 'banner exam', style: 'margin-bottom:1rem;border-radius:6px' }, '📝 Prüfung läuft. Das übrige Heft ist bis zum Einsammeln gesperrt.'));
+  } else if (!nb.teacher) {
     body.push(
       h('div', { class: 'row', style: 'margin-bottom:1rem' },
         h('a', { class: 'btn', href: `/api/classes/${cls.id}/heft.pdf`, target: '_blank', rel: 'noopener' }, '⤓ Ganzes Heft als PDF'),
@@ -308,7 +312,7 @@ async function viewClass(id, tab = 'heft') {
       )
     );
   }
-  if (bd.locked && !nb.teacher) {
+  if (bd.locked && !nb.teacher && !examMode) {
     body.push(h('div', { class: 'banner info', style: 'margin-bottom:1rem;border-radius:6px' }, '🔒 Teilen und Zusammenarbeit sind gerade von der Lehrkraft gesperrt.'));
   }
   if (!nb.sections.length) {
@@ -319,6 +323,7 @@ async function viewClass(id, tab = 'heft') {
   const oldOwn = nb.sections.find((x) => x.area === 'eigene');
   for (const sec of nb.sections.filter((x) => x.area !== 'eigene')) {
     const items = sec.items.map((it) => {
+      if (sec.area === 'pruefung') return nb.teacher ? examTeacherItem(it, cls, () => viewClass(id, tab)) : examStudentItem(it);
       if (nb.teacher) {
         return h('li', {},
           h('div', { class: 'title' }, h('a', { href: `#/vorschau/${it.id}` }, it.title),
@@ -354,6 +359,8 @@ async function viewClass(id, tab = 'heft') {
     body.push(h('div', { class: 'section' + (sec.title.includes(' › ') ? ' sub' : '') }, sectionHead(sec.title), items.length ? h('ul', { class: 'sheet-list' }, items) : h('p', { class: 'muted small' }, 'Noch nichts hier.')));
   }
 
+  if (examMode) return $app.replaceChildren(...head, ...body);
+
   // ---------- Gemeinsame Seiten ----------
   const boardItem = (b) =>
     h('li', {},
@@ -384,6 +391,67 @@ function sectionHead(title) {
   const parts = title.split(' › ');
   const last = parts.pop();
   return h('h3', {}, parts.length ? h('span', { class: 'muted', style: 'font-weight:400' }, parts.join(' › ') + ' › ') : null, last);
+}
+
+// ---------- Prüfungen ----------
+const EXAM_LABEL = { bereit: 'bereit', laeuft: 'läuft', eingesammelt: 'eingesammelt', freigegeben: 'freigegeben' };
+
+function examTeacherItem(it, cls, refresh) {
+  const st = it.examState || 'bereit';
+  const act = async (path, msg, confirmText, body = {}) => {
+    if (confirmText && !confirm(confirmText)) return;
+    try {
+      await api(`/exams/${it.id}/${path}`, { body });
+      toast(msg);
+      refresh();
+    } catch (x) {
+      toast(x.message, true);
+    }
+  };
+  const buttons = [];
+  if (st === 'bereit' && it.kind === 'pdf') buttons.push(h('button', { class: 'primary', onclick: () => act('start', 'Prüfung gestartet.', `„${it.title}“ jetzt für ${cls.name} starten? Die Schüler sehen dann nur noch die Prüfung.`) }, '▶ Starten'));
+  if (st === 'laeuft') buttons.push(h('button', { class: 'danger', onclick: () => act('collect', 'Eingesammelt. Das Heft ist wieder frei.', 'Jetzt einsammeln? Wer noch nicht abgegeben hat, gibt automatisch ab.') }, '■ Einsammeln'));
+  if (st === 'eingesammelt') buttons.push(h('button', { onclick: () => act('release', 'Freigegeben: Schüler sehen ihre korrigierte Prüfung.', 'Korrektur für die Schüler freigeben?') }, '👁 Freigeben'));
+  if (st === 'freigegeben') buttons.push(h('button', { onclick: () => act('release', 'Freigabe zurückgenommen.', null, { back: true }) }, 'Freigabe zurücknehmen'));
+  if (st !== 'bereit') buttons.push(h('a', { class: 'btn', href: `/api/exams/${it.id}/export.zip`, title: 'Alle Prüfungen als PDF (je Schüler und gesamt) in einer ZIP-Datei' }, '⤓ ZIP'));
+  const progress = st === 'bereit' ? 'noch nicht gestartet' : `${it.submitted + it.corrected} von ${it.copies} abgegeben · ${it.corrected} korrigiert`;
+  return h('li', {},
+    h('div', { class: 'title' }, h('a', { href: `#/vorschau/${it.id}` }, it.title),
+      it.fieldCount ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, `${it.fieldCount} Felder`) : null,
+      h('div', { class: 'muted small' }, progress)),
+    h('span', { class: `badge exam-${st}` }, EXAM_LABEL[st]),
+    h('span', { class: 'row', style: 'gap:.4rem' }, buttons));
+}
+
+function examStudentItem(it) {
+  const st = it.examState;
+  if (st === 'eingesammelt') {
+    return h('li', {}, h('div', { class: 'title' }, it.title), h('span', { class: 'badge exam-eingesammelt' }, 'wird korrigiert'));
+  }
+  return h('li', {},
+    h('div', { class: 'title' }, h('a', { href: `#/blatt/${it.copyId}` }, '📝 ', it.title)),
+    st === 'freigegeben' && it.maxScore != null && it.score != null ? h('span', { class: 'badge points' }, `${fmtNum(it.score)}/${fmtNum(it.maxScore)} P.`) : null,
+    st === 'laeuft' ? h('span', { class: 'badge exam-laeuft' }, it.status === 'abgegeben' ? 'abgegeben' : 'Prüfung läuft') : badge(it.status));
+}
+
+// Schüler: Start und Ende einer Prüfung ohne Neuladen mitbekommen
+let examWatch = null;
+function watchExam(classId, tab, running, nb) {
+  clearInterval(examWatch);
+  const sig = (n) => JSON.stringify([n.class.examRunning, n.sections.filter((x) => x.area === 'pruefung').map((x) => x.items.map((i) => [i.id, i.examState]))]);
+  const before = sig(nb);
+  examWatch = setInterval(async () => {
+    if (!location.hash.startsWith(`#/klasse/${classId}`) || document.hidden) return;
+    try {
+      const n = await api(`/classes/${classId}/notebook`);
+      if (sig(n) !== before) {
+        clearInterval(examWatch);
+        viewClass(classId, tab);
+      }
+    } catch {
+      /* später nochmal */
+    }
+  }, 10000);
 }
 
 function boardLabel(b) {

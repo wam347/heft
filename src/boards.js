@@ -20,8 +20,11 @@ function notify(boardId, rev, by) {
 
 // ---------- Rechte ----------
 function classLocked(classId) {
-  return !!db.prepare('SELECT sharing_locked FROM classes WHERE id = ?').get(classId)?.sharing_locked;
+  const c = db.prepare('SELECT sharing_locked, exam_sheet_id FROM classes WHERE id = ?').get(classId);
+  return !!(c?.sharing_locked || c?.exam_sheet_id);
 }
+
+const examRunning = (classId) => !!db.prepare('SELECT exam_sheet_id FROM classes WHERE id = ?').get(classId)?.exam_sheet_id;
 
 /**
  * Was darf der Benutzer mit der Seite?
@@ -33,6 +36,7 @@ function access(user, boardId) {
   if (auth.teachesClass(user, board.class_id)) return { board, can: 'edit', role: 'teacher' };
   const member = db.prepare("SELECT 1 FROM memberships WHERE user_id = ? AND class_id = ? AND role = 'student'").get(user.id, board.class_id);
   if (!member) return { board, can: null };
+  if (examRunning(board.class_id)) return { board, can: null, locked: true };
   if (board.owner_id === user.id && !board.in_area) return { board, can: 'edit', role: 'owner' };
   // Alles Gemeinsame ist gesperrt, solange die Lehrkraft das Teilen sperrt
   if (classLocked(board.class_id)) return { board, can: null, locked: true };
@@ -145,6 +149,7 @@ function register(api) {
     if (!auth.memberOfClass(req.user, classId)) return res.status(403).json({ error: 'Kein Zugriff.' });
     const teacher = auth.teachesClass(req.user, classId);
     const inArea = !!req.body?.inArea;
+    if (!teacher && examRunning(classId)) return res.status(403).json({ error: 'Während der Prüfung ist das übrige Heft gesperrt.' });
     if (inArea && !teacher && classLocked(classId)) return res.status(403).json({ error: 'Die Lehrkraft hat den Zusammenarbeitsbereich gerade gesperrt.' });
     if (!inArea && teacher) return res.status(400).json({ error: 'Lehrkräfte legen Seiten im Zusammenarbeitsbereich an.' });
     const template = ['kariert', 'liniert', 'blanko'].includes(req.body?.template) ? req.body.template : 'kariert';

@@ -199,7 +199,11 @@ function copyAccess(user, copyId) {
     )
     .get(copyId);
   if (!copy) return { copy: null, role: null };
-  if (copy.student_id === user.id) return { copy, role: 'student' };
+  if (copy.student_id === user.id) {
+    const blocked = require('./exams').studentBlock(copy);
+    if (blocked) return { copy: null, role: null, blocked };
+    return { copy, role: 'student' };
+  }
   if (teachesClass(user, copy.class_id)) return { copy, role: 'teacher' };
   return { copy: null, role: null };
 }
