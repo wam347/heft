@@ -38,6 +38,17 @@ Upload im Browser, ZIP-Export.
 
 Hinter einem Reverse Proxy (Nginx Proxy Manager, Caddy) mit HTTPS zusätzlich `COOKIE_SECURE=true` setzen.
 
+## Anmeldung über LLDAP
+
+Lehrkräfte melden sich mit ihrem Konto aus der zentralen Benutzerverwaltung an (Repo `wam347/login`). Der Stack `login` muss auf demselben Server laufen, denn das Heft tritt dessen Docker-Netz `login` bei.
+
+- Wer in LLDAP in der Gruppe `lehrer` ist, kann sich anmelden. Beim ersten Mal wird das Lehrerkonto im Heft automatisch angelegt. Ein vorhandenes lokales Lehrerkonto mit gleichem Benutzernamen wird übernommen, samt Klassen.
+- Optional `LLDAP_ADMIN_GROUP` setzen (z. B. `lehrer`), dann werden diese Lehrkräfte im Heft Admin.
+- Passwörter dieser Konten werden nur in LLDAP geändert.
+- Das Admin-Konto (`ADMIN_USER`) bleibt immer lokal und ist der Notfallzugang.
+- Schüler behalten ihre Heft-Konten mit den ausgedruckten Zugangsdaten.
+- Ohne LLDAP: `LLDAP_URL=aus` setzen und in `docker-compose.yml` die `networks`-Zeilen auskommentieren.
+
 ## Material-Repo
 
 Ein eigenes Repo (z. B. `wam347/heft-material`) mit dieser Struktur:

@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const db = require('./db');
 const cfg = require('./config');
+const { lldapLogin } = require('./lldap');
 
 const COOKIE = 'heft_session';
 
@@ -40,26 +41,66 @@ function noteFailure(key) {
   failures.set(key, list);
 }
 
-function login(req, res) {
+async function login(req, res) {
   const { username = '', password = '' } = req.body || {};
-  const key = `${String(username).toLowerCase()}|${req.ip}`;
+  const name = String(username).trim();
+  const key = `${name.toLowerCase()}|${req.ip}`;
   if (tooManyFailures(key)) {
     return res.status(429).json({ error: 'Zu viele Fehlversuche. Bitte 15 Minuten warten.' });
   }
-  const user = db.prepare('SELECT * FROM users WHERE username = ? AND active = 1').get(String(username).trim());
-  if (!user || !bcrypt.compareSync(String(password), user.pw_hash)) {
+  const fail = (code = 401, error = 'Benutzername oder Passwort falsch.') => {
     noteFailure(key);
-    return res.status(401).json({ error: 'Benutzername oder Passwort falsch.' });
+    return res.status(code).json({ error });
+  };
+  let user = db.prepare('SELECT * FROM users WHERE username = ?').get(name);
+
+  // Lehrkräfte über LLDAP; das Admin-Konto bleibt immer lokal (Notfallzugang)
+  if (cfg.LLDAP_URL && name.toLowerCase() !== cfg.ADMIN_USER.toLowerCase()) {
+    const l = await lldapLogin(name, String(password));
+    if (l.ok) {
+      if (!l.groups.includes(cfg.LLDAP_GROUP)) {
+        if (user && !user.ldap) return localLogin(); // z. B. Schülerkonto mit gleichem Namen
+        return fail(403, `Dein Konto ist nicht in der Gruppe „${cfg.LLDAP_GROUP}“.`);
+      }
+      if (user && user.role === 'student') return fail(409, `„${name}“ ist im Heft ein Schülerkonto. Bitte den Admin fragen.`);
+      const role = cfg.LLDAP_ADMIN_GROUP && l.groups.includes(cfg.LLDAP_ADMIN_GROUP) ? 'admin' : null;
+      if (!user) {
+        const id = db
+          .prepare("INSERT INTO users (username, display_name, role, pw_hash, ldap) VALUES (?, ?, ?, 'ldap', 1)")
+          .run(l.user.toLowerCase(), (l.name || l.user).slice(0, 80), role || 'teacher').lastInsertRowid;
+        user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+      } else {
+        // vorhandenes lokales Lehrerkonto wird übernommen (Klassen bleiben erhalten)
+        db.prepare("UPDATE users SET ldap = 1, pw_hash = 'ldap', active = 1 WHERE id = ?").run(user.id);
+        if (cfg.LLDAP_ADMIN_GROUP) db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role || 'teacher', user.id);
+        if (l.name && user.display_name === user.username) db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(l.name.slice(0, 80), user.id);
+        user = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+      }
+      return startSession();
+    }
+    if (user?.ldap) {
+      return l.reason === 'offline'
+        ? res.status(503).json({ error: 'Die zentrale Anmeldung (LLDAP) ist gerade nicht erreichbar. Bitte später erneut versuchen.' })
+        : fail();
+    }
   }
-  failures.delete(key);
-  const { token, expires } = createSession(user.id);
-  res.cookie(COOKIE, token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: cfg.COOKIE_SECURE,
-    expires: new Date(expires),
-  });
-  res.json({ user: publicUser(user) });
+  return localLogin();
+
+  function localLogin() {
+    if (!user || !user.active || user.ldap || !bcrypt.compareSync(String(password), user.pw_hash)) return fail();
+    return startSession();
+  }
+  function startSession() {
+    failures.delete(key);
+    const { token, expires } = createSession(user.id);
+    res.cookie(COOKIE, token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: cfg.COOKIE_SECURE,
+      expires: new Date(expires),
+    });
+    res.json({ user: publicUser(user) });
+  }
 }
 
 function logout(req, res) {
@@ -70,7 +111,7 @@ function logout(req, res) {
 }
 
 function publicUser(u) {
-  return { id: u.id, username: u.username, displayName: u.display_name, role: u.role };
+  return { id: u.id, username: u.username, displayName: u.display_name, role: u.role, ldap: !!u.ldap };
 }
 
 // Middleware: hängt req.user an, wenn eine gültige Sitzung besteht.

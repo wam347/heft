@@ -197,7 +197,7 @@ async function adminTeachers() {
     h('h2', { style: 'margin-top:0' }, 'Lehrkräfte (Administration)'),
     h('table', { class: 'list' }, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Benutzername'), h('th', {}, 'Rolle'), h('th', {}, '')),
       list.map((t) => h('tr', {}, h('td', {}, t.displayName), h('td', {}, t.username), h('td', {}, t.role === 'admin' ? 'Admin' : 'Lehrkraft'),
-        h('td', { style: 'text-align:right' }, t.id !== me.id ? h('button', { onclick: async () => {
+        h('td', { style: 'text-align:right' }, t.ldap ? h('span', { class: 'muted small' }, 'LLDAP') : t.id !== me.id ? h('button', { onclick: async () => {
           if (!confirm(`Neues Passwort für ${t.displayName} erzeugen? Das alte gilt dann nicht mehr.`)) return;
           try {
             result.replaceChildren(credTable([await api(`/users/${t.id}/reset-password`, { body: {} })]));
@@ -535,9 +535,11 @@ function viewSettings() {
   h('h1', {}, 'Konto'),
   h('p', { class: 'muted' }, `${me.displayName} · ${me.username}`),
   h('p', { class: 'small muted' }, 'Tipp fürs iPad: In Safari auf Teilen → „Zum Home-Bildschirm“ tippen. Dann startet das Heft wie eine App, ohne Safari-Leiste.'),
-  h('label', {}, 'Altes Passwort'), h('input', { name: 'o', type: 'password', autocomplete: 'current-password', required: true }),
-  h('label', {}, 'Neues Passwort (mind. 8 Zeichen)'), h('input', { name: 'n', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }),
-  h('div', { style: 'margin-top:1rem' }, h('button', { class: 'primary' }, 'Ändern')), msg);
+  me.ldap
+    ? h('p', {}, 'Dein Passwort wird zentral in der Benutzerverwaltung (LLDAP) geändert.')
+    : [h('label', {}, 'Altes Passwort'), h('input', { name: 'o', type: 'password', autocomplete: 'current-password', required: true }),
+      h('label', {}, 'Neues Passwort (mind. 8 Zeichen)'), h('input', { name: 'n', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }),
+      h('div', { style: 'margin-top:1rem' }, h('button', { class: 'primary' }, 'Ändern')), msg]);
   $app.replaceChildren(f);
 }
 

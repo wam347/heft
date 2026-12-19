@@ -25,14 +25,24 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-}
       # true, sobald die App hinter einem Reverse Proxy mit HTTPS läuft
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Zentrale Anmeldung für Lehrkräfte über LLDAP (Stack "login" auf demselben Server).
+      # Abschalten: LLDAP_URL=aus und die networks-Zeilen auskommentieren.
+      LLDAP_URL: ${LLDAP_URL:-http://lldap:17170}
+      LLDAP_GROUP: ${LLDAP_GROUP:-lehrer}
+      LLDAP_ADMIN_GROUP: ${LLDAP_ADMIN_GROUP:-}
     volumes:
       - heft-data:/data
+    networks: [default, login]   # Netz des LLDAP-Stacks
 
   gotenberg:
     image: gotenberg/gotenberg:8
     container_name: heft-gotenberg
     restart: unless-stopped
     # kein Port nach außen nötig, nur intern für die Umwandlung PPTX/DOCX → PDF
+
+networks:
+  login:
+    external: true
 
 volumes:
   heft-data:

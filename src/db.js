@@ -125,6 +125,7 @@ function addColumn(table, column, def) {
   if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
 }
 addColumn('users', 'pw_changed', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'ldap', 'INTEGER NOT NULL DEFAULT 0'); // 1 = Passwort wird in LLDAP verwaltet
 // Selbstkontrolle: Lösungsfelder je Version, Punkte je Kopie
 addColumn('versions', 'fields_json', "TEXT NOT NULL DEFAULT '[]'");
 addColumn('versions', 'meta_json', "TEXT NOT NULL DEFAULT '{}'");

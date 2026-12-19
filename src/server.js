@@ -117,6 +117,7 @@ api.post('/login', auth.login);
 api.post('/logout', auth.logout);
 api.get('/me', auth.requireUser, (req, res) => res.json({ user: auth.publicUser(req.user) }));
 api.post('/me/password', auth.requireUser, (req, res) => {
+  if (req.user.ldap) return bad(res, 400, 'Dein Passwort wird zentral verwaltet. Bitte in LLDAP ändern.');
   const { oldPassword = '', newPassword = '' } = req.body || {};
   const bcrypt = require('bcryptjs');
   if (!bcrypt.compareSync(String(oldPassword), req.user.pw_hash)) return bad(res, 400, 'Altes Passwort stimmt nicht.');
@@ -128,7 +129,7 @@ api.post('/me/password', auth.requireUser, (req, res) => {
 // ---------- Lehrkräfte (Admin) ----------
 api.get('/teachers', auth.requireTeacher, (_req, res) => {
   res.json(
-    db.prepare("SELECT id, username, display_name AS displayName, role FROM users WHERE role IN ('teacher','admin') AND active = 1 ORDER BY display_name").all()
+    db.prepare("SELECT id, username, display_name AS displayName, role, ldap FROM users WHERE role IN ('teacher','admin') AND active = 1 ORDER BY display_name").all()
   );
 });
 
@@ -149,6 +150,7 @@ api.post('/teachers', auth.requireAdmin, (req, res) => {
 api.post('/users/:id/reset-password', auth.requireTeacher, (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(req.params.id));
   if (!user) return bad(res, 404, 'Benutzer nicht gefunden.');
+  if (user.ldap) return bad(res, 400, 'Dieses Konto wird über LLDAP verwaltet. Das Passwort dort zurücksetzen.');
   let allowed = req.user.role === 'admin';
   if (!allowed && user.role === 'student') {
     const classes = db.prepare("SELECT class_id FROM memberships WHERE user_id = ? AND role = 'student'").all(user.id);
