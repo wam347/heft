@@ -343,7 +343,7 @@ async function viewClass(id, tab = 'heft') {
         it.kind === 'blank' ? h('span', { class: 'muted small' }, 'eigene Seite') : badge(it.status)
       );
     });
-    body.push(h('div', { class: 'section' }, h('h3', {}, sec.title), items.length ? h('ul', { class: 'sheet-list' }, items) : h('p', { class: 'muted small' }, 'Noch nichts hier.')));
+    body.push(h('div', { class: 'section' + (sec.title.includes(' › ') ? ' sub' : '') }, sectionHead(sec.title), items.length ? h('ul', { class: 'sheet-list' }, items) : h('p', { class: 'muted small' }, 'Noch nichts hier.')));
   }
 
   // ---------- Gemeinsame Seiten ----------
@@ -369,6 +369,13 @@ async function viewClass(id, tab = 'heft') {
     body.push(h('div', { class: 'section' }, sectionAreaHead, list(area.map(boardItem), bd.locked ? 'Gerade gesperrt.' : 'Noch keine Seiten – leg die erste an.')));
   }
   $app.replaceChildren(...head, ...body);
+}
+
+// "LF2 IT-Technik › Hardware": übergeordnete Ordner klein davor
+function sectionHead(title) {
+  const parts = title.split(' › ');
+  const last = parts.pop();
+  return h('h3', {}, parts.length ? h('span', { class: 'muted', style: 'font-weight:400' }, parts.join(' › ') + ' › ') : null, last);
 }
 
 function boardLabel(b) {

@@ -48,8 +48,18 @@ function stripNumber(name) {
   );
 }
 
+// Unterordner beliebig tief ("LF2 IT-Technik/01 Hardware"); Lehrerbereich, wenn ein Teil mit _Lehrer beginnt
 function isTeacherFolder(folder) {
-  return /^_?lehrer/i.test(folder);
+  return folder.split('/').some((part) => /^_?lehrer/i.test(part));
+}
+
+function sectionTitle(folder) {
+  if (folder === '') return 'Allgemein';
+  if (isTeacherFolder(folder)) {
+    const rest = folder.split('/').filter((p) => !/^_?lehrer/i.test(p)).map(stripNumber);
+    return ['Lehrerbereich', ...rest].join(' › ');
+  }
+  return folder.split('/').map(stripNumber).join(' › ');
 }
 
 // Token ohne Benutzernamen (https://TOKEN@github.com/…) → https://x-access-token:TOKEN@github.com/…
@@ -117,7 +127,7 @@ function listDir(dir) {
 function ensureSection(classId, folder) {
   let sec = db.prepare('SELECT * FROM sections WHERE class_id = ? AND folder = ?').get(classId, folder);
   const area = isTeacherFolder(folder) ? 'lehrer' : 'bibliothek';
-  const title = folder === '' ? 'Allgemein' : isTeacherFolder(folder) ? 'Lehrerbereich' : stripNumber(folder);
+  const title = sectionTitle(folder);
   if (!sec) {
     const id = db
       .prepare('INSERT INTO sections (class_id, folder, title, area, sort) VALUES (?, ?, ?, ?, ?)')
@@ -310,13 +320,13 @@ async function syncAll() {
       const exact = norm(cls.name) === norm(classDir.name);
       const classPath = path.join(cfg.MATERIAL_DIR, classDir.name);
       const entries = [];
-      for (const d of listDir(classPath)) {
-        if (d.isDirectory()) {
-          for (const f of listDir(path.join(classPath, d.name))) {
-            if (f.isFile()) entries.push({ folder: d.name, file: f.name });
-          }
-        } else if (d.isFile()) entries.push({ folder: '', file: d.name });
-      }
+      const walk = (rel, depth) => {
+        for (const d of listDir(path.join(classPath, rel))) {
+          if (d.isDirectory() && depth < 6) walk(rel ? `${rel}/${d.name}` : d.name, depth + 1);
+          else if (d.isFile()) entries.push({ folder: rel, file: d.name });
+        }
+      };
+      walk('', 0);
       for (const { folder, file } of entries) {
         const ext = path.extname(file).toLowerCase();
         if (![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT].includes(ext)) continue;

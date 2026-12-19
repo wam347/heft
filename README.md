@@ -78,7 +78,9 @@ TAI11/                            ← Ordnername = Klassenname im Heft
 │   ├── 01_Dateisysteme.pptx      ← wird zu PDF umgewandelt
 │   └── 02_Partitionierung.pdf
 ├── 02_LF3 Netzwerke/
-│   └── 01_Subnetting.docx
+│   ├── 01_Subnetting.docx
+│   └── 02_Routing/               ← Unterordner = eigener Abschnitt „LF3 Netzwerke › Routing“
+│       └── 01_Statische Routen.pptx
 └── _Lehrer/                      ← nur für Lehrkräfte sichtbar
     └── Lösungen.pdf
 ```
@@ -91,6 +93,9 @@ TAI11/                            ← Ordnername = Klassenname im Heft
 - **Parallelklassen:** Ein Ordner `IT10` gilt für die Klassen `IT10`, `IT10A`, `IT10B` … (Klassenname = Ordnername plus ein
   Buchstabe). Zusätzlich kann es einen Ordner `IT10A` mit Material nur für diese Klasse geben.
 - Ordner, die mit `_` beginnen, werden auf der obersten Ebene ignoriert (z. B. `_Vorlagen`).
+- **Unterordner** sind beliebig tief möglich (bis 6 Ebenen). Jeder Ordner mit Dateien wird ein eigener Abschnitt,
+  der Titel zeigt den Weg („LF2 IT-Technik › Hardware › CPU“). Nummern vorne bestimmen die Reihenfolge und werden
+  nicht angezeigt. Ein Unterordner `_Lehrer` ist auch dort nur für Lehrkräfte sichtbar.
 
 ### Selbstkontrolle in PowerPoint
 

@@ -354,6 +354,16 @@ const step = (t) => console.log('✓', t);
   assert.equal(hook2.status, 200);
   step('Webhook prüft die Signatur');
 
+  // Unterordner beliebig tief
+  const deep = path.join(material, 'TAI11', '01_LF2 Betriebssysteme', '03 Vertiefung', '01_Extra');
+  fs.mkdirSync(deep, { recursive: true });
+  fs.copyFileSync(path.join(material, 'TAI11', '01_LF2 Betriebssysteme', '01_Dateisysteme.pdf'), path.join(deep, '05_Mehr Dateisysteme.pdf'));
+  await teacher('/api/sync', { body: {} });
+  const nbDeep = await olena(`/api/classes/${cls.id}/notebook`);
+  const secDeep = nbDeep.sections.find((x) => x.title === 'LF2 Betriebssysteme › Vertiefung › Extra');
+  assert.ok(secDeep && secDeep.items.length === 1, 'Unterordner wird eigener Abschnitt');
+  step('Unterordner: eigener Abschnitt „LF2 Betriebssysteme › Vertiefung › Extra“');
+
   console.log(`\nAlle Tests bestanden. Export-Dateien: ${tmp}`);
   server.kill();
   if (gotenberg) gotenberg.close();
