@@ -1,7 +1,7 @@
 // PDF-Export: Schreibebenen werden ins Blatt "eingebrannt", die Notizfläche verbreitert die Seite.
 const fs = require('fs');
 const path = require('path');
-const { PDFDocument, rgb } = require('pdf-lib');
+const { PDFDocument, PDFHexString, PDFName, PDFNumber, rgb } = require('pdf-lib');
 const fontkit = require('@pdf-lib/fontkit');
 const db = require('./db');
 const cfg = require('./config');
@@ -201,6 +201,54 @@ function appendWebapp(out, copy, fonts) {
   return 1;
 }
 
+// Lesezeichen (Inhaltsverzeichnis in der Seitenleiste des PDF-Programms): Abschnitt → Blätter
+function addOutline(out, tocEntries, startOf) {
+  const pages = out.getPages();
+  const ctx = out.context;
+  const groups = [];
+  for (const e of tocEntries) {
+    if (e.heading) groups.push({ title: e.heading, items: [] });
+    else if (e.copy && groups.length) groups[groups.length - 1].items.push(e.copy);
+  }
+  if (!groups.length) return;
+  const rootRef = ctx.nextRef();
+  const dest = (idx) => ctx.obj([pages[idx].ref, 'XYZ', null, null, null]);
+  const linkSiblings = (nodes) => {
+    nodes.forEach((n, i) => {
+      if (i > 0) n.dict.set(PDFName.of('Prev'), nodes[i - 1].ref);
+      if (i < nodes.length - 1) n.dict.set(PDFName.of('Next'), nodes[i + 1].ref);
+    });
+  };
+  const top = groups.map((g) => {
+    const ref = ctx.nextRef();
+    const first = g.items.find((c) => startOf.has(c.id));
+    const dict = ctx.obj({ Title: PDFHexString.fromText(g.title), Parent: rootRef });
+    if (first) dict.set(PDFName.of('Dest'), dest(startOf.get(first.id)));
+    const kids = g.items
+      .filter((c) => startOf.has(c.id))
+      .map((c) => ({
+        ref: ctx.nextRef(),
+        dict: ctx.obj({ Title: PDFHexString.fromText(c.title), Parent: ref, Dest: dest(startOf.get(c.id)) }),
+      }));
+    linkSiblings(kids);
+    if (kids.length) {
+      dict.set(PDFName.of('First'), kids[0].ref);
+      dict.set(PDFName.of('Last'), kids[kids.length - 1].ref);
+      dict.set(PDFName.of('Count'), PDFNumber.of(kids.length));
+    }
+    for (const k of kids) ctx.assign(k.ref, k.dict);
+    return { ref, dict };
+  });
+  linkSiblings(top);
+  for (const t of top) ctx.assign(t.ref, t.dict);
+  ctx.assign(
+    rootRef,
+    ctx.obj({ Type: 'Outlines', First: top[0].ref, Last: top[top.length - 1].ref, Count: top.length })
+  );
+  out.catalog.set(PDFName.of('Outlines'), rootRef);
+  out.catalog.set(PDFName.of('PageMode'), PDFName.of('UseOutlines'));
+}
+
 function fmtNum(n) {
   return Number.isInteger(n) ? String(n) : Number(n).toLocaleString('de-DE', { maximumFractionDigits: 1 });
 }
@@ -294,12 +342,37 @@ async function exportHeft(studentId, classId) {
         page.drawText((STATUS[e.copy.status] || '') + pts, { x: 380, y, size: 9, font: fonts.regular, color: quiet });
         const num = String(e.page);
         page.drawText(num, { x: A4.w - 56 - fonts.regular.widthOfTextAtSize(num, 10.5), y, size: 10.5, font: fonts.regular, color: ink });
+        // Bereich für den Link merken (ganze Zeile)
+        e.link = { tocPage: p, rect: [64, y - 4, A4.w - 52, y + 12] };
       }
       y -= 18;
     }
   }
 
-  for (const c of copies) await appendCopy(out, c.id, fonts);
+  const startOf = new Map();
+  for (const c of copies) {
+    startOf.set(c.id, out.getPageCount());
+    await appendCopy(out, c.id, fonts);
+  }
+
+  // Inhaltsverzeichnis anklickbar machen und Lesezeichen anlegen
+  const pages = out.getPages();
+  for (const e of tocEntries) {
+    if (!e.copy || !e.link) continue;
+    const target = pages[startOf.get(e.copy.id)];
+    if (!target) continue;
+    const annot = out.context.register(
+      out.context.obj({
+        Type: 'Annot',
+        Subtype: 'Link',
+        Rect: e.link.rect,
+        Border: [0, 0, 0],
+        Dest: [target.ref, 'XYZ', null, null, null],
+      })
+    );
+    pages[e.link.tocPage].node.addAnnot(annot);
+  }
+  addOutline(out, tocEntries, startOf);
 
   // Seitenzahlen unten rechts
   const total = out.getPageCount();

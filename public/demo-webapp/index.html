@@ -18,6 +18,10 @@
     .next { font: inherit; padding: .6rem 1.2rem; border: 0; border-radius: 8px; background: #7a3fe0; color: white; cursor: pointer; }
     .bar { height: 6px; background: #e6ddf8; border-radius: 99px; overflow: hidden; }
     .bar > div { height: 100%; background: #7a3fe0; transition: width .3s; }
+    .rev { border-left: 4px solid #ccc; padding: .5rem .75rem; margin: .6rem 0; background: #fafafa; border-radius: 4px; }
+    .rev.ok { border-color: #1b8a3a; }
+    .rev.bad { border-color: #d32f2f; }
+    .rev .q { font-size: 1rem; margin-bottom: .25rem; }
     .warn { background: #fff4e5; border: 1px solid #f3d19e; padding: .75rem 1rem; border-radius: 8px; }
   </style>
 </head>
@@ -62,7 +66,7 @@
     const q = questions[i];
     const ok = k === q.r;
     if (ok) score++;
-    answers.push({ frage: i + 1, richtig: ok });
+    answers.push({ nr: i + 1, frage: q.q, antwort: q.a[k], loesung: q.a[q.r], richtig: ok });
     main.querySelectorAll('.opt').forEach((b) => {
       b.disabled = true;
       const n = Number(b.dataset.k);
@@ -91,8 +95,20 @@
     return data;
   }
 
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // Auswertung: alle Fragen mit eigener Antwort und Lösung bleiben sichtbar
+  function review() {
+    return answers.map((a) => `
+      <div class="rev ${a.richtig ? 'ok' : 'bad'}">
+        <div class="q">${a.richtig ? '✓' : '✗'} ${a.nr}. ${esc(a.frage)}</div>
+        <div>Deine Antwort: <strong>${esc(a.antwort)}</strong></div>
+        ${a.richtig ? '' : `<div>Richtig wäre: <strong>${esc(a.loesung)}</strong></div>`}
+      </div>`).join('');
+  }
+
   async function finish() {
-    main.innerHTML = `<div class="card"><div class="q">Geschafft: ${score} von ${questions.length} richtig.</div><p class="muted">Ergebnis wird ans Heft gemeldet …</p><button class="next" id="again">Noch einmal</button></div>`;
+    main.innerHTML = `<div class="card"><div class="q">Geschafft: ${score} von ${questions.length} richtig.</div><p class="muted">Ergebnis wird ans Heft gemeldet …</p><button class="next" id="again">Noch einmal</button></div><div class="card"><div class="q">Auswertung</div>${review()}</div>`;
     const r = await send(true);
     main.querySelector('p').textContent = r && r.ok ? 'Ergebnis im Heft gespeichert (das beste zählt).' : r && r.ignored ? 'Vorschau – Ergebnis wird nicht gespeichert.' : 'Ergebnis konnte nicht gespeichert werden.';
     document.getElementById('again').onclick = () => { i = 0; score = 0; answers.length = 0; show(); };

@@ -428,7 +428,16 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
       wrap.append(h('span', { class: 'pageno' }, String(i + 1)));
       if (pdfDoc) {
         wrap.append(h('div', { class: 'pdf', style: `width:${w * scale}px;height:${ph * scale}px` }));
-        pdfCanvas(i).then((c) => wrap.querySelector('div.pdf')?.replaceWith(c));
+        pdfCanvas(i)
+          .then((c) => wrap.querySelector('div.pdf')?.replaceWith(c))
+          .catch((err) => {
+            const ph = wrap.querySelector('div.pdf');
+            if (ph) {
+              ph.classList.add('pdf-error');
+              ph.textContent = `Arbeitsblatt konnte nicht angezeigt werden: ${err.message}`;
+            }
+            console.error(err);
+          });
       } else {
         const tpl = data.sheet.template || 'blanko';
         const size = tpl === 'liniert' ? `100% ${24 * scale}px` : `${GRID * scale}px ${GRID * scale}px`;
@@ -742,6 +751,7 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
   );
   const $bar = h('div', { class: 'toolbar' });
   const $banner = h('div');
+  let showDetails = false;
   const $frame = h('div', { class: 'webapp-frame' });
   root.replaceChildren(h('div', { class: 'viewer' }, $bar, $banner, $frame));
 
@@ -756,13 +766,29 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
         h('span', { class: 'badge points' }, scoreText)),
       h('div', { class: 'group' },
         h('button', { onclick: launch, title: 'App neu laden' }, '↻ Neu laden'),
+        Array.isArray(data.results) && data.results.length
+          ? h('button', { class: showDetails ? 'on' : '', onclick: () => { showDetails = !showDetails; renderBar(); } }, showDetails ? 'Auswertung ausblenden' : 'Auswertung ansehen')
+          : null,
         data.resultAt ? h('span', { class: 'small muted' }, `Ergebnis vom ${fmt(data.resultAt)}`) : null)
     );
     $banner.replaceChildren(
       data.role === 'teacher'
         ? h('div', { class: 'banner info' }, 'Vorschau als Lehrkraft – deine Ergebnisse werden nicht gespeichert.')
-        : ''
+        : '',
+      showDetails ? detailsTable(data.results) : ''
     );
+  }
+
+  // Von der App gemeldete Einzelergebnisse (Liste von Objekten) als Tabelle
+  function detailsTable(rows) {
+    const keys = [...new Set(rows.flatMap((r) => (r && typeof r === 'object' ? Object.keys(r) : [])))];
+    const label = { nr: 'Nr.', frage: 'Frage', antwort: 'Antwort', loesung: 'Lösung', richtig: '', punkte: 'Punkte' };
+    const cell = (v) => (v === true ? '✓' : v === false ? '✗' : v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+    return h('div', { class: 'details' },
+      h('table', { class: 'list' },
+        h('tr', {}, keys.map((k) => h('th', {}, label[k] ?? k))),
+        rows.map((r) => h('tr', { class: r && r.richtig === false ? 'bad' : r && r.richtig === true ? 'ok' : '' },
+          keys.map((k) => h('td', {}, cell(r?.[k])))))));
   }
 
   async function launch() {

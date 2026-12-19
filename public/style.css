@@ -206,3 +206,7 @@ pre.tree { background: var(--card); border: 1px solid var(--line); padding: .75r
 .webapp-frame iframe { flex: 1; border: 0; width: 100%; height: 100%; background: white; }
 .secret { font-family: ui-monospace, Consolas, monospace; font-size: .8rem; word-break: break-all; }
 .field.check.expected { outline: 2px solid #d000d0; outline-offset: 1px; border-radius: 3px; }
+.page-wrap .pdf-error { display: flex; align-items: center; justify-content: center; padding: 2rem; text-align: center; color: #c62828; font-size: .9rem; }
+.details { max-height: 40vh; overflow: auto; border-bottom: 1px solid var(--line); background: var(--card); }
+.details tr.ok td:last-child { color: #1b8a3a; font-weight: 700; }
+.details tr.bad td:last-child { color: #d32f2f; font-weight: 700; }

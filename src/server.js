@@ -446,7 +446,7 @@ api.get('/copies/:id', auth.requireUser, (req, res) => {
     layers: { student: studentLayer, teacher: readLayer(copy.id, 'teacher') },
     // Lösungen sehen Schüler erst nach der Abgabe
     fields: version ? (role === 'teacher' || evaluated ? fields : publicFields(fields)) : [],
-    results: evaluated || role === 'teacher' ? JSON.parse(copy.results_json || 'null') : null,
+    results: evaluated || role === 'teacher' || sheet.kind === 'webapp' ? JSON.parse(copy.results_json || 'null') : null,
     score: evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.score : null,
     maxScore: evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.max_score : null,
     resultAt: copy.result_at,
@@ -625,7 +625,8 @@ api.get('/sync/log', auth.requireTeacher, (_req, res) => {
 api.use((req, res) => bad(res, 404, 'Unbekannte Adresse.'));
 
 // ---------- Oberfläche ----------
-app.use('/vendor/pdfjs', express.static(path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'build')));
+// Legacy-Build von PDF.js: läuft auch in Safari auf dem iPad zuverlässig
+app.use('/vendor/pdfjs', express.static(path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'legacy', 'build')));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 app.use((req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
 
