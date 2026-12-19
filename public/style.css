@@ -192,22 +192,24 @@ body.viewing { overflow: hidden; overscroll-behavior: none; }
 .field input[type=checkbox] { margin: 0; accent-color: #1f5fd1; cursor: pointer; }
 .field.ok input, .field.ok textarea { border-color: #1b8a3a; background: rgba(201, 239, 211, .55); }
 .field.bad input, .field.bad textarea { border-color: #d32f2f; background: rgba(255, 220, 220, .55); }
-.field .mark { position: absolute; right: -1.4em; font-weight: 700; font-size: 1.1em; }
+.field .mark { position: absolute; right: 3px; top: 1px; font-weight: 700; font-size: 12px; line-height: 1; pointer-events: none; z-index: 4; }
 .field.check .mark { right: auto; left: -1.3em; }
 .field.ok .mark { color: #1b8a3a; }
 .field.bad .mark { color: #d32f2f; }
 .field .solution {
-  position: absolute; left: 0; top: 100%; margin-top: 2px; z-index: 3;
-  background: #fff0ff; color: #a000a0; border: 1px solid #e3a6e3; border-radius: 3px;
-  padding: 1px 5px; white-space: pre-wrap; max-width: 320px; line-height: 1.25;
+  position: absolute; z-index: 3; pointer-events: none;
+  background: rgba(255, 238, 238, .95); color: #c00000; border: 1px solid #f0a8a8; border-radius: 3px;
+  line-height: 1.2; white-space: pre-wrap; overflow: hidden;
 }
+.field .solution.inside { inset: 1px; padding: 2px 5px; display: flex; align-items: center; }
+.field .solution.badge { right: 2px; bottom: 2px; max-width: calc(100% - 4px); padding: 0 4px; white-space: nowrap; text-overflow: ellipsis; }
 .badge.points { background: #efe6ff; }
 
 /* ---------- Webapp ---------- */
 .webapp-frame { flex: 1; display: flex; background: #e9ecf0; }
 .webapp-frame iframe { flex: 1; border: 0; width: 100%; height: 100%; background: white; }
 .secret { font-family: ui-monospace, Consolas, monospace; font-size: .8rem; word-break: break-all; }
-.field.check.expected { outline: 2px solid #d000d0; outline-offset: 1px; border-radius: 3px; }
+.field.check.expected { outline: 2px solid #c00000; outline-offset: 1px; border-radius: 3px; }
 .page-wrap .pdf-error { display: flex; align-items: center; justify-content: center; padding: 2rem; text-align: center; color: #c62828; font-size: .9rem; }
 .details { max-height: 40vh; overflow: auto; border-bottom: 1px solid var(--line); background: var(--card); }
 .details tr.ok td:last-child { color: #1b8a3a; font-weight: 700; }

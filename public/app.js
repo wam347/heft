@@ -496,7 +496,7 @@ async function viewPreview(sheetId) {
       s.webapp ? h('span', { class: 'muted small' }, `${s.webapp.app} · ${s.webapp.url}`) : null),
     s.fields.length ? h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, `Selbstkontrolle: ${s.fields.length} Lösungsfelder`),
       h('table', { class: 'list' }, h('tr', {}, h('th', {}, 'Seite'), h('th', {}, 'Art'), h('th', {}, 'Lösung'), h('th', {}, 'Punkte')),
-        s.fields.map((f) => h('tr', {}, h('td', {}, f.page + 1), h('td', {}, { text: 'Wort', zahl: 'Zahl', check: 'Ankreuzen', frei: 'Freitext' }[f.type]), h('td', {}, f.solution), h('td', {}, f.points))))) : null,
+        s.fields.map((f) => h('tr', {}, h('td', {}, f.page + 1), h('td', {}, { text: 'Wort', zahl: 'Zahl', check: 'Ankreuzen', frei: 'Freitext', rechnung: 'Rechnung (Ergebnis)' }[f.type]), h('td', {}, f.solution), h('td', {}, f.points))))) : null,
     s.copies.length
       ? h('ul', { class: 'sheet-list' }, s.copies.map((c) => h('li', {}, h('div', { class: 'title' }, h('a', { href: `#/blatt/${c.id}` }, c.name)),
           c.maxScore != null && c.score != null ? h('span', { class: 'badge points' }, `${fmtNum(c.score)}/${fmtNum(c.maxScore)} P.`) : null,

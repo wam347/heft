@@ -265,6 +265,17 @@ function parseField(text) {
   if (plain) {
     return { type: 'zahl', value: Number(plain[1].replace(',', '.')), tol: 0, unit: plain[2], solution: t, points: 1 };
   }
+  // Rechenweg mit Ergebnis ("2 × 4 + 0 = 8", "100 MHz × 46 = 4600 MHz = 4,6 GHz"): geprüft wird das Ergebnis
+  if (t.includes('=') && !/z\.\s?B\./i.test(t)) {
+    const results = t
+      .split('=')
+      .slice(1)
+      .map((part) => /^\s*(-?\d+(?:[.,]\d+)?)\s*([A-Za-zÄÖÜäöüµ%°/]{0,6})\s*\.?\s*$/.exec(part))
+      .filter(Boolean)
+      .map((m) => Number(m[1].replace(',', '.')));
+    const last = /=\s*(-?\d+(?:[.,]\d+)?)\s*([A-Za-zÄÖÜäöüµ%°/]{0,6})\s*\.?\s*$/.exec(t);
+    if (last && results.length) return { type: 'rechnung', values: results, solution: t, points: 1 };
+  }
   // Längere Antworten, Beispiele oder Rechenwege: keine automatische Prüfung, Lösung aufdeckbar
   const core = t.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
   const words = core.split(' ').filter(Boolean).length;
@@ -487,6 +498,13 @@ function checkField(field, answer) {
     }
     case 'check':
       return !!answer === field.expected;
+    case 'rechnung': {
+      // Letzte Zahl der Antwort zählt; jedes Zwischen-/Endergebnis nach "=" ist richtig (z. B. 4600 MHz oder 4,6 GHz)
+      const nums = String(answer ?? '').replace(/(\d)\s+(?=\d{3}\b)/g, '$1').match(/-?\d+(?:[.,]\d+)?/g);
+      if (!nums) return false;
+      const v = Number(nums[nums.length - 1].replace(',', '.'));
+      return field.values.some((x) => Math.abs(v - x) <= Math.max(0.001, Math.abs(x) * 0.001));
+    }
     default:
       return null; // Freitext: keine Prüfung
   }

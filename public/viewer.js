@@ -604,6 +604,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
         input = h(f.type === 'frei' ? 'textarea' : 'input', {
           type: f.type === 'frei' ? null : 'text',
           inputmode: f.type === 'zahl' ? 'decimal' : null,
+          title: f.type === 'rechnung' ? 'Rechenweg und Ergebnis eintragen, z. B. 2 × 4 + 0 = 8' : null,
           autocomplete: 'off',
           spellcheck: 'false',
           readonly: !canAnswer,
@@ -622,11 +623,31 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
         // Ankreuzfeld: farbiger Rahmen = muss angekreuzt sein
         if (f.expected) wrap.classList.add('expected');
       } else if (showSolutions && f.solution) {
-        wrap.append(h('span', { class: 'solution', style: `font-size:${Math.max(11, 11 * scale)}px` }, f.solution));
+        // Lösung im Feld selbst anzeigen, damit nichts in die Nachbarzeilen ragt
+        if (f.type === 'frei') {
+          const sol = h('div', { class: 'solution inside' }, f.solution);
+          wrap.append(sol);
+          fitText(sol, Math.min(12 * scale, f.h * scale * 0.45));
+        } else {
+          const size = Math.max(8, Math.min(11 * scale, f.h * scale * 0.42));
+          wrap.append(h('span', { class: 'solution badge', style: `font-size:${size}px` }, f.solution));
+        }
       }
       box.append(wrap);
     }
     updateTextboxes();
+  }
+
+  // Schrift so weit verkleinern, bis der Text in sein Feld passt
+  function fitText(el, start) {
+    let size = Math.max(7, start);
+    el.style.fontSize = `${size}px`;
+    requestAnimationFrame(() => {
+      while (size > 7 && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) {
+        size -= 0.5;
+        el.style.fontSize = `${size}px`;
+      }
+    });
   }
 
   function updateTextboxes() {
