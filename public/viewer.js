@@ -619,7 +619,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
       wrap.append(input);
       if (ok === true || ok === false) wrap.append(h('span', { class: 'mark' }, ok ? '✓' : '✗'));
       if (showSolutions && f.type === 'check') {
-        // Ankreuzfeld: magentafarbener Rahmen = muss angekreuzt sein
+        // Ankreuzfeld: farbiger Rahmen = muss angekreuzt sein
         if (f.expected) wrap.classList.add('expected');
       } else if (showSolutions && f.solution) {
         wrap.append(h('span', { class: 'solution', style: `font-size:${Math.max(11, 11 * scale)}px` }, f.solution));

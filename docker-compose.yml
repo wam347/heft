@@ -19,7 +19,7 @@ services:
       SYNC_INTERVAL_MIN: ${SYNC_INTERVAL_MIN:-5}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
       GOTENBERG_URL: http://gotenberg:3000
-      LOESUNGSFARBE: ${LOESUNGSFARBE:-FF00FF}
+      LOESUNGSFARBE: ${LOESUNGSFARBE:-FF0000}
       # Öffentliche Adresse, z. B. https://heft.schule.de (für Ergebnis-Meldungen der Webapps)
       PUBLIC_URL: ${PUBLIC_URL:-}
       # true, sobald die App hinter einem Reverse Proxy mit HTTPS läuft

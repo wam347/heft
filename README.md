@@ -21,7 +21,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Status | offen → begonnen → abgegeben → korrigiert, jeweils mit Zeitstempel und Verlauf; Abgabe sperrt das Blatt |
 | Übersicht | Statusmatrix Schüler × Blätter |
 | Kollegen | Gemeinsame Klassen mit mehreren Lehrkräften |
-| Selbstkontrolle | Lösungen als magentafarbene Textfelder in PowerPoint werden zu Eingabefeldern; Prüfung nach der Abgabe, Lösung aufdeckbar, Punkte in der Statusmatrix |
+| Selbstkontrolle | Lösungen als rote Textfelder (#FF0000) oder Textfelder namens „Lösung …“ in PowerPoint werden zu Eingabefeldern; Prüfung nach der Abgabe, Lösung aufdeckbar, Punkte in der Statusmatrix |
 | Webapps | Eigene Apps als Seite im Notizbuch mit automatischer Anmeldung (signiertes Token); Ergebnisse kommen signiert zurück, das beste zählt – siehe [WEBAPPS.md](WEBAPPS.md) |
 | Export | Ein Blatt oder das ganze Heft (Deckblatt, Inhaltsverzeichnis, Seitenzahlen) als PDF, Notizfläche verbreitert die Seite; Unicode-Schrift, also auch Ukrainisch und Türkisch |
 
@@ -68,7 +68,7 @@ längere Antworten, „z. B.“ oder Rechenwege → Freitext (keine Prüfung, L�
 
 **Weg 2 – Farbe:**
 
-Die Lösung als Textfeld in **Magenta (RGB 255, 0, 255)** genau dorthin schreiben, wo die Antwort hingehört.
+Die Lösung als Textfeld in **Rot (#FF0000)** genau dorthin schreiben, wo die Antwort hingehört.
 Beim Abgleich wird das Textfeld aus dem Blatt entfernt und durch ein Eingabefeld ersetzt.
 
 | Im Textfeld | Bedeutung |
@@ -78,8 +78,8 @@ Beim Abgleich wird das Textfeld aus dem Blatt entfernt und durch ein Eingabefeld
 | `[x]` / `[ ]` | Ankreuzfeld: muss angekreuzt bzw. leer sein (Textfeld über das Kästchen legen) |
 | `?Musterlösung` | Freitext ohne Prüfung, Lösung nach der Abgabe aufdeckbar |
 
-So stellst du die Farbe ein: Text markieren → Schriftfarbe → *Weitere Farben* → *Benutzerdefiniert* → Hex `FF00FF`
-(bzw. RGB 255, 0, 255). Ähnliche Magenta-Töne werden auch erkannt, Designfarben nicht. Lösungen dürfen auch in
+So stellst du die Farbe ein: Text markieren → Schriftfarbe → *Weitere Farben* → *Benutzerdefiniert* → Hex `FF0000`
+(bzw. RGB 255, 0, 0). Ähnliche Rottöne (z. B. `C00000`) werden auch erkannt, Designfarben nicht. Lösungen dürfen auch in
 **Tabellenzellen** stehen (das Eingabefeld bekommt dann die Größe der Zelle). Am besten steht die Lösung in einem
 eigenen Textfeld; steht sie zusammen mit anderem Text in einem Feld, bleibt der andere Text erhalten.
 Findet der Abgleich keine Lösungsfelder, steht im Protokoll (Reiter *Material*), welche Textfarben in der Datei

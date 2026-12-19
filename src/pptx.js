@@ -77,7 +77,7 @@ function runColor(run, p, tx, sp) {
   return clr ? String(clr.getAttribute('val') || '').toUpperCase() : null;
 }
 
-// Lösungsfarbe mit etwas Toleranz (z. B. FF00FF, F0F, E600E6 …)
+// Lösungsfarbe mit etwas Toleranz (bei FF0000 z. B. auch C00000 oder E00000)
 function isSolutionColor(hex, color) {
   if (!hex) return false;
   if (hex === color) return true;
@@ -178,7 +178,7 @@ async function readRels(zip, path) {
  * Liest die Lösungsfelder und gibt eine bereinigte PPTX zurück.
  * @returns {{ cleaned: Buffer, fields: Array, slideSize: {w:number,h:number}, warnings: string[] }}
  */
-async function extractSolutions(buf, colorHex = 'FF00FF') {
+async function extractSolutions(buf, colorHex = 'FF0000') {
   const color = colorHex.replace('#', '').toUpperCase();
   const zip = await JSZip.loadAsync(buf);
   const presXml = await zip.file('ppt/presentation.xml').async('string');
@@ -307,7 +307,7 @@ async function extractSolutions(buf, colorHex = 'FF00FF') {
     warnings.push(
       `Keine Lösungsfelder gefunden (Lösungsfarbe ${color}, oder Textfelder mit dem Namen „Lösung …“).` +
         (others.length ? ` Gefundene Textfarben: ${others.map((c) => '#' + c).join(', ')}.` : ' Im Text ist keine eigene Farbe eingestellt.') +
-        ' Tipp: Text markieren → Schriftfarbe → Weitere Farben → Hex FF00FF (bzw. RGB 255, 0, 255).'
+        ` Tipp: Text markieren → Schriftfarbe → Weitere Farben → Hex ${color}.`
     );
   }
   return { cleaned, fields, slideSize, warnings };

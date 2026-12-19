@@ -618,6 +618,7 @@ api.get('/sync/log', auth.requireTeacher, (_req, res) => {
     dir: cfg.MATERIAL_DIR,
     intervalMin: cfg.SYNC_INTERVAL_MIN,
     webhook: !!cfg.WEBHOOK_SECRET,
+    color: cfg.LOESUNGSFARBE,
     log: db.prepare('SELECT at, level, message FROM sync_log ORDER BY id DESC LIMIT 60').all(),
   });
 });
