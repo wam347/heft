@@ -12,13 +12,28 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'heft-test-'));
 const material = path.join(tmp, 'material');
 fs.cpSync(path.join(__dirname, '..', 'beispiel-material'), material, { recursive: true });
 
-const server = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], {
-  env: { ...process.env, PORT, DATA_DIR: path.join(tmp, 'data'), MATERIAL_DIR: material, ADMIN_PASSWORD: 'admin-passwort', SYNC_INTERVAL_MIN: '0', WEBHOOK_SECRET: 'geheim' },
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
+// PowerPoint-Umwandlung: echtes Gotenberg (GOTENBERG_URL) oder lokales LibreOffice als Ersatz
+const GOTENBERG_PORT = PORT + 100;
+let gotenberg = null;
+let server;
 let serverLog = '';
-server.stdout.on('data', (d) => (serverLog += d));
-server.stderr.on('data', (d) => (serverLog += d));
+function startServer() {
+  server = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], {
+    env: {
+      ...process.env,
+      PORT,
+      DATA_DIR: path.join(tmp, 'data'),
+      MATERIAL_DIR: material,
+      ADMIN_PASSWORD: 'admin-passwort',
+      SYNC_INTERVAL_MIN: '0',
+      WEBHOOK_SECRET: 'geheim',
+      GOTENBERG_URL: process.env.GOTENBERG_URL || `http://127.0.0.1:${GOTENBERG_PORT}`,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  server.stdout.on('data', (d) => (serverLog += d));
+  server.stderr.on('data', (d) => (serverLog += d));
+}
 
 function client() {
   let cookie = '';
@@ -51,6 +66,8 @@ async function waitForServer() {
 const step = (t) => console.log('✓', t);
 
 (async () => {
+  if (!process.env.GOTENBERG_URL) gotenberg = await require('./mock-gotenberg').start(GOTENBERG_PORT);
+  startServer();
   await waitForServer();
   const admin = client();
   assert.equal((await admin('/api/login', { body: { username: 'admin', password: 'falsch' } })).code, 401);
@@ -77,7 +94,10 @@ const step = (t) => console.log('✓', t);
   const nbT = await teacher(`/api/classes/${cls.id}/notebook`);
   const lib = nbT.sections.find((s) => s.area === 'bibliothek');
   assert.equal(lib.title, 'LF2 Betriebssysteme');
-  assert.equal(lib.items.length, 2);
+  assert.equal(lib.items.length, 4);
+  const pptxSheet = lib.items.find((i) => i.title === 'Selbstkontrolle Dateisysteme');
+  assert.equal(pptxSheet.fieldCount, 9, serverLog);
+  assert.ok(lib.items.some((i) => i.kind === 'webapp'));
   assert.ok(nbT.sections.some((s) => s.area === 'lehrer'));
   step('Material abgeglichen, Bibliothek und Lehrerbereich vorhanden');
 
@@ -120,7 +140,7 @@ const step = (t) => console.log('✓', t);
   assert.equal((await teacher(`/api/copies/${copyId}/corrected`, { body: {} })).status, 'korrigiert');
   const matrix = await teacher(`/api/classes/${cls.id}/matrix`);
   assert.equal(matrix.students.length, 3);
-  assert.equal(matrix.sheets.length, 2);
+  assert.equal(matrix.sheets.length, 4);
   const cell = matrix.cells.find((c) => c.id === copyId);
   assert.equal(cell.status, 'korrigiert');
   assert.ok(cell.startedAt && cell.submittedAt && cell.correctedAt);
@@ -144,11 +164,74 @@ const step = (t) => console.log('✓', t);
   fs.writeFileSync(path.join(tmp, 'heft.pdf'), heft.buf);
   const { PDFDocument } = require('pdf-lib');
   const heftDoc = await PDFDocument.load(heft.buf);
-  // Deckblatt + 2 Arbeitsblätter + 2 eigene Seiten
-  assert.equal(heftDoc.getPageCount(), 5);
+  // Deckblatt + 2 Arbeitsblätter + Selbstkontrolle + Webapp + 2 eigene Seiten
+  assert.equal(heftDoc.getPageCount(), 7);
   assert.ok(heftDoc.getPage(1).getWidth() > 595.28 + 100, 'Notizfläche verbreitert die Seite');
   assert.equal((await mehmet(`/api/classes/${cls.id}/heft.pdf?student=1`, { raw: true })).status, 403);
-  step('Eigene Seiten und Heft-Export (5 Seiten)');
+  step('Eigene Seiten und Heft-Export (7 Seiten)');
+
+  // ---------- Selbstkontrolle ----------
+  const nbO = await olena(`/api/classes/${cls.id}/notebook`);
+  const skItem = nbO.sections[0].items.find((i) => i.title === 'Selbstkontrolle Dateisysteme');
+  const sk = await olena(`/api/copies/${skItem.copyId}`);
+  assert.equal(sk.fields.length, 9);
+  assert.ok(sk.fields.every((f) => f.solution === undefined && f.alternatives === undefined && f.expected === undefined), 'Lösungen vor Abgabe versteckt');
+  const byType = (t) => sk.fields.filter((f) => f.type === t);
+  const [f1, f2, f3, f4] = byType('text').concat(byType('zahl')).sort((a, b) => a.y - b.y);
+  const checks = byType('check').sort((a, b) => a.y - b.y);
+  const answers = {
+    [f1.id]: '  ntfs ', // richtig (Groß/klein, Leerzeichen egal)
+    [f2.id]: 'HFS+', // falsch
+    [f3.id]: '4,0 GiB', // richtig (Zahl mit Einheit)
+    [f4.id]: 'exFAT', // richtig
+    [checks[0].id]: true, // ext4 richtig
+    [checks[1].id]: true, // FAT32 falsch angekreuzt
+    [checks[2].id]: true, // NTFS richtig
+    // exFAT leer → richtig
+    [byType('frei')[0].id]: 'Protokoll vor dem Schreiben',
+  };
+  await olena(`/api/copies/${skItem.copyId}/layer/student`, { method: 'PUT', body: { data: { pages: [{ strokes: [], texts: [] }], answers } } });
+  const sub = await olena(`/api/copies/${skItem.copyId}/submit`, { body: {} });
+  assert.equal(sub.maxScore, 8);
+  assert.equal(sub.score, 6);
+  const skAfter = await olena(`/api/copies/${skItem.copyId}`);
+  assert.equal(skAfter.results[f2.id], false);
+  assert.equal(skAfter.results[f1.id], true);
+  assert.ok(skAfter.fields.every((f) => f.solution !== undefined), 'Lösung nach Abgabe sichtbar');
+  const m2 = await teacher(`/api/classes/${cls.id}/matrix`);
+  assert.equal(m2.cells.find((c) => c.id === skItem.copyId).score, 6);
+  const skPdf = await olena(`/api/copies/${skItem.copyId}/export.pdf`, { raw: true });
+  fs.writeFileSync(path.join(tmp, 'selbstkontrolle.pdf'), skPdf.buf);
+  step('Selbstkontrolle: Lösungen versteckt, Auswertung 6/8 nach Abgabe');
+
+  // ---------- Webapp ----------
+  const heftConnect = require('../integration/heft-connect');
+  const apps = await admin('/api/webapps');
+  const demo = apps._data.find((a) => a.key === 'demo');
+  const waItem = nbO.sections[0].items.find((i) => i.kind === 'webapp');
+  const launch = await olena(`/api/copies/${waItem.copyId}/launch`);
+  const token = new URL(launch.url, BASE).searchParams.get('heft_token');
+  const claims = heftConnect.verifyToken(token, demo.secret);
+  assert.equal(claims.name, 'Olena');
+  assert.equal(claims.cls, 'TAI11');
+  assert.equal(heftConnect.verifyToken(token, 'falsches-secret'), null);
+  const badSig = await fetch(BASE + '/api/webapp/result', { method: 'POST', headers: { 'X-Heft-Signature': 'sha256=00' }, body: JSON.stringify({ token, score: 99, done: true }) });
+  assert.equal(badSig.status, 401);
+  await heftConnect.sendResult(token, { score: 2, maxScore: 4, done: false }, demo.secret);
+  await heftConnect.sendResult(token, { score: 4, maxScore: 4, done: true, details: [1, 2] }, demo.secret);
+  await heftConnect.sendResult(token, { score: 1, maxScore: 4, done: true }, demo.secret); // schlechter → bleibt 4
+  const wa = await olena(`/api/copies/${waItem.copyId}`);
+  assert.equal(wa.status, 'abgegeben');
+  assert.equal(wa.score, 4);
+  const tLaunch = await teacher(`/api/copies/${waItem.copyId}/launch`);
+  const tToken = new URL(tLaunch.url, BASE).searchParams.get('heft_token');
+  assert.equal(heftConnect.verifyToken(tToken, demo.secret).role, 'teacher');
+  assert.deepEqual(await heftConnect.sendResult(tToken, { score: 0, done: true }, demo.secret), { ignored: true });
+  assert.equal((await olena(`/api/copies/${waItem.copyId}`)).score, 4);
+  // Schüler darf keine Webapps registrieren, Lehrkraft sieht kein Secret
+  assert.equal((await olena('/api/webapps', { body: { key: 'x', name: 'x', baseUrl: 'https://x.de/' } })).code, 403);
+  assert.ok((await teacher('/api/webapps'))._data.every((a) => a.secret === undefined));
+  step('Webapp: Token, signiertes Ergebnis (bestes zählt), Lehrer-Vorschau zählt nicht');
 
   // Neue Version: Olenas Kopie hat Einträge → Hinweis; Mehmets unberührte Kopie → automatisch neu
   const f = path.join(material, 'TAI11/01_LF2 Betriebssysteme/01_Dateisysteme.pdf');
@@ -187,10 +270,12 @@ const step = (t) => console.log('✓', t);
 
   console.log(`\nAlle Tests bestanden. Export-Dateien: ${tmp}`);
   server.kill();
+  if (gotenberg) gotenberg.close();
   process.exit(0);
 })().catch((e) => {
   console.error('✗', e);
   console.error(serverLog.split('\n').slice(-20).join('\n'));
-  server.kill();
+  if (server) server.kill();
+  if (gotenberg) gotenberg.close();
   process.exit(1);
 });

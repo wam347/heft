@@ -8,6 +8,8 @@ const db = require('./db');
 const auth = require('./auth');
 const sync = require('./sync');
 const { exportCopy, exportHeft } = require('./export');
+const webapp = require('./webapp');
+const { evaluate, publicFields } = require('./pptx');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -20,6 +22,23 @@ app.post('/api/webhook', express.raw({ type: '*/*', limit: '2mb' }), (req, res) 
   }
   sync.syncAll().catch((e) => sync.log('error', e.message));
   res.json({ ok: true });
+});
+
+// Ergebnis einer eigenen Webapp (signiert mit dem Secret der Webapp)
+app.post('/api/webapp/result', express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
+  const r = webapp.acceptResult(req.body || Buffer.alloc(0), req.get('x-heft-signature'), { setStatus });
+  const { code, ...rest } = r;
+  res.status(code).json(rest);
+});
+
+// Eingebaute Demo-App: spielt eine fremde Webapp, signiert ihr Ergebnis serverseitig mit dem Demo-Secret.
+app.post('/demo-webapp/api/result', express.json(), (req, res) => {
+  const app_ = webapp.getApp('demo');
+  const raw = Buffer.from(JSON.stringify({ token: req.body?.token, score: req.body?.score, maxScore: req.body?.maxScore, done: !!req.body?.done, details: req.body?.details }));
+  const sig = 'sha256=' + require('crypto').createHmac('sha256', app_.secret).update(raw).digest('hex');
+  const r = webapp.acceptResult(raw, sig, { setStatus });
+  const { code, ...rest } = r;
+  res.status(code).json(rest);
 });
 
 app.use(express.json({ limit: '15mb' }));
@@ -252,18 +271,19 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
       if (sec.area === 'eigene') continue;
       items = db
         .prepare(
-          `SELECT s.id, s.title, s.path, v.git_commit AS gitCommit, v.created_at AS versionAt,
+          `SELECT s.id, s.title, s.path, s.kind, v.git_commit AS gitCommit, v.created_at AS versionAt,
+             (SELECT json_array_length(v.fields_json)) AS fieldCount,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id) AS copies,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'abgegeben') AS submitted,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'korrigiert') AS corrected
            FROM sheets s LEFT JOIN versions v ON v.id = s.current_version_id
-           WHERE s.section_id = ? AND s.removed = 0 AND s.kind = 'pdf' ORDER BY s.sort, s.id`
+           WHERE s.section_id = ? AND s.removed = 0 AND s.kind != 'blank' ORDER BY s.sort, s.id`
         )
         .all(sec.id);
     } else {
       items = db
         .prepare(
-          `SELECT c.id AS copyId, s.id, s.title, s.kind, c.status, c.update_available AS updateAvailable,
+          `SELECT c.id AS copyId, s.id, s.title, s.kind, c.status, c.update_available AS updateAvailable, c.score, c.max_score AS maxScore,
                   c.submitted_at AS submittedAt, c.corrected_at AS correctedAt
            FROM copies c JOIN sheets s ON s.id = c.sheet_id
            WHERE s.section_id = ? AND c.student_id = ? ORDER BY s.sort, s.id`
@@ -309,16 +329,16 @@ api.get('/classes/:id/matrix', auth.requireTeacher, (req, res) => {
     .all(cls.id);
   const sheets = db
     .prepare(
-      `SELECT s.id, s.title, sec.title AS section FROM sheets s JOIN sections sec ON sec.id = s.section_id
-       WHERE s.class_id = ? AND s.kind = 'pdf' AND s.removed = 0 AND sec.area = 'bibliothek' ORDER BY sec.sort, s.sort, s.id`
+      `SELECT s.id, s.title, s.kind, sec.title AS section FROM sheets s JOIN sections sec ON sec.id = s.section_id
+       WHERE s.class_id = ? AND s.kind != 'blank' AND s.removed = 0 AND sec.area = 'bibliothek' ORDER BY sec.sort, s.sort, s.id`
     )
     .all(cls.id);
   const cells = db
     .prepare(
       `SELECT c.id, c.sheet_id AS sheetId, c.student_id AS studentId, c.status, c.started_at AS startedAt,
-              c.submitted_at AS submittedAt, c.corrected_at AS correctedAt,
+              c.submitted_at AS submittedAt, c.corrected_at AS correctedAt, c.score, c.max_score AS maxScore,
               (SELECT updated_at FROM layers l WHERE l.copy_id = c.id AND l.kind = 'student') AS lastEdit
-       FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.class_id = ? AND s.kind = 'pdf'`
+       FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.class_id = ? AND s.kind != 'blank'`
     )
     .all(cls.id);
   res.json({ class: { id: cls.id, name: cls.name }, students, sheets, cells });
@@ -338,12 +358,12 @@ api.get('/classes/:id/heft.pdf', auth.requireUser, async (req, res) => {
 // ---------- Blätter (Vorschau für Lehrkräfte) ----------
 api.get('/sheets/:id', auth.requireTeacher, (req, res) => {
   const sheet = db
-    .prepare('SELECT s.*, v.pages_json, v.git_commit FROM sheets s LEFT JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
+    .prepare('SELECT s.*, v.pages_json, v.git_commit, v.fields_json, v.meta_json FROM sheets s LEFT JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
     .get(Number(req.params.id));
   if (!sheet || !auth.teachesClass(req.user, sheet.class_id)) return bad(res, 404, 'Blatt nicht gefunden.');
   const copies = db
     .prepare(
-      `SELECT c.id, c.status, u.display_name AS name FROM copies c JOIN users u ON u.id = c.student_id
+      `SELECT c.id, c.status, c.score, c.max_score AS maxScore, u.display_name AS name FROM copies c JOIN users u ON u.id = c.student_id
        WHERE c.sheet_id = ? ORDER BY u.display_name`
     )
     .all(sheet.id);
@@ -352,10 +372,27 @@ api.get('/sheets/:id', auth.requireTeacher, (req, res) => {
     title: sheet.title,
     path: sheet.path,
     gitCommit: sheet.git_commit,
+    kind: sheet.kind,
     pages: JSON.parse(sheet.pages_json || '[]'),
-    pdfUrl: `/api/sheets/${sheet.id}/file.pdf`,
+    fields: JSON.parse(sheet.fields_json || '[]'),
+    pdfUrl: sheet.kind === 'pdf' ? `/api/sheets/${sheet.id}/file.pdf` : null,
+    webapp: sheet.kind === 'webapp' ? JSON.parse(sheet.meta_json || '{}') : null,
     copies,
   });
+});
+
+// Vorschau einer Webapp für Lehrkräfte (Token mit Rolle teacher, Ergebnisse werden nicht gespeichert)
+api.get('/sheets/:id/launch', auth.requireTeacher, (req, res) => {
+  const sheet = db
+    .prepare('SELECT s.*, v.meta_json FROM sheets s JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
+    .get(Number(req.params.id));
+  if (!sheet || sheet.kind !== 'webapp' || !auth.teachesClass(req.user, sheet.class_id)) return bad(res, 404, 'Nicht gefunden.');
+  const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(sheet.class_id);
+  try {
+    res.json(webapp.launchUrl(req, { meta: JSON.parse(sheet.meta_json), user: req.user, copyId: null, cls, role: 'teacher' }));
+  } catch (e) {
+    bad(res, 400, e.message);
+  }
 });
 
 api.get('/sheets/:id/file.pdf', auth.requireTeacher, (req, res) => {
@@ -388,6 +425,8 @@ api.get('/copies/:id', auth.requireUser, (req, res) => {
   const version = copy.version_id ? db.prepare('SELECT * FROM versions WHERE id = ?').get(copy.version_id) : null;
   const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(copy.student_id);
   const studentLayer = readLayer(copy.id, 'student');
+  const fields = version ? JSON.parse(version.fields_json || '[]') : [];
+  const evaluated = ['abgegeben', 'korrigiert'].includes(copy.status) && copy.results_json != null && sheet.kind === 'pdf';
   const pages = version
     ? JSON.parse(version.pages_json)
     : Array.from({ length: Math.max(1, studentLayer.data.pages?.length || 1) }, () => ({ w: 595.28, h: 841.89 }));
@@ -403,9 +442,33 @@ api.get('/copies/:id', auth.requireUser, (req, res) => {
     sheet: { id: sheet.id, title: sheet.title, kind: sheet.kind, template: sheet.template },
     studentName: student.display_name,
     pages,
-    pdfUrl: version ? `/api/copies/${copy.id}/file.pdf` : null,
+    pdfUrl: version && version.pdf_file ? `/api/copies/${copy.id}/file.pdf` : null,
     layers: { student: studentLayer, teacher: readLayer(copy.id, 'teacher') },
+    // Lösungen sehen Schüler erst nach der Abgabe
+    fields: version ? (role === 'teacher' || evaluated ? fields : publicFields(fields)) : [],
+    results: evaluated || role === 'teacher' ? JSON.parse(copy.results_json || 'null') : null,
+    score: evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.score : null,
+    maxScore: evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.max_score : null,
+    resultAt: copy.result_at,
+    webapp: sheet.kind === 'webapp' && version ? { name: sheet.title } : null,
   });
+});
+
+// Startadresse der Webapp mit frischem Token
+api.get('/copies/:id/launch', auth.requireUser, (req, res) => {
+  const { copy, role } = copyOr404(req, res);
+  if (!copy) return;
+  const version = db.prepare('SELECT * FROM versions WHERE id = ?').get(copy.version_id);
+  if (copy.sheet_kind !== 'webapp' || !version) return bad(res, 400, 'Keine Webapp.');
+  const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(copy.class_id);
+  const student = db.prepare('SELECT * FROM users WHERE id = ?').get(copy.student_id);
+  try {
+    // Lehrkräfte öffnen die App mit eigenem Token (Rolle teacher), Ergebnisse zählen dann nicht.
+    const user = role === 'student' ? student : req.user;
+    res.json(webapp.launchUrl(req, { meta: JSON.parse(version.meta_json), user, copyId: role === 'student' ? copy.id : null, cls, role }));
+  } catch (e) {
+    bad(res, 400, e.message);
+  }
 });
 
 api.get('/copies/:id/file.pdf', auth.requireUser, (req, res) => {
@@ -418,6 +481,7 @@ api.get('/copies/:id/file.pdf', auth.requireUser, (req, res) => {
 
 function validLayer(data) {
   if (!data || typeof data !== 'object' || !Array.isArray(data.pages)) return false;
+  if (data.answers != null && (typeof data.answers !== 'object' || Array.isArray(data.answers))) return false;
   return data.pages.length <= 200;
 }
 
@@ -448,9 +512,25 @@ api.post('/copies/:id/submit', auth.requireUser, (req, res) => {
   if (!copy) return;
   if (role !== 'student') return bad(res, 403, 'Nur der Schüler kann abgeben.');
   if (copy.sheet_kind === 'blank') return bad(res, 400, 'Eigene Seiten werden nicht abgegeben.');
+  if (copy.sheet_kind === 'webapp') return bad(res, 400, 'Webapps melden ihr Ergebnis selbst.');
   if (!['offen', 'begonnen'].includes(copy.status)) return bad(res, 409, 'Schon abgegeben.');
+  // Selbstkontrolle auswerten
+  const version = db.prepare('SELECT fields_json FROM versions WHERE id = ?').get(copy.version_id);
+  const fields = JSON.parse(version?.fields_json || '[]');
+  let result = null;
+  if (fields.length) {
+    const answers = readLayer(copy.id, 'student').data.answers || {};
+    result = evaluate(fields, answers);
+    db.prepare('UPDATE copies SET score = ?, max_score = ?, results_json = ?, result_at = ? WHERE id = ?').run(
+      result.score,
+      result.max,
+      JSON.stringify(result.results),
+      now(),
+      copy.id
+    );
+  }
   setStatus(copy.id, copy.status, 'abgegeben', req.user.id);
-  res.json({ ok: true, status: 'abgegeben' });
+  res.json({ ok: true, status: 'abgegeben', score: result?.score ?? null, maxScore: result?.max ?? null });
 });
 
 api.post('/copies/:id/return', auth.requireUser, (req, res) => {
@@ -499,6 +579,34 @@ api.get('/copies/:id/export.pdf', auth.requireUser, async (req, res) => {
   sendPdf(res, await exportCopy(copy.id), `${safeName(sheet.title)} - ${safeName(student.display_name)}.pdf`);
 });
 
+// ---------- Webapps (Admin) ----------
+api.get('/webapps', auth.requireTeacher, (req, res) => {
+  const apps = webapp.listApps();
+  res.json(apps.map((a) => (req.user.role === 'admin' ? a : { ...a, secret: undefined })));
+});
+
+api.post('/webapps', auth.requireAdmin, (req, res) => {
+  try {
+    res.json(webapp.createApp(req.body || {}));
+  } catch (e) {
+    bad(res, 400, e.message);
+  }
+});
+
+api.post('/webapps/:key/secret', auth.requireAdmin, (req, res) => {
+  const app_ = webapp.getApp(req.params.key);
+  if (!app_) return bad(res, 404, 'Nicht gefunden.');
+  const secret = webapp.newSecret();
+  db.prepare('UPDATE webapps SET secret = ? WHERE id = ?').run(secret, app_.id);
+  res.json({ key: app_.key, secret });
+});
+
+api.delete('/webapps/:key', auth.requireAdmin, (req, res) => {
+  if (req.params.key === 'demo') return bad(res, 400, 'Die Demo-App bleibt erhalten.');
+  db.prepare('DELETE FROM webapps WHERE key = ?').run(req.params.key);
+  res.json({ ok: true });
+});
+
 // ---------- Material-Abgleich ----------
 api.post('/sync', auth.requireTeacher, async (_req, res) => {
   res.json(await sync.syncAll());
@@ -527,6 +635,7 @@ app.use((err, _req, res, _next) => {
 });
 
 auth.ensureAdmin();
+webapp.ensureDemoApp();
 app.listen(cfg.PORT, () => {
   console.log(`Heft läuft auf Port ${cfg.PORT}`);
   sync.syncAll().catch((e) => sync.log('error', e.message));

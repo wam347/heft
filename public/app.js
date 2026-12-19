@@ -60,6 +60,7 @@ export function crumbs(...items) {
   $crumbs.replaceChildren(...items.map((it) => h('span', {}, it.href ? h('a', { href: it.href }, it.label) : it.label)));
 }
 
+const fmtNum = (n) => (Number.isInteger(n) ? String(n) : Number(n).toLocaleString('de-DE', { maximumFractionDigits: 1 }));
 const STATUS_LABEL = { offen: 'offen', begonnen: 'begonnen', abgegeben: 'abgegeben', korrigiert: 'korrigiert' };
 const badge = (status) => h('span', { class: `badge ${status}` }, STATUS_LABEL[status] || status);
 
@@ -164,7 +165,7 @@ async function viewHome() {
     );
     out.push(f);
   }
-  if (me.role === 'admin') out.push(await adminTeachers());
+  if (me.role === 'admin') out.push(await adminTeachers(), await adminWebapps());
   $app.replaceChildren(...out);
 }
 
@@ -199,6 +200,51 @@ async function adminTeachers() {
     h('div', { style: 'margin-top:1rem' }, f),
     result
   );
+}
+
+async function adminWebapps() {
+  const box = h('div');
+  const render = async () => {
+    const apps = await api('/webapps');
+    box.replaceChildren(h('table', { class: 'list' },
+      h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Kennung (app:)'), h('th', {}, 'Adresse'), h('th', {}, 'Secret'), h('th', {}, '')),
+      apps.map((a) => h('tr', {},
+        h('td', {}, a.name), h('td', {}, h('code', {}, a.key)), h('td', { class: 'small' }, a.baseUrl),
+        h('td', { class: 'secret' }, a.secret),
+        h('td', { style: 'text-align:right;white-space:nowrap' },
+          h('button', { onclick: async () => {
+            if (!confirm(`Neues Secret für ${a.name} erzeugen? Die App muss danach das neue Secret bekommen.`)) return;
+            await api(`/webapps/${a.key}/secret`, { body: {} });
+            render();
+          } }, 'Neues Secret'),
+          a.key !== 'demo' ? h('button', { class: 'danger', onclick: async () => {
+            if (!confirm(`${a.name} entfernen?`)) return;
+            await api(`/webapps/${a.key}`, { method: 'DELETE' });
+            render();
+          } }, 'Entfernen') : null)))));
+  };
+  await render();
+  const f = h('form', {
+    class: 'row',
+    onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        await api('/webapps', { body: { name: f.wn.value, key: f.wk.value, baseUrl: f.wu.value } });
+        f.reset();
+        render();
+      } catch (x) {
+        toast(x.message, true);
+      }
+    },
+  },
+  h('input', { name: 'wn', placeholder: 'Name, z. B. Netzwerk-Rallye', required: true }),
+  h('input', { name: 'wk', placeholder: 'Kennung, z. B. netzwerk-rally', required: true }),
+  h('input', { name: 'wu', placeholder: 'https://rallye.example.de/', required: true, style: 'min-width:16rem' }),
+  h('button', { class: 'primary' }, 'Webapp registrieren'));
+  return h('div', { class: 'card' },
+    h('h2', { style: 'margin-top:0' }, 'Webapps (Administration)'),
+    h('p', { class: 'muted small' }, 'Jede eigene Webapp bekommt eine Kennung und ein Secret. Mit dem Secret prüft die App das Anmelde-Token und signiert ihr Ergebnis. Anleitung: WEBAPPS.md im Repo.'),
+    box, h('div', { style: 'margin-top:1rem' }, f));
 }
 
 function credTable(rows) {
@@ -250,13 +296,20 @@ async function viewClass(id, tab = 'heft') {
     const items = sec.items.map((it) => {
       if (nb.teacher) {
         return h('li', {},
-          h('div', { class: 'title' }, h('a', { href: `#/vorschau/${it.id}` }, it.title), h('div', { class: 'muted small' }, it.path)),
+          h('div', { class: 'title' }, h('a', { href: `#/vorschau/${it.id}` }, it.title),
+            it.kind === 'webapp' ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, 'Webapp') : null,
+            it.fieldCount ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, `${it.fieldCount} Lösungsfelder`) : null,
+            h('div', { class: 'muted small' }, it.path)),
           sec.area === 'bibliothek' ? h('span', { class: 'muted small' }, `${it.submitted} abgegeben · ${it.corrected} korrigiert · ${it.copies} Schüler`) : h('span', { class: 'badge' }, 'nur Lehrkräfte')
         );
       }
       return h('li', {},
         h('div', { class: 'title' }, h('a', { href: `#/blatt/${it.copyId}` }, it.title),
           it.updateAvailable ? h('span', { class: 'badge neu', style: 'margin-left:.5rem' }, 'neue Version') : null),
+        it.kind === 'webapp' ? h('span', { class: 'badge points' }, 'Webapp') : null,
+        it.maxScore != null && it.score != null && (it.kind === 'webapp' || ['abgegeben', 'korrigiert'].includes(it.status))
+          ? h('span', { class: 'badge points' }, `${fmtNum(it.score)}/${fmtNum(it.maxScore)} P.`)
+          : null,
         it.kind === 'blank' ? h('span', { class: 'muted small' }, 'eigene Seite') : badge(it.status)
       );
     });
@@ -279,7 +332,7 @@ async function matrixView(cls) {
   }
   const byKey = new Map(m.cells.map((c) => [`${c.studentId}:${c.sheetId}`, c]));
   const thead = h('thead', {}, h('tr', {}, h('th', {}, 'Schüler'),
-    m.sheets.map((s) => h('th', { title: s.title }, h('span', { class: 'sec' }, s.section), s.title)),
+    m.sheets.map((s) => h('th', { title: s.title }, h('span', { class: 'sec' }, s.section + (s.kind === 'webapp' ? ' · Webapp' : '')), s.title)),
     h('th', {}, 'Heft')));
   const tbody = h('tbody', {}, m.students.map((st) =>
     h('tr', {}, h('th', {}, st.name),
@@ -288,7 +341,8 @@ async function matrixView(cls) {
         if (!c) return h('td', {}, '–');
         const time = c.status === 'korrigiert' ? c.correctedAt : c.status === 'abgegeben' ? c.submittedAt : c.status === 'begonnen' ? (c.lastEdit || c.startedAt) : null;
         const tip = [`begonnen: ${fmt(c.startedAt) || '–'}`, `zuletzt bearbeitet: ${fmt(c.lastEdit) || '–'}`, `abgegeben: ${fmt(c.submittedAt) || '–'}`, `korrigiert: ${fmt(c.correctedAt) || '–'}`].join('\n');
-        return h('td', { class: `cell ${c.status}`, title: tip, onclick: () => (location.hash = `#/blatt/${c.id}`) }, STATUS_LABEL[c.status], time ? h('span', { class: 't' }, fmt(time)) : null);
+        const pts = c.maxScore != null && c.score != null ? h('span', { class: 't' }, `${fmtNum(c.score)}/${fmtNum(c.maxScore)} P.`) : null;
+        return h('td', { class: `cell ${c.status}`, title: tip, onclick: () => (location.hash = `#/blatt/${c.id}`) }, STATUS_LABEL[c.status], pts, time ? h('span', { class: 't' }, fmt(time)) : null);
       }),
       h('td', {}, h('a', { href: `/api/classes/${cls.id}/heft.pdf?student=${st.id}`, title: 'Heft als PDF' }, '⤓ PDF'))
     )));
@@ -403,7 +457,20 @@ async function materialView(cls) {
 │   └── 01_Subnetting.docx
 └── _Lehrer/
     └── Lösungen.pdf             → nur für Lehrkräfte`),
-      h('p', { class: 'muted small' }, 'Führende Nummern legen die Reihenfolge fest und werden im Titel ausgeblendet. Jede geänderte Datei wird eine neue Version: Wer noch nicht angefangen hat, bekommt sie automatisch, alle anderen sehen einen Hinweis.')
+      h('p', { class: 'muted small' }, 'Führende Nummern legen die Reihenfolge fest und werden im Titel ausgeblendet. Jede geänderte Datei wird eine neue Version: Wer noch nicht angefangen hat, bekommt sie automatisch, alle anderen sehen einen Hinweis.'),
+      h('h3', {}, 'Selbstkontrolle in PowerPoint'),
+      h('p', { class: 'small' }, 'Schreibe die Lösung als Textfeld in ', h('strong', { style: 'color:#ff00ff' }, 'Magenta (RGB 255, 0, 255)'), ' an die Stelle, wo die Antwort hingehört. Das Textfeld verschwindet aus dem Blatt und wird zum Eingabefeld. Geprüft wird nach der Abgabe.'),
+      h('table', { class: 'list small' },
+        h('tr', {}, h('th', {}, 'Im Textfeld'), h('th', {}, 'Bedeutung')),
+        h('tr', {}, h('td', {}, h('code', {}, 'NTFS')), h('td', {}, 'Wort, Groß-/Kleinschreibung und Leerzeichen egal (Alternativen mit | trennen)')),
+        h('tr', {}, h('td', {}, h('code', {}, '#24 ±1')), h('td', {}, 'Zahl mit Toleranz, Einheit dahinter erlaubt')),
+        h('tr', {}, h('td', {}, h('code', {}, '[x]'), ' / ', h('code', {}, '[ ]')), h('td', {}, 'Ankreuzfeld: muss angekreuzt bzw. leer sein')),
+        h('tr', {}, h('td', {}, h('code', {}, '?Musterlösung')), h('td', {}, 'Freitext ohne Prüfung, Lösung nach der Abgabe aufdeckbar'))),
+      h('h3', {}, 'Webapp einbinden'),
+      h('p', { class: 'small' }, 'Lege eine Textdatei mit der Endung ', h('code', {}, '.webapp'), ' in den Abschnitt. Die App muss vorher auf der Startseite (Admin) registriert sein.'),
+      h('pre', { class: 'tree' }, `name: Netzwerk-Rallye
+app: netzwerk-rally
+url: https://rallye.example.de/`)
     ),
     h('h2', {}, 'Protokoll'),
     logBox);
@@ -416,9 +483,24 @@ async function viewPreview(sheetId) {
   $app.replaceChildren(
     h('h1', {}, s.title),
     h('p', { class: 'muted small' }, `${s.path}${s.gitCommit ? ' · Commit ' + s.gitCommit : ''} · ${s.pages.length} Seite(n)`),
-    h('div', { class: 'row', style: 'margin-bottom:1rem' }, h('a', { class: 'btn', href: s.pdfUrl, target: '_blank' }, 'Original-PDF öffnen')),
+    h('div', { class: 'row', style: 'margin-bottom:1rem' },
+      s.pdfUrl ? h('a', { class: 'btn', href: s.pdfUrl, target: '_blank' }, 'Original-PDF öffnen') : null,
+      s.webapp ? h('button', { onclick: async () => {
+        try {
+          const r = await api(`/sheets/${s.id}/launch`);
+          window.open(r.url, '_blank');
+        } catch (x) {
+          toast(x.message, true);
+        }
+      } }, 'Webapp als Lehrkraft öffnen') : null,
+      s.webapp ? h('span', { class: 'muted small' }, `${s.webapp.app} · ${s.webapp.url}`) : null),
+    s.fields.length ? h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, `Selbstkontrolle: ${s.fields.length} Lösungsfelder`),
+      h('table', { class: 'list' }, h('tr', {}, h('th', {}, 'Seite'), h('th', {}, 'Art'), h('th', {}, 'Lösung'), h('th', {}, 'Punkte')),
+        s.fields.map((f) => h('tr', {}, h('td', {}, f.page + 1), h('td', {}, { text: 'Wort', zahl: 'Zahl', check: 'Ankreuzen', frei: 'Freitext' }[f.type]), h('td', {}, f.solution), h('td', {}, f.points))))) : null,
     s.copies.length
-      ? h('ul', { class: 'sheet-list' }, s.copies.map((c) => h('li', {}, h('div', { class: 'title' }, h('a', { href: `#/blatt/${c.id}` }, c.name)), badge(c.status))))
+      ? h('ul', { class: 'sheet-list' }, s.copies.map((c) => h('li', {}, h('div', { class: 'title' }, h('a', { href: `#/blatt/${c.id}` }, c.name)),
+          c.maxScore != null && c.score != null ? h('span', { class: 'badge points' }, `${fmtNum(c.score)}/${fmtNum(c.maxScore)} P.`) : null,
+          badge(c.status))))
       : h('p', { class: 'muted' }, 'Dieses Blatt hat keine Schülerkopien (Lehrerbereich oder noch keine Schüler).')
   );
   void back;

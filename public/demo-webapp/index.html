@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Demo-Quiz</title>
+  <style>
+    body { font-family: Calibri, Carlito, "Segoe UI", system-ui, sans-serif; margin: 0; background: #f7f3ff; color: #1d2430; }
+    .wrap { max-width: 640px; margin: 0 auto; padding: 1.5rem; }
+    h1 { margin: 0 0 .25rem; font-size: 1.6rem; }
+    .muted { color: #5f6b7a; }
+    .card { background: white; border: 1px solid #ddd3f3; border-radius: 10px; padding: 1.25rem; margin: 1rem 0; }
+    .q { font-weight: 700; font-size: 1.15rem; margin-bottom: .75rem; }
+    button.opt { display: block; width: 100%; text-align: left; font: inherit; padding: .7rem 1rem; margin: .4rem 0; border: 1px solid #ccc; border-radius: 8px; background: white; cursor: pointer; }
+    button.opt:hover { border-color: #7a3fe0; }
+    button.opt.right { background: #c9efd3; border-color: #1b8a3a; }
+    button.opt.wrong { background: #ffd9d9; border-color: #d32f2f; }
+    .next { font: inherit; padding: .6rem 1.2rem; border: 0; border-radius: 8px; background: #7a3fe0; color: white; cursor: pointer; }
+    .bar { height: 6px; background: #e6ddf8; border-radius: 99px; overflow: hidden; }
+    .bar > div { height: 100%; background: #7a3fe0; transition: width .3s; }
+    .warn { background: #fff4e5; border: 1px solid #f3d19e; padding: .75rem 1rem; border-radius: 8px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Demo-Quiz: Dateisysteme</h1>
+  <p class="muted" id="hello">Eingebaute Beispiel-App für das Heft.</p>
+  <div class="bar"><div id="bar" style="width:0"></div></div>
+  <div id="main"></div>
+</div>
+<script>
+  // So würde eine eigene Webapp arbeiten: Token aus der Adresse lesen, Ergebnis zurückmelden.
+  // Echte Apps prüfen das Token auf dem Server mit ihrem Secret (siehe integration/heft-connect.js).
+  const token = new URLSearchParams(location.search).get('heft_token');
+  let info = null;
+  try {
+    info = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+  } catch { info = null; }
+
+  const questions = [
+    { q: 'Welches Dateisystem nutzt Windows standardmäßig?', a: ['FAT32', 'NTFS', 'ext4', 'APFS'], r: 1 },
+    { q: 'Wie groß darf eine Datei auf FAT32 höchstens sein?', a: ['2 GiB', '4 GiB', '16 TiB', 'unbegrenzt'], r: 1 },
+    { q: 'Welches Dateisystem eignet sich für einen USB-Stick an Windows und macOS?', a: ['NTFS', 'APFS', 'exFAT', 'ext4'], r: 2 },
+    { q: 'Was schützt ein Journal?', a: ['Vor Viren', 'Die Konsistenz nach Abstürzen', 'Vor Datenverlust durch Löschen', 'Die Lesegeschwindigkeit'], r: 1 },
+  ];
+  let i = 0, score = 0;
+  const answers = [];
+  const main = document.getElementById('main');
+  const hello = document.getElementById('hello');
+  if (info) hello.textContent = `Hallo ${info.name}! Klasse ${info.cls}${info.role === 'teacher' ? ' · Vorschau als Lehrkraft' : ''}`;
+  else main.innerHTML = '<div class="warn">Kein Heft-Token gefunden – bitte die App aus dem Heft heraus öffnen.</div>';
+
+  function show() {
+    document.getElementById('bar').style.width = `${(i / questions.length) * 100}%`;
+    if (i >= questions.length) return finish();
+    const q = questions[i];
+    main.innerHTML = `<div class="card"><div class="q">${i + 1}. ${q.q}</div>${q.a.map((t, k) => `<button class="opt" data-k="${k}">${t}</button>`).join('')}</div>`;
+    main.querySelectorAll('.opt').forEach((b) => (b.onclick = () => pick(Number(b.dataset.k))));
+  }
+
+  function pick(k) {
+    const q = questions[i];
+    const ok = k === q.r;
+    if (ok) score++;
+    answers.push({ frage: i + 1, richtig: ok });
+    main.querySelectorAll('.opt').forEach((b) => {
+      b.disabled = true;
+      const n = Number(b.dataset.k);
+      if (n === q.r) b.classList.add('right');
+      else if (n === k) b.classList.add('wrong');
+    });
+    const next = document.createElement('button');
+    next.className = 'next';
+    next.textContent = i + 1 < questions.length ? 'Weiter' : 'Auswerten';
+    next.onclick = () => { i++; show(); };
+    main.querySelector('.card').append(next);
+    // Zwischenstand melden (noch nicht fertig)
+    send(false);
+  }
+
+  async function send(done) {
+    if (!token) return null;
+    const res = await fetch('/demo-webapp/api/result', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, score, maxScore: questions.length, done, details: answers }),
+    });
+    const data = await res.json().catch(() => ({}));
+    // Dem Heft Bescheid geben, damit es das Ergebnis sofort anzeigt
+    if (window.parent !== window) window.parent.postMessage({ type: 'heft-result' }, '*');
+    return data;
+  }
+
+  async function finish() {
+    main.innerHTML = `<div class="card"><div class="q">Geschafft: ${score} von ${questions.length} richtig.</div><p class="muted">Ergebnis wird ans Heft gemeldet …</p><button class="next" id="again">Noch einmal</button></div>`;
+    const r = await send(true);
+    main.querySelector('p').textContent = r && r.ok ? 'Ergebnis im Heft gespeichert (das beste zählt).' : r && r.ignored ? 'Vorschau – Ergebnis wird nicht gespeichert.' : 'Ergebnis konnte nicht gespeichert werden.';
+    document.getElementById('again').onclick = () => { i = 0; score = 0; answers.length = 0; show(); };
+  }
+
+  if (info) show();
+</script>
+</body>
+</html>

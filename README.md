@@ -4,7 +4,7 @@ Online-Notizbuch für den Unterricht – eine selbst gehostete Alternative zum M
 Arbeitsblätter kommen per `git push`, Schüler beschreiben sie mit Stift oder Tastatur, Lehrkräfte korrigieren
 in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 
-> **Stand: Prototyp (Stufe 1 des Konzepts).** Für Tests mit den eigenen Klassen gedacht, noch nicht für den
+> **Stand: Prototyp (Stufen 1 und 2 des Konzepts).** Für Tests mit den eigenen Klassen gedacht, noch nicht für den
 > Schulbetrieb freigegeben (Datenschutz, Backup, Betrieb siehe unten).
 
 ## Was der Prototyp kann
@@ -21,10 +21,12 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Status | offen → begonnen → abgegeben → korrigiert, jeweils mit Zeitstempel und Verlauf; Abgabe sperrt das Blatt |
 | Übersicht | Statusmatrix Schüler × Blätter |
 | Kollegen | Gemeinsame Klassen mit mehreren Lehrkräften |
+| Selbstkontrolle | Lösungen als magentafarbene Textfelder in PowerPoint werden zu Eingabefeldern; Prüfung nach der Abgabe, Lösung aufdeckbar, Punkte in der Statusmatrix |
+| Webapps | Eigene Apps als Seite im Notizbuch mit automatischer Anmeldung (signiertes Token); Ergebnisse kommen signiert zurück, das beste zählt – siehe [WEBAPPS.md](WEBAPPS.md) |
 | Export | Ein Blatt oder das ganze Heft (Deckblatt, Inhaltsverzeichnis, Seitenzahlen) als PDF, Notizfläche verbreitert die Seite; Unicode-Schrift, also auch Ukrainisch und Türkisch |
 
-**Noch nicht enthalten** (spätere Stufen laut Konzept): Selbstkontrolle über PowerPoint-Platzhalter,
-Einbindung eigener Webapps, Zusammenarbeitsbereich mit Echtzeit, Offline-Modus, Upload im Browser, ZIP-Export.
+**Noch nicht enthalten** (spätere Stufen laut Konzept): Zusammenarbeitsbereich mit Echtzeit, Offline-Modus,
+Upload im Browser, ZIP-Export.
 
 ## Starten mit Portainer
 
@@ -57,6 +59,31 @@ TAI11/                            ← Ordnername = Klassenname im Heft
   Ohne Webhook gleicht der Server alle `SYNC_INTERVAL_MIN` Minuten ab.
 - Wird eine Datei gelöscht, verschwindet sie aus der Bibliothek; die Schülerkopien bleiben erhalten.
 
+### Selbstkontrolle in PowerPoint
+
+Die Lösung als Textfeld in **Magenta (RGB 255, 0, 255)** genau dorthin schreiben, wo die Antwort hingehört.
+Beim Abgleich wird das Textfeld aus dem Blatt entfernt und durch ein Eingabefeld ersetzt.
+
+| Im Textfeld | Bedeutung |
+| --- | --- |
+| `NTFS` | Wort; Groß-/Kleinschreibung und Leerzeichen egal; Alternativen mit `\|` trennen |
+| `#24 ±1` | Zahl mit Toleranz (auch `+-`), Einheit dahinter erlaubt |
+| `[x]` / `[ ]` | Ankreuzfeld: muss angekreuzt bzw. leer sein (Textfeld über das Kästchen legen) |
+| `?Musterlösung` | Freitext ohne Prüfung, Lösung nach der Abgabe aufdeckbar |
+
+Die Farbe muss direkt am Text eingestellt sein (nicht über eine Designfarbe); eine andere Farbe lässt sich mit
+`LOESUNGSFARBE` festlegen. Ein Beispiel liegt in `beispiel-material/TAI11/01_LF2 Betriebssysteme/`.
+
+### Webapps
+
+Eine Datei `Name.webapp` im Abschnitt bindet eine eigene App ein (Anleitung: [WEBAPPS.md](WEBAPPS.md)):
+
+```
+name: Netzwerk-Rallye
+app: netzwerk-rally
+url: https://rallye.example.de/
+```
+
 ## Lokal entwickeln
 
 ```bash
@@ -78,6 +105,9 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/auth.js` | Anmeldung, Sitzungen, Rechte |
 | `src/sync.js` | git-Abgleich, Umwandlung, Verteilung, Versionen |
 | `src/export.js` | PDF-Export von Blatt und Heft |
+| `src/pptx.js` | Lösungsfelder aus PowerPoint lesen, Auswertung |
+| `src/webapp.js` | Token und Ergebnis-Schnittstelle für eigene Webapps |
+| `integration/heft-connect.js` | Zum Kopieren in eigene Webapps |
 | `public/` | Oberfläche ohne Framework; `viewer.js` ist die Blattansicht mit PDF.js |
 
 Alle Daten liegen im Volume `/data`: `heft.sqlite` (Datenbank) und `pdf/` (umgewandelte Blätter).

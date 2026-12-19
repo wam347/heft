@@ -19,11 +19,13 @@
   "homepage": "https://github.com/wam347/heft#readme",
   "dependencies": {
     "@pdf-lib/fontkit": "^1.1.1",
+    "@xmldom/xmldom": "^0.9.12",
     "bcryptjs": "^3.0.3",
     "better-sqlite3": "^13.2.0",
     "cookie-parser": "^1.4.7",
     "dejavu-fonts-ttf": "^2.37.3",
     "express": "^5.3.0",
+    "jszip": "^3.10.2",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438"
   },

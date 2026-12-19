@@ -108,14 +108,18 @@ function drawLayer(page, pl, pageH, font) {
 async function appendCopy(out, copyId, fonts) {
   const copy = db
     .prepare(
-      `SELECT c.*, s.kind, s.template, v.pdf_file, v.pages_json FROM copies c
+      `SELECT c.*, s.kind, s.title, s.template, v.pdf_file, v.pages_json, v.fields_json, v.meta_json FROM copies c
        JOIN sheets s ON s.id = c.sheet_id LEFT JOIN versions v ON v.id = c.version_id WHERE c.id = ?`
     )
     .get(copyId);
   if (!copy) return 0;
+  if (copy.kind === 'webapp') return appendWebapp(out, copy, fonts);
   const student = layerData(copyId, 'student');
   const teacher = layerData(copyId, 'teacher');
 
+  const fields = JSON.parse(copy.fields_json || '[]');
+  const evaluated = ['abgegeben', 'korrigiert'].includes(copy.status) && copy.results_json;
+  const results = evaluated ? JSON.parse(copy.results_json) : null;
   let srcPages = [];
   let sizes;
   if (copy.kind === 'pdf' && copy.pdf_file) {
@@ -143,9 +147,62 @@ async function appendCopy(out, copyId, fonts) {
       });
     }
     drawLayer(page, sp, size.h, fonts.regular);
+    drawFields(page, i, fields, student.answers || {}, results, size.h, fonts.regular);
     drawLayer(page, tp, size.h, fonts.regular);
   });
   return sizes.length;
+}
+
+// Antworten der Selbstkontrolle; nach der Auswertung mit Haken bzw. Kreuz.
+function drawFields(page, pageIndex, fields, answers, results, pageH, font) {
+  const green = rgb(0.1, 0.55, 0.23);
+  const red = rgb(0.83, 0.18, 0.18);
+  const blue = rgb(0.12, 0.37, 0.82);
+  for (const f of fields.filter((x) => x.page === pageIndex)) {
+    const a = answers[f.id];
+    const ok = results ? results[f.id] : undefined;
+    const size = Math.max(8, Math.min(13, f.h * 0.6));
+    if (f.type === 'check') {
+      const cx = f.x + f.w / 2;
+      const cy = pageH - (f.y + f.h / 2);
+      if (a) page.drawText('✕', { x: cx - size * 0.35, y: cy - size * 0.35, size, font, color: blue });
+    } else if (a) {
+      const lines = String(a).split('\n');
+      lines.forEach((line, k) => {
+        if (!line) return;
+        page.drawText(line, { x: f.x + 3, y: pageH - (f.y + 3 + size * 0.95 + k * size * LINE), size, font, color: blue, maxWidth: f.w });
+      });
+    }
+    if (ok === true || ok === false) {
+      const mx = f.type === 'check' ? f.x - 12 : f.x + f.w + 3;
+      page.drawText(ok ? '✓' : '✗', { x: mx, y: pageH - (f.y + f.h / 2) - 5, size: 12, font, color: ok ? green : red });
+    }
+  }
+}
+
+// Webapp-Seite: Titel und Ergebnis
+function appendWebapp(out, copy, fonts) {
+  const page = out.addPage([A4.w, A4.h]);
+  const ink = rgb(0.1, 0.12, 0.16);
+  const quiet = rgb(0.4, 0.43, 0.48);
+  const meta = JSON.parse(copy.meta_json || '{}');
+  page.drawText('Webapp', { x: 56, y: A4.h - 80, size: 11, font: fonts.regular, color: quiet });
+  page.drawText(copy.title, { x: 56, y: A4.h - 108, size: 20, font: fonts.bold, color: ink });
+  let y = A4.h - 150;
+  const line = (label, value) => {
+    page.drawText(label, { x: 56, y, size: 11, font: fonts.regular, color: quiet });
+    page.drawText(String(value), { x: 170, y, size: 11, font: fonts.regular, color: ink });
+    y -= 20;
+  };
+  line('Status', copy.status);
+  line('Ergebnis', copy.score != null ? `${fmtNum(copy.score)}${copy.max_score != null ? ' von ' + fmtNum(copy.max_score) : ''} Punkte` : 'noch keines');
+  if (copy.result_at) line('Gemeldet am', new Date(copy.result_at.replace(' ', 'T') + 'Z').toLocaleString('de-DE'));
+  if (meta.url && /^https?:/.test(meta.url)) line('Adresse', meta.url.slice(0, 70));
+  return 1;
+}
+
+function fmtNum(n) {
+  return Number.isInteger(n) ? String(n) : Number(n).toLocaleString('de-DE', { maximumFractionDigits: 1 });
 }
 
 async function newDoc() {
@@ -172,7 +229,7 @@ async function exportHeft(studentId, classId) {
   const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(classId);
   const copies = db
     .prepare(
-      `SELECT c.id, c.status, s.title, sec.title AS section, sec.sort AS ssort, s.sort, s.kind,
+      `SELECT c.id, c.status, c.score, c.max_score, s.title, sec.title AS section, sec.sort AS ssort, s.sort, s.kind,
               v.pages_json
        FROM copies c JOIN sheets s ON s.id = c.sheet_id JOIN sections sec ON sec.id = s.section_id
        LEFT JOIN versions v ON v.id = c.version_id
@@ -183,6 +240,7 @@ async function exportHeft(studentId, classId) {
 
   const { out, fonts } = await newDoc();
   const pageCount = (c) => {
+    if (c.kind === 'webapp') return 1;
     if (c.pages_json) return JSON.parse(c.pages_json).length;
     const sp = layerData(c.id, 'student').pages || [];
     return Math.max(1, sp.length);
@@ -232,7 +290,8 @@ async function exportHeft(studentId, classId) {
       } else {
         const title = e.copy.title.length > 60 ? e.copy.title.slice(0, 59) + '…' : e.copy.title;
         page.drawText(title, { x: 70, y, size: 10.5, font: fonts.regular, color: ink });
-        page.drawText(STATUS[e.copy.status] || '', { x: 400, y, size: 9, font: fonts.regular, color: quiet });
+        const pts = e.copy.max_score != null && e.copy.score != null ? ` · ${fmtNum(e.copy.score)}/${fmtNum(e.copy.max_score)} P.` : '';
+        page.drawText((STATUS[e.copy.status] || '') + pts, { x: 380, y, size: 9, font: fonts.regular, color: quiet });
         const num = String(e.page);
         page.drawText(num, { x: A4.w - 56 - fonts.regular.widthOfTextAtSize(num, 10.5), y, size: 10.5, font: fonts.regular, color: ink });
       }

@@ -120,7 +120,29 @@ CREATE TABLE IF NOT EXISTS sync_log (
 `);
 
 // Nachträgliche Spalten für bestehende Datenbanken
-const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
-if (!userCols.includes('pw_changed')) db.exec('ALTER TABLE users ADD COLUMN pw_changed INTEGER NOT NULL DEFAULT 0');
+function addColumn(table, column, def) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
+}
+addColumn('users', 'pw_changed', 'INTEGER NOT NULL DEFAULT 0');
+// Selbstkontrolle: Lösungsfelder je Version, Punkte je Kopie
+addColumn('versions', 'fields_json', "TEXT NOT NULL DEFAULT '[]'");
+addColumn('versions', 'meta_json', "TEXT NOT NULL DEFAULT '{}'");
+addColumn('copies', 'score', 'REAL');
+addColumn('copies', 'max_score', 'REAL');
+addColumn('copies', 'results_json', 'TEXT');
+addColumn('copies', 'result_at', 'TEXT');
+
+// Eigene Webapps mit gemeinsamem Schlüssel
+db.exec(`
+CREATE TABLE IF NOT EXISTS webapps (
+  id INTEGER PRIMARY KEY,
+  key TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  base_url TEXT NOT NULL,
+  secret TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+`);
 
 module.exports = db;

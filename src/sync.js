@@ -10,10 +10,12 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { PDFDocument } = require('pdf-lib');
 const db = require('./db');
+const { extractSolutions } = require('./pptx');
 const cfg = require('./config');
 
 const PDF_EXT = ['.pdf'];
 const OFFICE_EXT = ['.pptx', '.ppt', '.docx', '.doc', '.odt', '.odp', '.xlsx', '.ods'];
+const WEBAPP_EXT = ['.webapp'];
 
 function log(level, message) {
   console.log(`[sync] ${level}: ${message}`);
@@ -66,6 +68,7 @@ async function currentCommit() {
 async function convertToPdf(file, buf) {
   const ext = path.extname(file).toLowerCase();
   if (PDF_EXT.includes(ext)) return buf;
+  if (!cfg.GOTENBERG_URL) throw new Error('GOTENBERG_URL fehlt – Office-Dateien können nicht umgewandelt werden.');
   const form = new FormData();
   form.append('files', new Blob([buf]), path.basename(file));
   const res = await fetch(`${cfg.GOTENBERG_URL}/forms/libreoffice/convert`, { method: 'POST', body: form });
@@ -105,7 +108,7 @@ function ensureSection(classId, folder) {
 // Alle Schüler einer Klasse bekommen eine Kopie des Blatts.
 function distributeSheet(sheetId) {
   const sheet = db.prepare('SELECT s.*, sec.area FROM sheets s JOIN sections sec ON sec.id = s.section_id WHERE s.id = ?').get(sheetId);
-  if (!sheet || sheet.area !== 'bibliothek' || sheet.kind !== 'pdf' || sheet.removed) return 0;
+  if (!sheet || sheet.area !== 'bibliothek' || sheet.kind === 'blank' || sheet.removed) return 0;
   const students = db
     .prepare("SELECT user_id FROM memberships WHERE class_id = ? AND role = 'student'")
     .all(sheet.class_id);
@@ -133,23 +136,40 @@ function distributeSheet(sheetId) {
 
 // Neuer Schüler in einer Klasse: alle vorhandenen Blätter verteilen.
 function distributeToClass(classId) {
-  const sheets = db.prepare("SELECT id FROM sheets WHERE class_id = ? AND kind = 'pdf' AND removed = 0").all(classId);
+  const sheets = db.prepare("SELECT id FROM sheets WHERE class_id = ? AND kind != 'blank' AND removed = 0").all(classId);
   let n = 0;
   for (const s of sheets) n += distributeSheet(s.id);
   return n;
+}
+
+// Inhalt einer .webapp-Datei: Zeilen "schluessel: wert" (oder JSON).
+//   name: Netzwerk-Rallye
+//   app: netzwerk-rally
+//   url: https://rallye.example.de/klasse
+function parseWebapp(text) {
+  const t = text.replace(/^\uFEFF/, '').trim();
+  if (t.startsWith('{')) return JSON.parse(t);
+  const meta = {};
+  for (const line of t.split(/\r?\n/)) {
+    const m = /^\s*([a-zA-Z_]+)\s*:\s*(.*?)\s*$/.exec(line);
+    if (m) meta[m[1].toLowerCase()] = m[2];
+  }
+  return meta;
 }
 
 async function importFile(cls, section, fullPath, relPath, commit) {
   const buf = fs.readFileSync(fullPath);
   const hash = crypto.createHash('sha256').update(buf).digest('hex');
   const name = path.basename(fullPath);
-  const base = name.slice(0, name.length - path.extname(name).length);
+  const ext = path.extname(name).toLowerCase();
+  const base = name.slice(0, name.length - ext.length);
+  const kind = ext === '.webapp' ? 'webapp' : 'pdf';
 
   let sheet = db.prepare('SELECT * FROM sheets WHERE path = ?').get(relPath);
   if (!sheet) {
     const id = db
       .prepare('INSERT INTO sheets (class_id, section_id, kind, path, title, sort) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(cls.id, section.id, 'pdf', relPath, stripNumber(base), name).lastInsertRowid;
+      .run(cls.id, section.id, kind, relPath, stripNumber(base), name).lastInsertRowid;
     sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(id);
   } else if (sheet.removed) {
     db.prepare('UPDATE sheets SET removed = 0 WHERE id = ?').run(sheet.id);
@@ -160,25 +180,63 @@ async function importFile(cls, section, fullPath, relPath, commit) {
     : null;
   if (current && current.hash === hash) return { changed: false, sheetId: sheet.id };
 
-  const pdfFile = `${hash}.pdf`;
-  const target = path.join(cfg.PDF_DIR, pdfFile);
-  let pdfBuf;
-  if (fs.existsSync(target)) pdfBuf = fs.readFileSync(target);
-  else {
-    pdfBuf = await convertToPdf(fullPath, buf);
-    fs.writeFileSync(target, pdfBuf);
+  let title = stripNumber(base);
+  let pdfFile = '';
+  let pages = [];
+  let fields = [];
+  let meta = {};
+  let info = '';
+
+  if (kind === 'webapp') {
+    meta = parseWebapp(buf.toString('utf8'));
+    if (!meta.url) throw new Error('In der .webapp-Datei fehlt "url:".');
+    if (!meta.app) throw new Error('In der .webapp-Datei fehlt "app:" (Kennung der registrierten Webapp).');
+    if (!db.prepare('SELECT 1 FROM webapps WHERE key = ?').get(meta.app)) {
+      log('warn', `${relPath}: Webapp "${meta.app}" ist noch nicht registriert (Startseite → Webapps).`);
+    }
+    if (meta.name) title = meta.name;
+    info = `Webapp ${meta.app}`;
+  } else {
+    let source = buf;
+    let slideSize = null;
+    if (ext === '.pptx') {
+      const r = await extractSolutions(buf, cfg.LOESUNGSFARBE);
+      source = r.cleaned;
+      fields = r.fields;
+      slideSize = r.slideSize;
+      for (const w of r.warnings) log('warn', `${relPath}: ${w}`);
+    }
+    pdfFile = `${hash}.pdf`;
+    const target = path.join(cfg.PDF_DIR, pdfFile);
+    let pdfBuf;
+    if (fs.existsSync(target)) pdfBuf = fs.readFileSync(target);
+    else {
+      pdfBuf = await convertToPdf(fullPath, source);
+      fs.writeFileSync(target, pdfBuf);
+    }
+    pages = await pageSizes(pdfBuf);
+    // Folienmaß → PDF-Maß (falls LibreOffice skaliert)
+    if (slideSize && pages.length) {
+      const sx = pages[0].w / slideSize.w;
+      const sy = pages[0].h / slideSize.h;
+      fields = fields
+        .filter((f) => f.page < pages.length)
+        .map((f) => ({ ...f, x: f.x * sx, y: f.y * sy, w: f.w * sx, h: f.h * sy }));
+    }
+    info = `${pages.length} Seite${pages.length === 1 ? '' : 'n'}${fields.length ? `, ${fields.length} Lösungsfelder` : ''}`;
   }
-  const pages = await pageSizes(pdfBuf);
+
   const versionId = db
-    .prepare('INSERT INTO versions (sheet_id, hash, git_commit, pdf_file, pages_json) VALUES (?, ?, ?, ?, ?)')
-    .run(sheet.id, hash, commit, pdfFile, JSON.stringify(pages)).lastInsertRowid;
-  db.prepare('UPDATE sheets SET current_version_id = ?, title = ?, section_id = ? WHERE id = ?').run(
+    .prepare('INSERT INTO versions (sheet_id, hash, git_commit, pdf_file, pages_json, fields_json, meta_json) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(sheet.id, hash, commit, pdfFile, JSON.stringify(pages), JSON.stringify(fields), JSON.stringify(meta)).lastInsertRowid;
+  db.prepare('UPDATE sheets SET current_version_id = ?, title = ?, section_id = ?, kind = ? WHERE id = ?').run(
     versionId,
-    stripNumber(base),
+    title,
     section.id,
+    kind,
     sheet.id
   );
-  log('info', `${current ? 'Neue Version' : 'Neu'}: ${relPath} (${pages.length} Seite${pages.length === 1 ? '' : 'n'})`);
+  log('info', `${current ? 'Neue Version' : 'Neu'}: ${relPath} (${info})`);
   return { changed: true, sheetId: sheet.id };
 }
 
@@ -219,7 +277,7 @@ async function syncAll() {
       }
       for (const { folder, file } of entries) {
         const ext = path.extname(file).toLowerCase();
-        if (![...PDF_EXT, ...OFFICE_EXT].includes(ext)) continue;
+        if (![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT].includes(ext)) continue;
         const relPath = [classDir.name, folder, file].filter(Boolean).join('/');
         seen.add(relPath);
         try {
@@ -236,7 +294,7 @@ async function syncAll() {
     }
 
     // Aus dem Repo entfernte Blätter ausblenden (Schülerkopien bleiben erhalten).
-    const stale = db.prepare("SELECT id, path FROM sheets WHERE kind = 'pdf' AND removed = 0 AND path IS NOT NULL").all();
+    const stale = db.prepare("SELECT id, path FROM sheets WHERE kind != 'blank' AND removed = 0 AND path IS NOT NULL").all();
     for (const s of stale) {
       if (!seen.has(s.path)) {
         db.prepare('UPDATE sheets SET removed = 1 WHERE id = ?').run(s.id);

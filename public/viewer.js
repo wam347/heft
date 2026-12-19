@@ -22,6 +22,10 @@ function loadPdfjs() {
   return pdfjsPromise;
 }
 
+function fmtNum(n) {
+  return Number.isInteger(n) ? String(n) : Number(n).toLocaleString('de-DE', { maximumFractionDigits: 1 });
+}
+
 function emptyPage() {
   return { strokes: [], texts: [], nw: 0 };
 }
@@ -87,6 +91,7 @@ function strokeHit(s, x, y, r) {
 
 export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt }) {
   let data = await api(`/copies/${copyId}`);
+  if (data.sheet.kind === 'webapp') return openWebapp(root, data, { api, h, toast, crumbs, fmt });
   const role = data.role;
   const active = role; // 'student' oder 'teacher'
   const other = role === 'student' ? 'teacher' : 'student';
@@ -106,6 +111,16 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
 
   let status = data.status;
   const editable = () => role === 'teacher' || ['offen', 'begonnen'].includes(status);
+
+  // Selbstkontrolle
+  const fields = data.fields || [];
+  const results = data.results || null;
+  let showSolutions = false;
+  if (!layers.student.answers || typeof layers.student.answers !== 'object') layers.student.answers = {};
+  const answersRef = () => {
+    if (!layers.student.answers || typeof layers.student.answers !== 'object') layers.student.answers = {};
+    return layers.student.answers;
+  };
 
   let tool = 'pen';
   let color = COLORS[active][0];
@@ -245,6 +260,21 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
       h('button', { title: 'Größer', onclick: () => zoom(1.2) }, '+')));
 
     const actions = [];
+    if (fields.some((f) => f.type !== 'frei' || f.solution)) {
+      if (data.score != null && data.maxScore) {
+        actions.push(h('span', { class: 'badge points', title: 'Selbstkontrolle' }, `${fmtNum(data.score)}/${fmtNum(data.maxScore)} Punkte`));
+      }
+      if (role === 'teacher' || results) {
+        actions.push(h('button', {
+          class: showSolutions ? 'on' : '',
+          onclick: () => {
+            showSolutions = !showSolutions;
+            renderToolbar();
+            pageEls.forEach((_, i) => renderFields(i));
+          },
+        }, showSolutions ? 'Lösung ausblenden' : 'Lösung einblenden'));
+      }
+    }
     if (role === 'student' && !isBlank && editable()) {
       actions.push(h('button', { class: 'primary', onclick: submit }, 'Abgeben'));
     }
@@ -294,12 +324,9 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
     if (!confirm('Blatt abgeben? Danach kannst du nichts mehr ändern, bis die Lehrkraft es zurückgibt.')) return;
     await save();
     try {
-      await api(`/copies/${copyId}/submit`, { body: {} });
-      status = 'abgegeben';
-      data.submittedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
-      toast('Abgegeben.');
-      renderToolbar();
-      buildPages();
+      const r = await api(`/copies/${copyId}/submit`, { body: {} });
+      toast(r.maxScore ? `Abgegeben – ${fmtNum(r.score)} von ${fmtNum(r.maxScore)} Punkten richtig.` : 'Abgegeben.');
+      await reopen();
     } catch (e) {
       toast(e.message, true);
     }
@@ -320,6 +347,10 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
   async function acceptUpdate() {
     await save();
     await api(`/copies/${copyId}/accept-update`, { body: {} });
+    await reopen();
+  }
+
+  async function reopen() {
     const old = teardown;
     await old();
     root.replaceChildren();
@@ -328,6 +359,7 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
 
   // ---------- Seiten ----------
   let pdfDoc = null;
+  let loadingTask = null;
   const rendered = new Map(); // Seite -> {scale, canvas}
   const pageEls = []; // {wrap, ink, live, texts}
 
@@ -407,11 +439,13 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
       const ink = h('canvas', { class: 'ink' });
       const live = h('canvas', { class: 'ink', style: 'pointer-events:none' });
       const texts = h('div', { class: 'texts' });
-      wrap.append(notes, notesLabel, ink, live, texts);
-      pageEls[i] = { wrap, notes, notesLabel, ink, live, texts };
+      const fieldBox = h('div', { class: 'fields' });
+      wrap.append(notes, notesLabel, ink, live, texts, fieldBox);
+      pageEls[i] = { wrap, notes, notesLabel, ink, live, texts, fieldBox };
       attachPointer(i, ink);
       layoutPage(i);
       renderTexts(i);
+      renderFields(i);
       $pages.append(wrap);
     }
     if (isBlank && editable() && role === 'student') {
@@ -500,6 +534,54 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
     if (ta.isConnected) autosize(ta);
     else requestAnimationFrame(() => autosize(ta));
     return ta;
+  }
+
+  function renderFields(i) {
+    const box = pageEls[i]?.fieldBox;
+    if (!box) return;
+    box.replaceChildren();
+    const canAnswer = role === 'student' && editable();
+    for (const f of fields.filter((x) => x.page === i)) {
+      const ok = results ? results[f.id] : undefined;
+      const wrap = h('div', {
+        class: `field ${f.type}${ok === true ? ' ok' : ok === false ? ' bad' : ''}`,
+        style: `left:${f.x * scale}px;top:${f.y * scale}px;width:${f.w * scale}px;height:${f.h * scale}px`,
+      });
+      const fontSize = Math.max(9, Math.min(14, f.h * 0.6)) * scale;
+      let input;
+      if (f.type === 'check') {
+        input = h('input', { type: 'checkbox', disabled: !canAnswer, style: `width:${Math.min(f.w, f.h) * 0.7 * scale}px;height:${Math.min(f.w, f.h) * 0.7 * scale}px` });
+        input.checked = !!answersRef()[f.id];
+        input.addEventListener('change', () => {
+          answersRef()[f.id] = input.checked;
+          scheduleSave();
+        });
+      } else {
+        input = h(f.type === 'frei' ? 'textarea' : 'input', {
+          type: f.type === 'frei' ? null : 'text',
+          inputmode: f.type === 'zahl' ? 'decimal' : null,
+          autocomplete: 'off',
+          spellcheck: 'false',
+          readonly: !canAnswer,
+          placeholder: canAnswer ? (f.type === 'zahl' ? (f.unit ? `Zahl (${f.unit})` : 'Zahl') : '') : null,
+          style: `font-size:${fontSize}px`,
+        });
+        input.value = answersRef()[f.id] ?? '';
+        input.addEventListener('input', () => {
+          answersRef()[f.id] = input.value;
+          scheduleSave();
+        });
+      }
+      wrap.append(input);
+      if (ok === true || ok === false) wrap.append(h('span', { class: 'mark' }, ok ? '✓' : '✗'));
+      if (showSolutions && f.type === 'check') {
+        // Ankreuzfeld: magentafarbener Rahmen = muss angekreuzt sein
+        if (f.expected) wrap.classList.add('expected');
+      } else if (showSolutions && f.solution) {
+        wrap.append(h('span', { class: 'solution', style: `font-size:${Math.max(11, 11 * scale)}px` }, f.solution));
+      }
+      box.append(wrap);
+    }
   }
 
   function updateTextboxes() {
@@ -632,7 +714,8 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
   // ---------- Start ----------
   if (data.pdfUrl) {
     const pdfjs = await loadPdfjs();
-    pdfDoc = await pdfjs.getDocument({ url: data.pdfUrl, withCredentials: true }).promise;
+    loadingTask = pdfjs.getDocument({ url: data.pdfUrl, withCredentials: true });
+    pdfDoc = await loadingTask.promise;
   }
   const avail = Math.max(320, $pages.clientWidth - 70);
   scale = Math.min(1.8, Math.max(0.5, avail / (pages[0].w + DEFAULT_NOTES)));
@@ -644,8 +727,77 @@ export async function openViewer(root, copyId, { me, api, h, toast, crumbs, fmt 
     window.removeEventListener('keydown', onKey);
     clearTimeout(retryTimer);
     if (dirty) await save();
-    if (pdfDoc) pdfDoc.destroy();
+    if (loadingTask) await loadingTask.destroy().catch(() => {});
     return true;
   };
   return () => teardown();
+}
+
+// ---------- Webapp im Notizbuch ----------
+async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
+  const copyId = data.id;
+  crumbs(
+    { label: 'Heft', href: `#/klasse/${data.classId}` },
+    { label: data.role === 'teacher' ? `${data.sheet.title} – ${data.studentName}` : data.sheet.title }
+  );
+  const $bar = h('div', { class: 'toolbar' });
+  const $banner = h('div');
+  const $frame = h('div', { class: 'webapp-frame' });
+  root.replaceChildren(h('div', { class: 'viewer' }, $bar, $banner, $frame));
+
+  function renderBar() {
+    const scoreText = data.score != null ? `${fmtNum(data.score)}${data.maxScore != null ? '/' + fmtNum(data.maxScore) : ''} Punkte` : 'noch kein Ergebnis';
+    $bar.replaceChildren(
+      h('div', { class: 'group' },
+        h('a', { href: `#/klasse/${data.classId}`, title: 'Zurück zum Heft' }, '←'),
+        h('span', { class: 'title' }, data.sheet.title),
+        data.role === 'teacher' ? h('span', { class: 'muted small' }, data.studentName) : null,
+        h('span', { class: `badge ${data.status}` }, data.status),
+        h('span', { class: 'badge points' }, scoreText)),
+      h('div', { class: 'group' },
+        h('button', { onclick: launch, title: 'App neu laden' }, '↻ Neu laden'),
+        data.resultAt ? h('span', { class: 'small muted' }, `Ergebnis vom ${fmt(data.resultAt)}`) : null)
+    );
+    $banner.replaceChildren(
+      data.role === 'teacher'
+        ? h('div', { class: 'banner info' }, 'Vorschau als Lehrkraft – deine Ergebnisse werden nicht gespeichert.')
+        : ''
+    );
+  }
+
+  async function launch() {
+    try {
+      const r = await api(`/copies/${copyId}/launch`);
+      $frame.replaceChildren(h('iframe', { src: r.url, title: r.app.name, allow: 'fullscreen; clipboard-write', referrerpolicy: 'no-referrer' }));
+    } catch (e) {
+      $frame.replaceChildren(h('div', { class: 'card', style: 'margin:1.5rem' }, h('p', { class: 'error' }, e.message)));
+    }
+  }
+
+  renderBar();
+  await launch();
+  // Ergebnis und Status aktualisieren: sofort, wenn die App {type:'heft-result'} meldet, sonst alle 10 s
+  const refresh = async () => {
+    try {
+      const d = await api(`/copies/${copyId}`);
+      if (d.score !== data.score || d.status !== data.status) {
+        const won = d.score !== data.score;
+        data = d;
+        renderBar();
+        if (won && data.role === 'student') toast('Ergebnis gespeichert.');
+      }
+    } catch {
+      /* ignorieren */
+    }
+  };
+  const timer = setInterval(refresh, 10000);
+  const onMessage = (e) => {
+    if (e.data && e.data.type === 'heft-result') setTimeout(refresh, 300);
+  };
+  window.addEventListener('message', onMessage);
+  return async () => {
+    clearInterval(timer);
+    window.removeEventListener('message', onMessage);
+    return true;
+  };
 }

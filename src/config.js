@@ -24,6 +24,13 @@ module.exports = {
   // Gotenberg wandelt PPTX/DOCX in PDF um.
   GOTENBERG_URL: process.env.GOTENBERG_URL || 'http://gotenberg:3000',
 
+  // Lösungsfarbe für die Selbstkontrolle in PowerPoint (RGB hex)
+  LOESUNGSFARBE: (process.env.LOESUNGSFARBE || 'FF00FF').replace('#', '').toUpperCase(),
+  // Öffentliche Adresse, unter der Webapps Ergebnisse zurückschicken (sonst aus der Anfrage ermittelt)
+  PUBLIC_URL: (process.env.PUBLIC_URL || '').replace(/\/$/, ''),
+  // Gültigkeit der Webapp-Tokens in Stunden
+  TOKEN_HOURS: Number(process.env.TOKEN_HOURS || 8),
+
   ADMIN_USER: process.env.ADMIN_USER || 'admin',
   // Startpasswort des Admins ist "lehrer" (nach dem ersten Login ändern)
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'lehrer',
