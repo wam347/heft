@@ -383,6 +383,8 @@ const step = (t) => console.log('✓', t);
   assert.equal((await teacher(`/api/sheets/${tFile.id}/download`, { raw: true })).buf.toString(), 'PKT-INHALT');
   const heftDl = await PDFDocument.load((await olena(`/api/classes/${cls.id}/heft.pdf`, { raw: true })).buf);
   assert.ok(heftDl.getPageCount() > 0);
+  const again = await teacher('/api/sync', { body: {} });
+  assert.equal(again.aktualisiert, 0, 'unveränderte Downloads werden nicht neu eingelesen');
   step('Downloads: .pkt und Ordner „Downloads“, Status beim Herunterladen, nicht im Heft-PDF');
 
   console.log(`\nAlle Tests bestanden. Export-Dateien: ${tmp}`);

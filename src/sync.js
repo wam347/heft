@@ -301,12 +301,13 @@ function importDownload(cls, section, buf, name, ext, relPath, commit) {
     db.prepare('UPDATE sheets SET removed = 0 WHERE id = ?').run(sheet.id);
   }
   const current = sheet.current_version_id ? db.prepare('SELECT * FROM versions WHERE id = ?').get(sheet.current_version_id) : null;
-  if (current && current.hash === hash && sheet.kind === 'file' && JSON.parse(current.meta_json || '{}').name !== name) return { changed: false, sheetId: sheet.id };
+  const dlName = `${stripNumber(base).trim() || base}${ext}`;
+  if (current && current.hash === hash && sheet.kind === 'file' && JSON.parse(current.meta_json || '{}').name === dlName) return { changed: false, sheetId: sheet.id };
   const stored = `${hash.slice(0, 40)}${ext.replace(/[^.\w-]/g, '')}`;
   const target = path.join(cfg.FILE_DIR, stored);
   if (!fs.existsSync(target)) fs.writeFileSync(target, buf);
   // Nummer vorne gehört nur zur Reihenfolge, nicht in den Dateinamen
-  const meta = { name: `${stripNumber(base).trim() || base}${ext}`, size: buf.length };
+  const meta = { name: dlName, size: buf.length };
   const versionId = db
     .prepare("INSERT INTO versions (sheet_id, hash, git_commit, pdf_file, pages_json, fields_json, meta_json) VALUES (?, ?, ?, ?, '[]', '[]', ?)")
     .run(sheet.id, hash, commit, stored, JSON.stringify(meta)).lastInsertRowid;
