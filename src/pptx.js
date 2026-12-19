@@ -55,22 +55,49 @@ function applyGroups(rect, groups) {
   return r;
 }
 
-function runColor(run) {
-  const rPr = child(run, NS.a, 'rPr');
-  const fill = child(rPr, NS.a, 'solidFill');
+// Farbe aus einem Element mit <a:solidFill><a:srgbClr val="..."/></a:solidFill> (direkt oder als Kind)
+function fillColor(el) {
+  const fill = child(el, NS.a, 'solidFill');
   const clr = child(fill, NS.a, 'srgbClr');
   return clr ? String(clr.getAttribute('val') || '').toUpperCase() : null;
 }
 
-function solutionText(sp, color) {
-  const tx = child(sp, NS.p, 'txBody');
+// Textfarbe eines Abschnitts: direkt am Text, sonst Absatz-, Textfeld- oder Formvorgabe
+function runColor(run, p, tx, sp) {
+  const direct = fillColor(child(run, NS.a, 'rPr'));
+  if (direct) return direct;
+  const pPr = child(p, NS.a, 'pPr');
+  const lvl = Number(pPr?.getAttribute('lvl') || 0) + 1;
+  const fromPara = fillColor(child(pPr, NS.a, 'defRPr'));
+  if (fromPara) return fromPara;
+  const fromList = fillColor(child(child(child(tx, NS.a, 'lstStyle'), NS.a, `lvl${lvl}pPr`), NS.a, 'defRPr'));
+  if (fromList) return fromList;
+  const fontRef = child(child(sp, NS.p, 'style'), NS.a, 'fontRef');
+  const clr = child(fontRef, NS.a, 'srgbClr');
+  return clr ? String(clr.getAttribute('val') || '').toUpperCase() : null;
+}
+
+// Lösungsfarbe mit etwas Toleranz (z. B. FF00FF, F0F, E600E6 …)
+function isSolutionColor(hex, color) {
+  if (!hex) return false;
+  if (hex === color) return true;
+  const rgb = (h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [r, g, b] = rgb(hex);
+  const [R, G, B] = rgb(color);
+  return Math.abs(r - R) + Math.abs(g - G) + Math.abs(b - B) <= 90;
+}
+
+function solutionText(sp, color, seenColors, txBody) {
+  const tx = txBody || child(sp, NS.p, 'txBody');
   if (!tx) return null;
   const parts = [];
   let found = false;
   for (const p of children(tx, NS.a, 'p')) {
     let line = '';
     for (const r of children(p, NS.a, 'r')) {
-      if (runColor(r) === color) {
+      const c = runColor(r, p, tx, sp);
+      if (c && seenColors) seenColors.add(c);
+      if (isSolutionColor(c, color)) {
         found = true;
         const t = child(r, NS.a, 't');
         line += t ? t.textContent : '';
@@ -79,6 +106,18 @@ function solutionText(sp, color) {
     if (line.trim()) parts.push(line.trim());
   }
   return found ? parts.join(' ').trim() : null;
+}
+
+// Entfernt Lösungs-Abschnitte aus einem Textkörper; true, wenn danach noch anderer Text übrig ist
+function stripSolutionRuns(tx, color, sp) {
+  let rest = false;
+  for (const p of children(tx, NS.a, 'p')) {
+    for (const r of children(p, NS.a, 'r')) {
+      if (isSolutionColor(runColor(r, p, tx, sp), color)) p.removeChild(r);
+      else if ((child(r, NS.a, 't')?.textContent || '').trim()) rest = true;
+    }
+  }
+  return rest;
 }
 
 function parseField(text) {
@@ -123,6 +162,7 @@ async function extractSolutions(buf, colorHex = 'FF00FF') {
 
   const fields = [];
   const warnings = [];
+  const seenColors = new Set();
   let page = 0;
   let changed = false;
   for (let i = 0; i < ids.length; i++) {
@@ -136,6 +176,7 @@ async function extractSolutions(buf, colorHex = 'FF00FF') {
     if (sld.getAttribute('show') === '0') continue; // ausgeblendete Folie kommt nicht ins PDF
     const tree = child(child(sld, NS.p, 'cSld'), NS.p, 'spTree');
     const toRemove = [];
+    let slideChanged = false;
 
     const walk = (parent, groups) => {
       for (let n = parent.firstChild; n; n = n.nextSibling) {
@@ -143,8 +184,49 @@ async function extractSolutions(buf, colorHex = 'FF00FF') {
         if (n.localName === 'grpSp') {
           const g = xfrmOf(n, 'grp');
           walk(n, g ? [...groups, g] : groups);
+        } else if (n.localName === 'graphicFrame') {
+          // Tabelle: Lösungstext in einer Zelle → Eingabefeld in der Größe der Zelle
+          const tbl = n.getElementsByTagNameNS(NS.a, 'tbl')[0];
+          const xf = child(n, NS.p, 'xfrm');
+          if (!tbl || !xf) continue;
+          const off = child(xf, NS.a, 'off');
+          const base = applyGroups(
+            { x: Number(off?.getAttribute('x') || 0), y: Number(off?.getAttribute('y') || 0), cx: 0, cy: 0 },
+            groups
+          );
+          const cols = children(child(tbl, NS.a, 'tblGrid'), NS.a, 'gridCol').map((c) => Number(c.getAttribute('w') || 0));
+          let rowY = 0;
+          let tableChanged = false;
+          for (const tr of children(tbl, NS.a, 'tr')) {
+            const rh = Number(tr.getAttribute('h') || 0);
+            let col = 0;
+            for (const tc of children(tr, NS.a, 'tc')) {
+              const span = Number(tc.getAttribute('gridSpan') || 1);
+              const colX = cols.slice(0, col).reduce((a, b) => a + b, 0);
+              const cw = cols.slice(col, col + span).reduce((a, b) => a + b, 0);
+              col += span;
+              if (tc.getAttribute('hMerge') === '1' || tc.getAttribute('vMerge') === '1') continue;
+              const tx = child(tc, NS.a, 'txBody');
+              if (!tx) continue;
+              const text = solutionText(tc, color, seenColors, tx);
+              if (text == null) continue;
+              stripSolutionRuns(tx, color, tc);
+              tableChanged = true;
+              fields.push({
+                id: `f${fields.length + 1}`,
+                page,
+                x: (base.x + colX) / EMU_PER_PT,
+                y: (base.y + rowY) / EMU_PER_PT,
+                w: cw / EMU_PER_PT,
+                h: rh / EMU_PER_PT,
+                ...parseField(text),
+              });
+            }
+            rowY += rh;
+          }
+          if (tableChanged) slideChanged = true;
         } else if (n.localName === 'sp') {
-          const text = solutionText(n, color);
+          const text = solutionText(n, color, seenColors);
           if (text == null) continue;
           const x = xfrmOf(n, 'sp');
           if (!x) {
@@ -161,12 +243,18 @@ async function extractSolutions(buf, colorHex = 'FF00FF') {
             h: r.cy / EMU_PER_PT,
             ...parseField(text),
           });
-          toRemove.push(n);
+          // Nur Lösung im Textfeld → ganzes Feld entfernen, sonst nur den Lösungstext
+          const tx = child(n, NS.p, 'txBody');
+          const probe = tx.cloneNode(true);
+          if (stripSolutionRuns(probe, color, n)) {
+            stripSolutionRuns(tx, color, n);
+            slideChanged = true;
+          } else toRemove.push(n);
         }
       }
     };
     if (tree) walk(tree, []);
-    if (toRemove.length) {
+    if (toRemove.length || slideChanged) {
       for (const n of toRemove) n.parentNode.removeChild(n);
       zip.file(path, new XMLSerializer().serializeToString(doc));
       changed = true;
@@ -174,6 +262,14 @@ async function extractSolutions(buf, colorHex = 'FF00FF') {
     page++;
   }
   const cleaned = changed ? await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }) : buf;
+  if (!fields.length) {
+    const others = [...seenColors].filter((c) => c !== '000000');
+    warnings.push(
+      `Keine Lösungsfelder gefunden (Lösungsfarbe ${color}).` +
+        (others.length ? ` Gefundene Textfarben: ${others.map((c) => '#' + c).join(', ')}.` : ' Im Text ist keine eigene Farbe eingestellt.') +
+        ' Tipp: Text markieren → Schriftfarbe → Weitere Farben → Hex FF00FF (bzw. RGB 255, 0, 255).'
+    );
+  }
   return { cleaned, fields, slideSize, warnings };
 }
 

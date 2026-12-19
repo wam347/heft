@@ -199,12 +199,15 @@ async function importFile(cls, section, fullPath, relPath, commit) {
   } else {
     let source = buf;
     let slideSize = null;
+    if (ext === '.ppt') {
+      log('warn', `${relPath}: Altes .ppt-Format – Selbstkontrolle geht nur mit .pptx (in PowerPoint „Speichern unter“ → .pptx).`);
+    }
     if (ext === '.pptx') {
       const r = await extractSolutions(buf, cfg.LOESUNGSFARBE);
       source = r.cleaned;
       fields = r.fields;
       slideSize = r.slideSize;
-      for (const w of r.warnings) log('warn', `${relPath}: ${w}`);
+      for (const w of r.warnings) log(r.fields.length ? 'warn' : 'info', `${relPath}: ${w}`);
     }
     pdfFile = `${hash}.pdf`;
     const target = path.join(cfg.PDF_DIR, pdfFile);

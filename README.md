@@ -71,8 +71,12 @@ Beim Abgleich wird das Textfeld aus dem Blatt entfernt und durch ein Eingabefeld
 | `[x]` / `[ ]` | Ankreuzfeld: muss angekreuzt bzw. leer sein (Textfeld über das Kästchen legen) |
 | `?Musterlösung` | Freitext ohne Prüfung, Lösung nach der Abgabe aufdeckbar |
 
-Die Farbe muss direkt am Text eingestellt sein (nicht über eine Designfarbe); eine andere Farbe lässt sich mit
-`LOESUNGSFARBE` festlegen. Ein Beispiel liegt in `beispiel-material/TAI11/01_LF2 Betriebssysteme/`.
+So stellst du die Farbe ein: Text markieren → Schriftfarbe → *Weitere Farben* → *Benutzerdefiniert* → Hex `FF00FF`
+(bzw. RGB 255, 0, 255). Ähnliche Magenta-Töne werden auch erkannt, Designfarben nicht. Lösungen dürfen auch in
+**Tabellenzellen** stehen (das Eingabefeld bekommt dann die Größe der Zelle). Am besten steht die Lösung in einem
+eigenen Textfeld; steht sie zusammen mit anderem Text in einem Feld, bleibt der andere Text erhalten.
+Findet der Abgleich keine Lösungsfelder, steht im Protokoll (Reiter *Material*), welche Textfarben in der Datei
+vorkommen. Eine andere Lösungsfarbe lässt sich mit `LOESUNGSFARBE` festlegen. Ein Beispiel liegt in `beispiel-material/TAI11/01_LF2 Betriebssysteme/`.
 
 ### Webapps
 
