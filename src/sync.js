@@ -29,7 +29,8 @@ function log(level, message) {
 
 function run(cmd, args, opts = {}) {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { timeout: 120e3, ...opts }, (err, stdout, stderr) => {
+    // GIT_TERMINAL_PROMPT=0: nie nach einem Passwort fragen, sondern sofort mit Fehler abbrechen
+    execFile(cmd, args, { timeout: 120e3, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, ...opts }, (err, stdout, stderr) => {
       if (err) reject(new Error((stderr || err.message).trim()));
       else resolve(stdout.trim());
     });
@@ -51,16 +52,26 @@ function isTeacherFolder(folder) {
   return /^_?lehrer/i.test(folder);
 }
 
+// Token ohne Benutzernamen (https://TOKEN@github.com/…) → https://x-access-token:TOKEN@github.com/…
+function repoUrl() {
+  return cfg.MATERIAL_REPO_URL.replace(/^(https?:\/\/)([^:@/]+)@/i, (m, proto, user) =>
+    /^(github_pat_|gh[pousr]_)/.test(user) ? `${proto}x-access-token:${user}@` : m
+  );
+}
+
 async function updateRepo() {
   if (!cfg.MATERIAL_REPO_URL) return null;
+  const url = repoUrl();
   const gitDir = path.join(cfg.MATERIAL_DIR, '.git');
   if (!fs.existsSync(gitDir)) {
     fs.mkdirSync(path.dirname(cfg.MATERIAL_DIR), { recursive: true });
     if (fs.existsSync(cfg.MATERIAL_DIR) && fs.readdirSync(cfg.MATERIAL_DIR).length) {
       throw new Error(`Ordner ${cfg.MATERIAL_DIR} ist nicht leer und kein git-Repo.`);
     }
-    await run('git', ['clone', '--depth', '1', '-b', cfg.MATERIAL_BRANCH, cfg.MATERIAL_REPO_URL, cfg.MATERIAL_DIR]);
+    await run('git', ['clone', '--depth', '1', '-b', cfg.MATERIAL_BRANCH, url, cfg.MATERIAL_DIR]);
   } else {
+    // Adresse jedes Mal setzen: ein neuer Token in MATERIAL_REPO_URL gilt damit sofort
+    await run('git', ['-C', cfg.MATERIAL_DIR, 'remote', 'set-url', 'origin', url]);
     await run('git', ['-C', cfg.MATERIAL_DIR, 'fetch', '--depth', '1', 'origin', cfg.MATERIAL_BRANCH]);
     await run('git', ['-C', cfg.MATERIAL_DIR, 'reset', '--hard', `origin/${cfg.MATERIAL_BRANCH}`]);
   }
