@@ -676,7 +676,26 @@ async function materialView(cls) {
       btn.textContent = 'Jetzt abgleichen';
     }
   } }, 'Jetzt abgleichen');
+  // Admin: Blätter, die nicht mehr im Material-Repo liegen, endgültig löschen
+  let removedCard = null;
+  if (me.role === 'admin') {
+    const rem = (await api('/sync/removed')).items;
+    if (rem.length) {
+      const worked = rem.reduce((n, r) => n + r.worked, 0);
+      removedCard = h('div', { class: 'card' },
+        h('h3', { style: 'margin-top:0' }, `Nicht mehr im Material (${rem.length})`),
+        h('p', { class: 'muted small' }, 'Diese Blätter liegen nicht mehr im Material-Repo. Schüler sehen sie nur noch, wenn sie schon daran gearbeitet haben.'),
+        h('ul', { class: 'small', style: 'max-height:12rem;overflow:auto' }, rem.map((r) => h('li', {}, `${r.className}: ${r.path}`, r.worked ? h('b', {}, ` – ${r.worked} mit Schülerarbeit`) : null))),
+        h('button', { class: 'danger', onclick: async () => {
+          if (!confirm(`${rem.length} Blätter endgültig löschen?${worked ? ` Dabei gehen ${worked} bearbeitete Schülerkopien verloren.` : ''} Das lässt sich nicht rückgängig machen.`)) return;
+          const r = await api('/sync/purge', { body: {} });
+          toast(`${r.deleted} Blätter gelöscht.`);
+          removedCard.remove();
+        } }, '🗑️ Endgültig löschen'));
+    }
+  }
   return h('div', {},
+    removedCard,
     h('div', { class: 'card' },
       h('div', { class: 'row' }, btn, h('span', { class: 'muted small' },
         info.repo ? `Repo: ${info.repo}` : `Lokaler Ordner: ${info.dir}`,

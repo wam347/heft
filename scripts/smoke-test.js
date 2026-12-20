@@ -441,6 +441,19 @@ const step = (t) => console.log('✓', t);
   assert.equal((await olena(`/api/copies/${exCopy.copyId}`)).status, 'abgegeben', 'wieder eingeblendet');
   step('Prüfungen: unsichtbar bis Start, Heft gesperrt, einsammeln, ZIP, Freigabe');
 
+  // Aus dem Material entfernt: unbearbeitete Kopien verschwinden, Admin kann endgültig löschen
+  fs.rmSync(path.join(material, 'TAI11', '01_LF2 Betriebssysteme', '02_Partitionierung.pdf'));
+  await teacher('/api/sync', { body: {} });
+  const titlesAfter = (await olena(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items.map((i) => i.title));
+  assert.ok(!titlesAfter.includes('Partitionierung'), 'unbearbeitetes entferntes Blatt weg');
+  const remList = await admin('/api/sync/removed');
+  assert.ok(remList.items.some((r) => r.path.endsWith('02_Partitionierung.pdf')));
+  const purged = await admin('/api/sync/purge', { body: {} });
+  assert.ok(purged.deleted >= 1);
+  assert.equal((await admin('/api/sync/removed')).items.length, 0);
+  assert.equal((await teacher('/api/sync/purge', { body: {} })).code, 403, 'nur Admin');
+  step('Entfernte Blätter: ausgeblendet, endgültig löschen (Admin)');
+
   console.log(`\nAlle Tests bestanden. Export-Dateien: ${tmp}`);
   server.kill();
   if (gotenberg) gotenberg.close();

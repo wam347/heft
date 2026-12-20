@@ -338,9 +338,13 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
       items = db
         .prepare(
           `SELECT c.id AS copyId, s.id, s.title, s.kind, c.status, c.update_available AS updateAvailable, c.score, c.max_score AS maxScore,
-                  c.submitted_at AS submittedAt, c.corrected_at AS correctedAt
+                  c.submitted_at AS submittedAt, c.corrected_at AS correctedAt, s.removed
            FROM copies c JOIN sheets s ON s.id = c.sheet_id
-           WHERE s.section_id = ? AND c.student_id = ? ORDER BY s.sort, s.id`
+           WHERE s.section_id = ? AND c.student_id = ?
+             -- aus dem Material entfernte Blätter nur zeigen, wenn der Schüler schon daran gearbeitet hat
+             AND (s.removed = 0 OR c.status != 'offen'
+                  OR EXISTS (SELECT 1 FROM layers l WHERE l.copy_id = c.id AND length(l.data) > 60))
+           ORDER BY s.sort, s.id`
         )
         .all(sec.id, req.user.id);
     }
@@ -715,6 +719,36 @@ api.delete('/webapps/:key', auth.requireAdmin, (req, res) => {
 // ---------- Material-Abgleich ----------
 api.post('/sync', auth.requireTeacher, async (_req, res) => {
   res.json(await sync.syncAll());
+});
+
+// Aus dem Material entfernte Blätter endgültig löschen (samt Schülerkopien). Nur Admin.
+api.get('/sync/removed', auth.requireTeacher, (req, res) => {
+  if (req.user.role !== 'admin') return res.json({ items: [] });
+  res.json({
+    items: db
+      .prepare(
+        `SELECT s.id, s.path, s.title, c.name AS className,
+           (SELECT COUNT(*) FROM copies k WHERE k.sheet_id = s.id AND (k.status != 'offen'
+              OR EXISTS (SELECT 1 FROM layers l WHERE l.copy_id = k.id AND length(l.data) > 60))) AS worked
+         FROM sheets s JOIN classes c ON c.id = s.class_id WHERE s.removed = 1 AND s.kind != 'blank' ORDER BY s.path`
+      )
+      .all(),
+  });
+});
+
+api.post('/sync/purge', auth.requireAdmin, (req, res) => {
+  const ids = db.prepare("SELECT id FROM sheets WHERE removed = 1 AND kind != 'blank'").all().map((r) => r.id);
+  const del = db.transaction(() => {
+    for (const id of ids) {
+      db.prepare('UPDATE boards SET version_id = NULL WHERE version_id IN (SELECT id FROM versions WHERE sheet_id = ?)').run(id);
+      db.prepare('UPDATE copies SET version_id = NULL WHERE sheet_id = ?').run(id);
+      db.prepare('DELETE FROM sheets WHERE id = ?').run(id);
+    }
+    // leere Abschnitte (keine Blätter mehr) aufräumen
+    db.prepare("DELETE FROM sections WHERE area != 'eigene' AND NOT EXISTS (SELECT 1 FROM sheets s WHERE s.section_id = sections.id)").run();
+  });
+  del();
+  res.json({ ok: true, deleted: ids.length });
 });
 
 api.get('/sync/log', auth.requireTeacher, (_req, res) => {
