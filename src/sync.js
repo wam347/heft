@@ -190,6 +190,7 @@ function distributeSheet(sheetId) {
       db.prepare("INSERT INTO events (copy_id, to_status) VALUES (?, 'offen')").run(id);
       created++;
     } else if (copy.version_id !== sheet.current_version_id) {
+      if (healCopyVersion(copy, sheet)) continue;
       const hasInk = db.prepare("SELECT 1 FROM layers WHERE copy_id = ? AND kind = 'student'").get(copy.id);
       if (copy.status === 'offen' && !hasInk) {
         // Noch nicht angefangen: neue Version automatisch übernehmen.
@@ -200,6 +201,20 @@ function distributeSheet(sheetId) {
     }
   }
   return created;
+}
+
+// Hängt eine Kopie noch an einer Version anderer Art (z. B. war die Datei vorher ein Download und ist jetzt ein
+// Arbeitsblatt), wird sie sofort umgestellt – auf der alten Version gibt es nichts, was verloren gehen könnte.
+function healCopyVersion(copy, sheet) {
+  if (!copy || !sheet || !copy.version_id || copy.version_id === sheet.current_version_id || !sheet.current_version_id) return false;
+  const old = db.prepare('SELECT pages_json, pdf_file FROM versions WHERE id = ?').get(copy.version_id);
+  const wasDownload = !old || old.pages_json === '[]' || !old.pdf_file || !String(old.pdf_file).toLowerCase().endsWith('.pdf');
+  if (sheet.kind === 'pdf' && wasDownload) {
+    db.prepare('UPDATE copies SET version_id = ?, update_available = 0 WHERE id = ?').run(sheet.current_version_id, copy.id);
+    copy.version_id = sheet.current_version_id;
+    return true;
+  }
+  return false;
 }
 
 // Neuer Schüler in einer Klasse: alle vorhandenen Blätter verteilen.
@@ -511,4 +526,4 @@ async function solutionPdf(sheetId) {
   return pdf;
 }
 
-module.exports = { hideSecrets, syncAll, startTimer, distributeSheet, distributeToClass, verifyWebhook, log, solutionPdf };
+module.exports = { hideSecrets, syncAll, startTimer, distributeSheet, distributeToClass, verifyWebhook, log, solutionPdf, healCopyVersion };

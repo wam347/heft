@@ -572,12 +572,15 @@ api.get('/sheets/:id/file.pdf', auth.requireTeacher, (req, res) => {
     .prepare('SELECT s.class_id, v.pdf_file FROM sheets s JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
     .get(Number(req.params.id));
   if (!row || !auth.teachesClass(req.user, row.class_id)) return bad(res, 404, 'Nicht gefunden.');
-  res.sendFile(path.join(cfg.PDF_DIR, row.pdf_file));
+  const file = row.pdf_file ? path.join(cfg.PDF_DIR, row.pdf_file) : null;
+  if (!file || !fs.existsSync(file)) return bad(res, 404, 'Kein PDF zu diesem Blatt.');
+  res.sendFile(file);
 });
 
 // ---------- Schülerkopien ----------
 function copyOr404(req, res) {
   const { copy, role, blocked } = auth.copyAccess(req.user, Number(req.params.id));
+  if (copy) sync.healCopyVersion(copy, db.prepare('SELECT * FROM sheets WHERE id = ?').get(copy.sheet_id));
   if (!copy) {
     if (blocked) bad(res, 403, blocked);
     else bad(res, 404, 'Blatt nicht gefunden.');
@@ -683,8 +686,9 @@ api.get('/copies/:id/file.pdf', auth.requireUser, (req, res) => {
   const { copy } = copyOr404(req, res);
   if (!copy) return;
   const v = db.prepare('SELECT pdf_file FROM versions WHERE id = ?').get(copy.version_id);
-  if (!v) return bad(res, 404, 'Kein PDF.');
-  res.sendFile(path.join(cfg.PDF_DIR, v.pdf_file));
+  const file = v && v.pdf_file ? path.join(cfg.PDF_DIR, v.pdf_file) : null;
+  if (!file || !fs.existsSync(file)) return bad(res, 404, 'Kein PDF zu diesem Blatt.');
+  res.sendFile(file);
 });
 
 function validLayer(data) {

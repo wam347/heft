@@ -418,6 +418,14 @@ const step = (t) => console.log('✓', t);
     const [hw, hz, hn] = byY.filter((f) => f.type !== 'check');
     const [c1, c2] = byY.filter((f) => f.type === 'check');
     const hAns = { [hw.id]: 'überdruck', [hz.id]: '1,013', [hn.id]: '-0,6 bar', [c1.id]: true, [c2.id]: false, [hc.fields.find((f) => f.type === 'zahl' && f.page === 1).id]: '600000' };
+    // Früher als Download eingelesen (alte Version, Schüler hatte schon geladen): Kopie stellt sich selbst um
+    {
+      const sdb = new (require('better-sqlite3'))(path.join(tmp, 'data', 'heft.sqlite'));
+      const vid = sdb.prepare("INSERT INTO versions (sheet_id, hash, git_commit, pdf_file, pages_json, fields_json, meta_json) VALUES (?, 'alt', '', 'alt.html', '[]', '[]', '{}')").run(hItem.id).lastInsertRowid;
+      sdb.prepare("UPDATE copies SET version_id = ?, status = 'begonnen' WHERE id = ?").run(vid, hItem.copyId);
+      sdb.close();
+      assert.equal((await olena(`/api/copies/${hItem.copyId}/file.pdf`, { raw: true })).status, 200, 'PDF nach Umstellung von Download auf Blatt');
+    }
     // eigenes Browserfenster: ohne Lösungen, Eingaben landen im Heft
     assert.ok(hItem.html, 'Notizbuch kennt das HTML-Fenster');
     const win = (await olena(`/api/copies/${hItem.copyId}/sheet.html`, { raw: true })).buf.toString();
