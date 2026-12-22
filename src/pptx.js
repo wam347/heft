@@ -500,7 +500,8 @@ async function extractSolutions(buf, colorHex = 'FF0000') {
 }
 
 // ---------- Auswertung ----------
-const norm = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '');
+// Leerzeichen egal; Minus-/Malzeichen in jeder Schreibweise (− – - bzw. · × *)
+const norm = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '').replace(/[−–—]/g, '-').replace(/[·×⋅]/g, '*');
 
 function checkField(field, answer) {
   switch (field.type) {
@@ -541,7 +542,7 @@ function evaluate(fields, answers = {}) {
 
 // Lösungen für Schüler vor der Abgabe entfernen.
 function publicFields(fields) {
-  return fields.map(({ id, page, x, y, w, h, type, points, unit }) => ({ id, page, x, y, w, h, type, points, unit }));
+  return fields.map(({ id, page, x, y, w, h, type, points, unit, lh }) => ({ id, page, x, y, w, h, type, points, unit, lh }));
 }
 
 module.exports = { extractSolutions, placeFieldsFromPdf, parseField, evaluate, checkField, publicFields };

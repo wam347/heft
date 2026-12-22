@@ -201,7 +201,7 @@ function drawFields(page, pageIndex, fields, answers, results, pageH, font) {
   for (const f of fields.filter((x) => x.page === pageIndex)) {
     const a = answers[f.id];
     const ok = results ? results[f.id] : undefined;
-    const size = Math.max(8, Math.min(13, f.h * 0.6));
+    const size = f.lh ? Math.min(13, f.lh * 0.55) : Math.max(8, Math.min(13, f.h * 0.6));
     if (f.type === 'check') {
       const cx = f.x + f.w / 2;
       const cy = pageH - (f.y + f.h / 2);
@@ -210,7 +210,9 @@ function drawFields(page, pageIndex, fields, answers, results, pageH, font) {
       const lines = String(a).split('\n');
       lines.forEach((line, k) => {
         if (!line) return;
-        page.drawText(line, { x: f.x + 3, y: pageH - (f.y + 3 + size * 0.95 + k * size * LINE), size, font, color: blue, maxWidth: f.w });
+        // Schreiblinien: jede Zeile knapp über ihre Linie
+        const y = f.lh ? f.y + (k + 1) * f.lh - f.lh * 0.28 : f.y + 3 + size * 0.95 + k * size * LINE;
+        page.drawText(line, { x: f.x + 3, y: pageH - y, size, font, color: blue, maxWidth: f.w });
       });
     }
     if (ok === true || ok === false) {

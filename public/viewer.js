@@ -965,7 +965,9 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
         class: `field ${f.type}${ok === true ? ' ok' : ok === false ? ' bad' : ''}`,
         style: `left:${f.x * scale}px;top:${f.y * scale}px;width:${f.w * scale}px;height:${f.h * scale}px`,
       });
-      const fontSize = Math.max(9, Math.min(14, f.h * 0.6)) * scale;
+      // Schreiblinien (HTML-Blätter): Text genau auf die Linien setzen
+      const fontSize = (f.lh ? Math.min(14, f.lh * 0.55) : Math.max(9, Math.min(14, f.h * 0.6))) * scale;
+      const lineStyle = f.lh ? `;line-height:${f.lh * scale}px;padding-top:0;padding-bottom:0` : '';
       let input;
       if (f.type === 'check') {
         input = h('input', { type: 'checkbox', disabled: !canAnswer, style: `width:${Math.min(f.w, f.h) * 0.7 * scale}px;height:${Math.min(f.w, f.h) * 0.7 * scale}px` });
@@ -983,7 +985,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
           spellcheck: 'false',
           readonly: !canAnswer,
           placeholder: canAnswer && f.type === 'zahl' && f.unit ? f.unit : null,
-          style: `font-size:${fontSize}px`,
+          style: `font-size:${fontSize}px${lineStyle}`,
         });
         input.value = answersRef()[f.id] ?? '';
         input.addEventListener('input', () => {
@@ -999,9 +1001,10 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
       } else if (showSolutions && f.solution) {
         // Lösung im Feld selbst anzeigen, damit nichts in die Nachbarzeilen ragt
         if (f.type === 'frei') {
-          const sol = h('div', { class: 'solution inside' }, f.solution);
+          const sol = h('div', { class: `solution inside${f.lh ? ' lined' : ''}`, style: f.lh ? `line-height:${f.lh * scale}px` : null }, f.solution);
           wrap.append(sol);
-          fitText(sol, Math.min(12 * scale, f.h * scale * 0.45));
+          if (f.lh) sol.style.fontSize = `${fontSize}px`;
+          else fitText(sol, Math.min(12 * scale, f.h * scale * 0.45));
         } else {
           const size = Math.max(8, Math.min(11 * scale, f.h * scale * 0.42));
           wrap.append(h('span', { class: 'solution badge', style: `font-size:${size}px` }, f.solution));

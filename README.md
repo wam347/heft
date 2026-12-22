@@ -165,6 +165,21 @@ eigenen Textfeld; steht sie zusammen mit anderem Text in einem Feld, bleibt der 
 Findet der Abgleich keine Lösungsfelder, steht im Protokoll (Reiter *Material*), welche Textfarben in der Datei
 vorkommen. Eine andere Lösungsfarbe lässt sich mit `LOESUNGSFARBE` festlegen. Ein Beispiel liegt in `beispiel-material/TAI11/01_LF2 Betriebssysteme/`.
 
+### HTML-Arbeitsblätter (mit Claude erstellt)
+
+Eine `.html`-Datei mit A4-Seiten (`<section class="page">`) wird wie ein PDF-Blatt eingelesen. Gotenberg (Chromium)
+druckt die leeren Seiten. Die Lösungen stecken schon in der Datei, das Heft macht daraus die Selbstkontrolle:
+
+- `data-k="…"` (Base64) an Eingabefeldern und Schreibzeilen → Lösungsfeld. Wörter und Zahlen werden geprüft,
+  Formeln und Rechenwege kann man nach der Abgabe nur aufdecken. Schreibzeilen behalten ihren Zeilenabstand.
+- `data-solcb="1"` / `"0"` an Ankreuzfeldern → muss angekreuzt / darf nicht angekreuzt sein.
+- Regler, Werkzeugleiste und alles mit `noprint` fallen weg. Name und Datum im Kopf bleiben freie Schreibfläche.
+
+Gotenberg muss das normale Image `gotenberg/gotenberg:8` sein (mit Chromium), nicht die `-libreoffice`-Variante.
+
+**Lösungsdateien:** Endet ein Dateiname auf `Lösung` oder `Lösungen` (z. B. `Druck_Kolbenkräfte_Lösung.pdf`), kommt die
+Datei automatisch in den Lehrerbereich desselben Ordners. Schüler sehen sie nie.
+
 ### Webapps
 
 Eine Datei `Name.webapp` im Abschnitt bindet eine eigene App ein (Anleitung: [WEBAPPS.md](WEBAPPS.md)):

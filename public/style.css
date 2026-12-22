@@ -201,7 +201,8 @@ body.viewing { overflow: hidden; overscroll-behavior: none; }
   background: rgba(255, 238, 238, .95); color: #c00000; border: 1px solid #f0a8a8; border-radius: 3px;
   line-height: 1.2; white-space: pre-wrap; overflow: hidden;
 }
-.field .solution.inside { inset: 1px; padding: 2px 5px; display: flex; align-items: center; }
+.field .solution.inside { inset: 1px; padding: 2px 5px; display: flex; align-items: center; white-space: pre-line; }
+.field .solution.inside.lined { display: block; padding-top: 0; padding-bottom: 0; overflow: hidden; }
 .field .solution.badge { right: 2px; bottom: 2px; max-width: calc(100% - 4px); padding: 0 4px; white-space: nowrap; text-overflow: ellipsis; }
 .badge.points { background: #efe6ff; }
 

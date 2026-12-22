@@ -1,4 +1,4 @@
-// Nur für Tests: ahmt die Gotenberg-Schnittstelle /forms/libreoffice/convert mit einem lokalen LibreOffice nach.
+// Nur für Tests: ahmt Gotenberg nach (/forms/libreoffice/convert mit LibreOffice, /forms/chromium/convert/html mit Chrome).
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
@@ -7,7 +7,8 @@ const { execFile } = require('child_process');
 
 function start(port) {
   const server = http.createServer(async (req, res) => {
-    if (req.method !== 'POST' || req.url !== '/forms/libreoffice/convert') {
+    const chromium = req.url === '/forms/chromium/convert/html';
+    if (req.method !== 'POST' || (req.url !== '/forms/libreoffice/convert' && !chromium)) {
       res.writeHead(404).end();
       return;
     }
@@ -18,6 +19,16 @@ function start(port) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gotenberg-'));
     const input = path.join(dir, file.name);
     fs.writeFileSync(input, Buffer.from(await file.arrayBuffer()));
+    if (chromium) {
+      const out = path.join(dir, 'out.pdf');
+      const chrome = process.env.CHROME_BIN || 'google-chrome';
+      execFile(chrome, ['--headless', '--no-sandbox', '--disable-gpu', '--no-pdf-header-footer', '--virtual-time-budget=2000', `--print-to-pdf=${out}`, `file://${input}`], { timeout: 120e3 }, (err) => {
+        if (err || !fs.existsSync(out)) return res.writeHead(500).end(String(err));
+        res.writeHead(200, { 'content-type': 'application/pdf' }).end(fs.readFileSync(out));
+        fs.rmSync(dir, { recursive: true, force: true });
+      });
+      return;
+    }
     execFile('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', dir, input], { timeout: 120e3 }, (err) => {
       const out = input.replace(/\.[^.]+$/, '.pdf');
       if (err || !fs.existsSync(out)) {

@@ -387,6 +387,44 @@ const step = (t) => console.log('✓', t);
   assert.equal(again.aktualisiert, 0, 'unveränderte Downloads werden nicht neu eingelesen');
   step('Downloads: .pkt und Ordner „Downloads“, Status beim Herunterladen, nicht im Heft-PDF');
 
+  // HTML-Arbeitsblatt mit versteckten Lösungen (data-k Base64, data-solcb) + Lösungs-PDF für Lehrkräfte
+  if (process.env.GOTENBERG_URL || require('child_process').spawnSync(process.env.CHROME_BIN || 'google-chrome', ['--version']).status === 0) {
+    const hdir = path.join(material, 'TAI11', '07_LF6 Druck');
+    fs.mkdirSync(hdir, { recursive: true });
+    const k = (t) => Buffer.from(t, 'utf8').toString('base64');
+    const pageCss = '.page{position:relative;width:210mm;height:297mm;padding:15mm;box-sizing:border-box;overflow:hidden}@page{size:A4;margin:0}body{margin:0}input.b{border:0;border-bottom:1px solid #000;width:30mm}textarea.ln{display:block;width:100%;height:24mm;line-height:8mm}';
+    fs.writeFileSync(path.join(hdir, '01_Druck Arbeitsblatt.html'), `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${pageCss}</style></head><body>
+      <section class="page"><p>Überdruck: <input class="b" data-k="${k('Überdruck (excedens = überschreitend)')}"></p>
+      <p>Normal-Luftdruck: <input class="b" data-k="${k('1,013 bar')}"> Unterdruck: <input class="b" data-k="${k('−0,6 bar')}"></p>
+      <label><input type="checkbox" data-solcb="1"> fährt aus</label> <label><input type="checkbox" data-solcb="0"> fährt ein</label></section>
+      <section class="page"><textarea class="ln" data-k="${k('a) pabs = 3 bar\\nb) weil der Luftdruck sinkt')}"></textarea><p>Pa: <input class="b" data-k="${k('600 000')}"></p></section>
+      <script>document.body.insertAdjacentHTML('beforeend','')</script></body></html>`);
+    fs.copyFileSync(path.join(tmp, 'blatt.pdf'), path.join(hdir, '01_Druck_Lösung.pdf'));
+    await teacher('/api/sync', { body: {} });
+    const nbH = await olena(`/api/classes/${cls.id}/notebook`);
+    const hItem = nbH.sections.flatMap((x) => x.items).find((i) => i.title === 'Druck Arbeitsblatt');
+    assert.ok(hItem, 'HTML-Blatt im Heft');
+    assert.ok(!nbH.sections.flatMap((x) => x.items).some((i) => /Lösung/.test(i.title)), 'Lösungs-PDF nicht bei Schülern');
+    const tSec = (await teacher(`/api/classes/${cls.id}/notebook`)).sections.find((x) => x.items.some((i) => /Lösung/.test(i.title)));
+    assert.ok(tSec && /Lehrerbereich/.test(tSec.title), `Lösung im Lehrerbereich (${tSec && tSec.title})`);
+    const hc = await olena(`/api/copies/${hItem.copyId}`);
+    assert.equal(hc.pages.length, 2);
+    assert.equal(hc.fields.length, 7);
+    assert.ok(hc.fields.every((f) => f.solution === undefined));
+    const ta = hc.fields.find((f) => f.type === 'frei');
+    assert.ok(ta.page === 1 && ta.lh > 20 && ta.h > 50, 'Schreibzeilen-Feld auf Seite 2');
+    const byY = hc.fields.filter((f) => f.page === 0).sort((a, b) => a.y - b.y || a.x - b.x);
+    assert.ok(byY.every((f) => f.x > 30 && f.x < 560 && f.y > 30 && f.y < 300), 'Felder liegen auf der Seite');
+    const [hw, hz, hn] = byY.filter((f) => f.type !== 'check');
+    const [c1, c2] = byY.filter((f) => f.type === 'check');
+    const hAns = { [hw.id]: 'überdruck', [hz.id]: '1,013', [hn.id]: '-0,6 bar', [c1.id]: true, [c2.id]: false, [hc.fields.find((f) => f.type === 'zahl' && f.page === 1).id]: '600000' };
+    await olena(`/api/copies/${hItem.copyId}/layer/student`, { method: 'PUT', body: { data: { pages: [], answers: hAns } } });
+    const hSub = await olena(`/api/copies/${hItem.copyId}/submit`, { body: {} });
+    assert.equal(hSub.maxScore, 6);
+    assert.equal(hSub.score, 6);
+    step('HTML-Arbeitsblatt: Seiten, Felder aus data-k, Auswertung 6/6; Lösungs-PDF nur im Lehrerbereich');
+  } else console.log('– HTML-Arbeitsblatt übersprungen (kein Chrome/Gotenberg)');
+
   // ---------- Prüfungen ----------
   const pdir = path.join(material, 'TAI11', '90_Prüfungen');
   fs.mkdirSync(pdir, { recursive: true });

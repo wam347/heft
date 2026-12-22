@@ -11,11 +11,15 @@ const { execFile } = require('child_process');
 const { PDFDocument } = require('pdf-lib');
 const db = require('./db');
 const { extractSolutions, placeFieldsFromPdf } = require('./pptx');
+const { extractHtmlSheet, placeHtmlFields } = require('./html');
 const cfg = require('./config');
 
 const PDF_EXT = ['.pdf'];
 const OFFICE_EXT = ['.pptx', '.ppt', '.docx', '.doc', '.odt', '.odp', '.xlsx', '.ods'];
 const WEBAPP_EXT = ['.webapp'];
+const HTML_EXT = ['.html', '.htm'];
+// "…_Lösung.pdf", "Lösungen.docx" usw.: nur für Lehrkräfte (kommt automatisch in den Lehrerbereich)
+const isSolutionFile = (file) => /(^|[\s_.-])l(ö|oe|o)sung(en)?$/i.test(path.basename(file.normalize('NFC'), path.extname(file)).trim());
 // Alle anderen Dateien (z. B. .pkt, .zip, .py) werden zum Download angeboten, ebenso alles in einem Ordner „Downloads“.
 const IGNORE_FILES = /^(\.|~\$|thumbs\.db$|desktop\.ini$|readme(\.md|\.txt)?$)/i;
 const MAX_DOWNLOAD = 200 * 1024 * 1024;
@@ -115,7 +119,16 @@ async function convertToPdf(file, buf) {
   if (!cfg.GOTENBERG_URL) throw new Error('GOTENBERG_URL fehlt – Office-Dateien können nicht umgewandelt werden.');
   const form = new FormData();
   form.append('files', new Blob([buf]), path.basename(file));
-  const res = await fetch(`${cfg.GOTENBERG_URL}/forms/libreoffice/convert`, { method: 'POST', body: form });
+  let url = `${cfg.GOTENBERG_URL}/forms/libreoffice/convert`;
+  if (HTML_EXT.includes(ext)) {
+    // HTML über Chromium: Datei muss index.html heißen; A4 ohne Ränder, Hintergründe (Schreiblinien) mitdrucken
+    form.delete('files');
+    form.append('files', new Blob([buf], { type: 'text/html' }), 'index.html');
+    for (const [k, v] of Object.entries({ paperWidth: '8.27', paperHeight: '11.69', marginTop: '0', marginBottom: '0', marginLeft: '0', marginRight: '0', printBackground: 'true', preferCssPageSize: 'true', emulatedMediaType: 'print', waitDelay: '1s' })) form.append(k, v);
+    url = `${cfg.GOTENBERG_URL}/forms/chromium/convert/html`;
+  }
+  const res = await fetch(url, { method: 'POST', body: form });
+  if (res.status === 404 && HTML_EXT.includes(ext)) throw new Error('Gotenberg kann kein HTML umwandeln (Chromium fehlt). Bitte das Image gotenberg/gotenberg:8 verwenden, nicht die -libreoffice-Variante.');
   if (!res.ok) throw new Error(`Umwandlung fehlgeschlagen (${res.status}): ${await res.text()}`);
   return Buffer.from(await res.arrayBuffer());
 }
@@ -218,7 +231,7 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
   const ext = path.extname(name).toLowerCase();
   if (asDownload) return importDownload(cls, section, buf, name, ext, relPath, commit);
   // Bei PowerPoint zählt auch die Version der Lösungserkennung: wird sie verbessert, werden die Blätter neu eingelesen.
-  const EXTRACTOR = ext === '.pptx' ? `${cfg.LOESUNGSFARBE}:5` : '';
+  const EXTRACTOR = ext === '.pptx' ? `${cfg.LOESUNGSFARBE}:5` : HTML_EXT.includes(ext) ? 'html:1' : '';
   const hash = crypto.createHash('sha256').update(buf).update(EXTRACTOR).digest('hex');
   const base = name.slice(0, name.length - ext.length);
   const kind = ext === '.webapp' ? 'webapp' : 'pdf';
@@ -270,6 +283,13 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
       slideSize = r.slideSize;
       for (const w of r.warnings) log(r.fields.length ? 'warn' : 'info', `${relPath}: ${w}`);
     }
+    let htmlFields = null;
+    if (HTML_EXT.includes(ext)) {
+      const r = extractHtmlSheet(buf);
+      source = r.html;
+      htmlFields = r.fields;
+      for (const w of r.warnings) log('warn', `${relPath}: ${w}`);
+    }
     pdfFile = `${hash}.pdf`;
     const target = path.join(cfg.PDF_DIR, pdfFile);
     let pdfBuf;
@@ -279,6 +299,11 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
       fs.writeFileSync(target, pdfBuf);
     }
     pages = await pageSizes(pdfBuf);
+    if (htmlFields && htmlFields.length) {
+      const placed = await placeHtmlFields(pdfBuf, htmlFields);
+      fields = placed.fields.filter((f) => f.page < pages.length);
+      if (placed.missing) log('warn', `${relPath}: ${placed.missing} Feld(er) im PDF nicht gefunden.`);
+    }
     if (slideSize && fields.length) {
       // Felder genau dort platzieren, wo LibreOffice die (unsichtbaren) Marken gesetzt hat
       try {
@@ -386,7 +411,7 @@ async function syncAll() {
       for (const { folder, file } of entries) {
         const ext = path.extname(file).toLowerCase();
         if (IGNORE_FILES.test(file)) continue;
-        const asDownload = (isDownloadFolder(folder) && !WEBAPP_EXT.includes(ext)) || ![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT].includes(ext);
+        const asDownload = (isDownloadFolder(folder) && !WEBAPP_EXT.includes(ext)) || ![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT, ...HTML_EXT].includes(ext);
         if (asDownload && fs.statSync(path.join(classPath, folder, file)).size > MAX_DOWNLOAD) {
           log('warn', `${classDir.name}/${folder}/${file}: größer als 200 MB, wird nicht angeboten.`);
           continue;
@@ -395,7 +420,9 @@ async function syncAll() {
         const relPath = [classDir.name, folder, file].filter(Boolean).join('/') + (exact ? '' : ` → ${cls.name}`);
         seen.add(relPath);
         try {
-          const section = ensureSection(cls.id, folder);
+          // Lösungsdateien landen automatisch im Lehrerbereich desselben Ordners
+          const secFolder = isSolutionFile(file) && !isTeacherFolder(folder) ? [folder, '_Lehrer'].filter(Boolean).join('/') : folder;
+          const section = ensureSection(cls.id, secFolder);
           const existed = db.prepare('SELECT 1 FROM sheets WHERE path = ? AND current_version_id IS NOT NULL').get(relPath);
           const r = await importFile(cls, section, path.join(classPath, folder, file), relPath, summary.commit, asDownload);
           if (r.changed) existed ? summary.aktualisiert++ : summary.neu++;
