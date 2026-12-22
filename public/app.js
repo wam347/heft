@@ -332,6 +332,7 @@ async function viewClass(id, tab = 'heft') {
             it.kind === 'webapp' ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, 'Webapp') : null,
             it.kind === 'file' ? h('a', { class: 'badge points', style: 'margin-left:.5rem', href: `/api/sheets/${it.id}/download` }, '⤓ Download') : null,
             it.fieldCount ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, `${it.fieldCount} Lösungsfelder`) : null,
+            it.html ? h('a', { class: 'badge points', style: 'margin-left:.5rem', href: `/api/sheets/${it.id}/sheet.html`, target: '_blank' }, '🌐 im Browser') : null,
             h('div', { class: 'muted small' }, it.path)),
           sec.area === 'bibliothek' ? h('span', { class: 'muted small' }, `${it.submitted} abgegeben · ${it.corrected} korrigiert · ${it.copies} Schüler`) : h('span', { class: 'badge' }, 'nur Lehrkräfte'),
           it.kind === 'pdf' ? h('button', { title: 'Als gemeinsame Seite in den Zusammenarbeitsbereich stellen', onclick: async () => {
@@ -349,7 +350,11 @@ async function viewClass(id, tab = 'heft') {
           it.status === 'offen' ? h('span', { class: 'muted small' }, 'noch nicht geladen') : h('span', { class: 'badge abgegeben' }, 'geladen'));
       }
       return h('li', {},
-        h('div', { class: 'title' }, h('a', { href: `#/blatt/${it.copyId}` }, it.title),
+        h('div', { class: 'title' },
+          it.html
+            ? h('a', { href: `/api/copies/${it.copyId}/sheet.html`, target: '_blank', title: 'Im eigenen Browserfenster öffnen' }, '🌐 ', it.title)
+            : h('a', { href: `#/blatt/${it.copyId}` }, it.title),
+          it.html ? h('a', { class: 'muted small', style: 'margin-left:.6rem', href: `#/blatt/${it.copyId}` }, 'als Heftseite') : null,
           it.updateAvailable ? h('span', { class: 'badge neu', style: 'margin-left:.5rem' }, 'neue Version') : null),
         it.kind === 'webapp' ? h('span', { class: 'badge points' }, 'Webapp') : null,
         it.maxScore != null && it.score != null && (it.kind === 'webapp' || ['abgegeben', 'korrigiert'].includes(it.status))
@@ -737,6 +742,8 @@ async function viewPreview(sheetId) {
     h('p', { class: 'muted small' }, `${s.path}${s.gitCommit ? ' · Commit ' + s.gitCommit : ''} · ${s.pages.length} Seite(n)`),
     h('div', { class: 'row', style: 'margin-bottom:1rem' },
       s.pdfUrl ? h('a', { class: 'btn', href: s.pdfUrl, target: '_blank' }, 'Original-PDF öffnen') : null,
+      s.solutionUrl ? h('a', { class: 'btn', href: s.solutionUrl, target: '_blank', title: 'Blatt mit allen Lösungen in Rot, zum Drucken' }, 'Mit Lösung öffnen (PDF)') : null,
+      s.htmlUrl ? h('a', { class: 'btn primary', href: s.htmlUrl, target: '_blank' }, '🌐 Im Browser öffnen') : null,
       s.download ? h('a', { class: 'btn primary', href: s.download.url }, `⤓ ${s.download.name || 'Datei'} herunterladen`) : null,
       s.download ? h('span', { class: 'muted small' }, `${Math.max(1, Math.round((s.download.size || 0) / 1024))} KB`) : null,
       s.webapp ? h('button', { onclick: async () => {

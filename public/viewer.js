@@ -578,6 +578,9 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
         } }, '🗑️'));
       }
     }
+    if (data.htmlUrl && !board) {
+      actions.push(h('a', { class: 'btn', href: data.htmlUrl, target: '_blank', title: 'Das Arbeitsblatt im eigenen Browserfenster bearbeiten – Eingaben landen hier im Heft' }, '🌐 Im Browser öffnen'));
+    }
     if (role === 'student' && !isBlank && !board && editable()) {
       actions.push(h('button', { class: 'primary', onclick: submit }, 'Abgeben'));
     }

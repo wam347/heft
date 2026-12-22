@@ -231,7 +231,7 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
   const ext = path.extname(name).toLowerCase();
   if (asDownload) return importDownload(cls, section, buf, name, ext, relPath, commit);
   // Bei PowerPoint zählt auch die Version der Lösungserkennung: wird sie verbessert, werden die Blätter neu eingelesen.
-  const EXTRACTOR = ext === '.pptx' ? `${cfg.LOESUNGSFARBE}:5` : HTML_EXT.includes(ext) ? 'html:1' : '';
+  const EXTRACTOR = ext === '.pptx' ? `${cfg.LOESUNGSFARBE}:5` : HTML_EXT.includes(ext) ? 'html:2' : '';
   const hash = crypto.createHash('sha256').update(buf).update(EXTRACTOR).digest('hex');
   const base = name.slice(0, name.length - ext.length);
   const kind = ext === '.webapp' ? 'webapp' : 'pdf';
@@ -251,6 +251,8 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
     : null;
   if (current && current.hash === hash) {
     if (kind !== 'webapp' && sheet.title !== displayTitle(base)) db.prepare('UPDATE sheets SET title = ? WHERE id = ?').run(displayTitle(base), sheet.id);
+    // Abschnitt kann sich ändern, ohne dass die Datei sich ändert (z. B. Lösungsdatei → Lehrerbereich)
+    if (sheet.section_id !== section.id) db.prepare('UPDATE sheets SET section_id = ? WHERE id = ?').run(section.id, sheet.id);
     return { changed: false, sheetId: sheet.id };
   }
 
@@ -288,6 +290,10 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
       const r = extractHtmlSheet(buf);
       source = r.html;
       htmlFields = r.fields;
+      // Original für das Bearbeiten im eigenen Browserfenster aufheben
+      const htmlFile = `${hash.slice(0, 40)}.html`;
+      if (!fs.existsSync(path.join(cfg.FILE_DIR, htmlFile))) fs.writeFileSync(path.join(cfg.FILE_DIR, htmlFile), buf);
+      meta = { html: htmlFile };
       for (const w of r.warnings) log('warn', `${relPath}: ${w}`);
     }
     pdfFile = `${hash}.pdf`;
@@ -471,4 +477,38 @@ function verifyWebhook(rawBody, signature) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-module.exports = { hideSecrets, syncAll, startTimer, distributeSheet, distributeToClass, verifyWebhook, log };
+// Lösungsblatt zum Drucken (nur Lehrkräfte): PowerPoint/Word im Original mit roten Lösungen,
+// HTML mit eingeschaltetem Lösungsmodus, sonst Lösungen rot auf das leere Blatt geschrieben.
+async function solutionPdf(sheetId) {
+  const row = db
+    .prepare('SELECT s.path, s.kind, v.hash, v.pdf_file, v.fields_json, v.meta_json FROM sheets s JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
+    .get(sheetId);
+  if (!row || row.kind !== 'pdf') return null;
+  const target = path.join(cfg.PDF_DIR, `${row.hash}-loesung.pdf`);
+  if (fs.existsSync(target)) return fs.readFileSync(target);
+  const fields = JSON.parse(row.fields_json || '[]');
+  const meta = JSON.parse(row.meta_json || '{}');
+  const rel = String(row.path || '').replace(/ → [^/]+$/, '');
+  const ext = path.extname(rel).toLowerCase();
+  let pdf = null;
+  try {
+    if (meta.html) {
+      const src = fs.readFileSync(path.join(cfg.FILE_DIR, meta.html));
+      // Blätter mit eigenem Lösungsmodus (Strg+Alt+L) drucken ihn selbst
+      if (/solmode/.test(src.toString('utf8'))) pdf = await convertToPdf('loesung.html', extractHtmlSheet(src, { withSolutions: true }).html);
+    } else if (['.pptx', '.docx', '.odt', '.odp'].includes(ext) && fields.length) {
+      const file = path.join(cfg.MATERIAL_DIR, rel);
+      if (fs.existsSync(file)) pdf = await convertToPdf(file, fs.readFileSync(file));
+    }
+  } catch (e) {
+    log('warn', `${rel}: Lösungsblatt nicht aus dem Original erzeugt (${e.message}), Lösungen werden eingetragen.`);
+  }
+  if (!pdf) {
+    if (!fields.length) return null;
+    pdf = await require('./export').exportSolution(fs.readFileSync(path.join(cfg.PDF_DIR, row.pdf_file)), fields);
+  }
+  fs.writeFileSync(target, pdf);
+  return pdf;
+}
+
+module.exports = { hideSecrets, syncAll, startTimer, distributeSheet, distributeToClass, verifyWebhook, log, solutionPdf };

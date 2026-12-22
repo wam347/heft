@@ -398,7 +398,7 @@ const step = (t) => console.log('✓', t);
       <p>Normal-Luftdruck: <input class="b" data-k="${k('1,013 bar')}"> Unterdruck: <input class="b" data-k="${k('−0,6 bar')}"></p>
       <label><input type="checkbox" data-solcb="1"> fährt aus</label> <label><input type="checkbox" data-solcb="0"> fährt ein</label></section>
       <section class="page"><textarea class="ln" data-k="${k('a) pabs = 3 bar\\nb) weil der Luftdruck sinkt')}"></textarea><p>Pa: <input class="b" data-k="${k('600 000')}"></p></section>
-      <script>document.body.insertAdjacentHTML('beforeend','')</script></body></html>`);
+      <script type="application/json" id="inkdata"></script></body></html>`);
     fs.copyFileSync(path.join(tmp, 'blatt.pdf'), path.join(hdir, '01_Druck_Lösung.pdf'));
     await teacher('/api/sync', { body: {} });
     const nbH = await olena(`/api/classes/${cls.id}/notebook`);
@@ -418,11 +418,33 @@ const step = (t) => console.log('✓', t);
     const [hw, hz, hn] = byY.filter((f) => f.type !== 'check');
     const [c1, c2] = byY.filter((f) => f.type === 'check');
     const hAns = { [hw.id]: 'überdruck', [hz.id]: '1,013', [hn.id]: '-0,6 bar', [c1.id]: true, [c2.id]: false, [hc.fields.find((f) => f.type === 'zahl' && f.page === 1).id]: '600000' };
-    await olena(`/api/copies/${hItem.copyId}/layer/student`, { method: 'PUT', body: { data: { pages: [], answers: hAns } } });
+    // eigenes Browserfenster: ohne Lösungen, Eingaben landen im Heft
+    assert.ok(hItem.html, 'Notizbuch kennt das HTML-Fenster');
+    const win = (await olena(`/api/copies/${hItem.copyId}/sheet.html`, { raw: true })).buf.toString();
+    assert.ok(!/data-k=|data-solcb=/.test(win), 'keine Lösungen im Schülerfenster');
+    assert.ok(win.includes('data-hf="f1"') && win.includes('heftbar'));
+    assert.equal((await mehmet(`/api/copies/${hItem.copyId}/sheet.html`, { raw: true })).status, 404);
+    const put = await olena(`/api/copies/${hItem.copyId}/html-state`, { method: 'PUT', body: { answers: hAns, extra: { x1: true }, ink: { 3: [[1, 2, 3, 4]] } } });
+    assert.equal(put.status, 'begonnen');
+    const win2 = (await olena(`/api/copies/${hItem.copyId}/sheet.html`, { raw: true })).buf.toString();
+    assert.ok(win2.includes('value="1,013"') && /"3":\[\[1,2,3,4\]\]/.test(win2), 'Eingaben und Stift wiederhergestellt');
+    assert.deepEqual((await olena(`/api/copies/${hItem.copyId}`)).layers.student.data.answers, hAns);
     const hSub = await olena(`/api/copies/${hItem.copyId}/submit`, { body: {} });
     assert.equal(hSub.maxScore, 6);
     assert.equal(hSub.score, 6);
-    step('HTML-Arbeitsblatt: Seiten, Felder aus data-k, Auswertung 6/6; Lösungs-PDF nur im Lehrerbereich');
+    const win3 = (await olena(`/api/copies/${hItem.copyId}/sheet.html`, { raw: true })).buf.toString();
+    assert.ok(/data-k=/.test(win3) && win3.includes('"editable":false') && win3.includes('"score":6'), 'nach Abgabe: Lösung und Punkte');
+    assert.equal((await olena(`/api/copies/${hItem.copyId}/html-state`, { method: 'PUT', body: { answers: {} } })).code, 409);
+    // Lösungsblätter zum Drucken (Lehrkraft)
+    const hSheet = await teacher(`/api/sheets/${hItem.id}`);
+    assert.ok(hSheet.solutionUrl && hSheet.htmlUrl);
+    const solPdf = await teacher(hSheet.solutionUrl, { raw: true });
+    assert.equal((await PDFDocument.load(solPdf.buf)).getPageCount(), 2);
+    assert.equal((await olena(hSheet.solutionUrl, { raw: true })).status, 403);
+    const pptSheet = await teacher(`/api/sheets/${skItem.id}`);
+    const pptSol = await teacher(pptSheet.solutionUrl, { raw: true });
+    assert.ok(pptSol.buf.slice(0, 4).toString() === '%PDF', 'PowerPoint-Lösungsblatt');
+    step('HTML-Arbeitsblatt: eigenes Fenster ohne Lösungen, Speichern ins Heft, Auswertung 6/6, Lösungsblätter, Lösungs-PDF nur im Lehrerbereich');
   } else console.log('– HTML-Arbeitsblatt übersprungen (kein Chrome/Gotenberg)');
 
   // ---------- Prüfungen ----------

@@ -7,6 +7,7 @@ const cfg = require('./config');
 const db = require('./db');
 const auth = require('./auth');
 const sync = require('./sync');
+const { renderHtmlSheet } = require('./html');
 const { exportCopy, exportHeft, exportBoard } = require('./export');
 const webapp = require('./webapp');
 const { evaluate, publicFields } = require('./pptx');
@@ -326,7 +327,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
       items = db
         .prepare(
           `SELECT s.id, s.title, s.path, s.kind, v.git_commit AS gitCommit, v.created_at AS versionAt,
-             (SELECT json_array_length(v.fields_json)) AS fieldCount,
+             (SELECT json_array_length(v.fields_json)) AS fieldCount, json_extract(v.meta_json, '$.html') AS html,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id) AS copies,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'abgegeben') AS submitted,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'korrigiert') AS corrected
@@ -337,7 +338,8 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
     } else {
       items = db
         .prepare(
-          `SELECT c.id AS copyId, s.id, s.title, s.kind, c.status, c.update_available AS updateAvailable, c.score, c.max_score AS maxScore,
+          `SELECT c.id AS copyId, s.id, s.title, s.kind, c.status,
+                  (SELECT json_extract(v2.meta_json, '$.html') FROM versions v2 WHERE v2.id = c.version_id) AS html, c.update_available AS updateAvailable, c.score, c.max_score AS maxScore,
                   c.submitted_at AS submittedAt, c.corrected_at AS correctedAt, s.removed
            FROM copies c JOIN sheets s ON s.id = c.sheet_id
            WHERE s.section_id = ? AND c.student_id = ?
@@ -442,6 +444,8 @@ api.get('/sheets/:id', auth.requireTeacher, (req, res) => {
     pages: JSON.parse(sheet.pages_json || '[]'),
     fields: JSON.parse(sheet.fields_json || '[]'),
     pdfUrl: sheet.kind === 'pdf' ? `/api/sheets/${sheet.id}/file.pdf` : null,
+    solutionUrl: sheet.kind === 'pdf' && JSON.parse(sheet.fields_json || '[]').length ? `/api/sheets/${sheet.id}/solution.pdf` : null,
+    htmlUrl: sheet.kind === 'pdf' && JSON.parse(sheet.meta_json || '{}').html ? `/api/sheets/${sheet.id}/sheet.html` : null,
     exam: exams.isExamSheet(sheet.id) ? { state: exams.examState(sheet.id) } : null,
     download: sheet.kind === 'file' ? { url: `/api/sheets/${sheet.id}/download`, ...JSON.parse(sheet.meta_json || '{}') } : null,
     webapp: sheet.kind === 'webapp' ? (() => {
@@ -465,6 +469,102 @@ api.get('/sheets/:id/launch', auth.requireTeacher, (req, res) => {
   } catch (e) {
     bad(res, 400, e.message);
   }
+});
+
+// Lösungsblatt zum Drucken (nur Lehrkräfte)
+api.get('/sheets/:id/solution.pdf', auth.requireTeacher, async (req, res) => {
+  const sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(Number(req.params.id));
+  if (!sheet || !auth.teachesClass(req.user, sheet.class_id)) return bad(res, 404, 'Nicht gefunden.');
+  try {
+    const pdf = await sync.solutionPdf(sheet.id);
+    if (!pdf) return bad(res, 404, 'Für dieses Blatt gibt es keine Lösungen.');
+    res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(`${sheet.title} - Lösung.pdf`)}`);
+    res.type('application/pdf').send(pdf);
+  } catch (e) {
+    bad(res, 500, `Lösungsblatt nicht erzeugt: ${e.message}`);
+  }
+});
+
+// HTML-Arbeitsblatt im eigenen Fenster
+function htmlSource(version) {
+  const meta = JSON.parse(version?.meta_json || '{}');
+  if (!meta.html) return null;
+  const file = path.join(cfg.FILE_DIR, meta.html);
+  return fs.existsSync(file) ? fs.readFileSync(file) : null;
+}
+function sendHtml(res, html) {
+  res.set('Cache-Control', 'private, no-store');
+  res.type('html').send(html);
+}
+
+api.get('/sheets/:id/sheet.html', auth.requireTeacher, (req, res) => {
+  const sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(Number(req.params.id));
+  if (!sheet || !auth.teachesClass(req.user, sheet.class_id)) return bad(res, 404, 'Nicht gefunden.');
+  const src = htmlSource(db.prepare('SELECT * FROM versions WHERE id = ?').get(sheet.current_version_id));
+  if (!src) return bad(res, 404, 'Kein HTML-Arbeitsblatt.');
+  sendHtml(res, renderHtmlSheet(src, { solutions: true, editable: true, save: null, note: 'Vorschau Lehrkraft – wird nicht gespeichert' }));
+});
+
+api.get('/copies/:id/sheet.html', auth.requireUser, (req, res) => {
+  const { copy, role } = copyOr404(req, res);
+  if (!copy) return;
+  const sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(copy.sheet_id);
+  const src = htmlSource(copy.version_id ? db.prepare('SELECT * FROM versions WHERE id = ?').get(copy.version_id) : null);
+  if (!src) return bad(res, 404, 'Kein HTML-Arbeitsblatt.');
+  const data = readLayer(copy.id, 'student').data;
+  const submitted = ['abgegeben', 'korrigiert'].includes(copy.status);
+  const evaluated = submitted && copy.results_json != null && !(role === 'student' && exams.hideResults(copy));
+  const showResults = role === 'teacher' || evaluated;
+  const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(copy.student_id);
+  sendHtml(
+    res,
+    renderHtmlSheet(src, {
+      // Lösungen erst nach der Abgabe (Prüfungen erst nach der Freigabe); Lehrkräfte immer
+      solutions: role === 'teacher' || evaluated,
+      editable: role === 'student' && !submitted,
+      save: role === 'student' && !submitted ? `/api/copies/${copy.id}/html-state` : null,
+      submit: role === 'student' && !submitted ? `/api/copies/${copy.id}/submit` : null,
+      back: `/#/klasse/${copy.class_id}`,
+      answers: data.answers || {},
+      extra: data.htmlExtra || {},
+      ink: data.htmlInk || null,
+      results: showResults ? JSON.parse(copy.results_json || 'null') : null,
+      score: showResults ? copy.score : null,
+      maxScore: showResults ? copy.max_score : null,
+      status: copy.status,
+      note: role === 'teacher' ? `${student.display_name} – ${sheet.title}` : sheet.title,
+      // Prüfungen dürfen Schüler nie drucken
+      noPrint: role === 'student' && exams.isExamSheet(sheet.id),
+    })
+  );
+});
+
+// Eingaben aus dem HTML-Fenster: Antworten, sonstige Felder und Stiftstriche (Heft-Ebene bleibt erhalten)
+api.put('/copies/:id/html-state', auth.requireUser, (req, res) => {
+  const { copy, role } = copyOr404(req, res);
+  if (!copy) return;
+  if (role !== 'student') return bad(res, 403, 'Nur der Schüler speichert hier.');
+  if (['abgegeben', 'korrigiert'].includes(copy.status)) return bad(res, 409, 'Das Blatt ist abgegeben und gesperrt.');
+  const b = req.body || {};
+  const isObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
+  if (!isObj(b.answers) || (b.extra != null && !isObj(b.extra)) || (b.ink != null && !isObj(b.ink))) return bad(res, 400, 'Ungültige Daten.');
+  if (JSON.stringify(b).length > 3e6) return bad(res, 413, 'Zu viele Daten.');
+  const data = readLayer(copy.id, 'student').data;
+  data.pages = data.pages || [];
+  data.answers = { ...(data.answers || {}), ...b.answers };
+  if (b.extra) data.htmlExtra = b.extra;
+  if (b.ink) data.htmlInk = b.ink;
+  const ts = now();
+  db.prepare(
+    `INSERT INTO layers (copy_id, kind, data, updated_at, updated_by) VALUES (?, 'student', ?, ?, ?)
+     ON CONFLICT (copy_id, kind) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by`
+  ).run(copy.id, JSON.stringify(data), ts, req.user.id);
+  let status = copy.status;
+  if (status === 'offen') {
+    setStatus(copy.id, 'offen', 'begonnen', req.user.id);
+    status = 'begonnen';
+  }
+  res.json({ ok: true, updatedAt: ts, status });
 });
 
 api.get('/sheets/:id/file.pdf', auth.requireTeacher, (req, res) => {
@@ -527,6 +627,7 @@ api.get('/copies/:id', auth.requireUser, (req, res) => {
     webapp: sheet.kind === 'webapp' && version ? { name: sheet.title } : null,
     exam: isExam ? { state: exams.examState(sheet.id) } : null,
     download: sheet.kind === 'file' ? { url: `/api/copies/${copy.id}/download`, ...JSON.parse(version?.meta_json || '{}') } : null,
+    htmlUrl: sheet.kind === 'pdf' && JSON.parse(version?.meta_json || '{}').html ? `/api/copies/${copy.id}/sheet.html` : null,
   });
 });
 

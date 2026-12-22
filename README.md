@@ -175,6 +175,15 @@ druckt die leeren Seiten. Die Lösungen stecken schon in der Datei, das Heft mac
 - `data-solcb="1"` / `"0"` an Ankreuzfeldern → muss angekreuzt / darf nicht angekreuzt sein.
 - Regler, Werkzeugleiste und alles mit `noprint` fallen weg. Name und Datum im Kopf bleiben freie Schreibfläche.
 
+**Im eigenen Browserfenster:** Schüler öffnen das Blatt über 🌐 so, wie es der Kollege gebaut hat (Regler, Stift,
+Radierer). Die Lösungen werden vorher aus der Datei entfernt. Eingaben, Name/Datum und Stiftstriche speichert das Heft
+automatisch. *Abgeben* wertet aus wie bei PowerPoint. Danach gibt es *Lösung zeigen* und grüne/rote Rahmen.
+Dieselben Antworten stehen auch auf der Heftseite (Link „als Heftseite“). Bei Prüfungen ist das Drucken im Fenster gesperrt.
+
+**Mit Lösung öffnen (PDF):** In der Blatt-Vorschau erzeugt das Heft für Lehrkräfte ein Lösungsblatt zum Drucken.
+PowerPoint/Word kommen im Original mit roten Lösungen, HTML-Blätter mit eingeschaltetem Lösungsmodus. Bei allen anderen
+Blättern mit Lösungsfeldern trägt das Heft die Lösungen rot ein.
+
 Gotenberg muss das normale Image `gotenberg/gotenberg:8` sein (mit Chromium), nicht die `-libreoffice`-Variante.
 
 **Lösungsdateien:** Endet ein Dateiname auf `Lösung` oder `Lösungen` (z. B. `Druck_Kolbenkräfte_Lösung.pdf`), kommt die

@@ -574,4 +574,41 @@ async function exportHeft(studentId, classId) {
   return Buffer.from(await out.save());
 }
 
-module.exports = { exportCopy, exportHeft, exportBoard };
+// Blatt mit eingetragenen Lösungen (rot) – für Lehrkräfte zum Drucken
+async function exportSolution(pdfBuf, fields) {
+  const doc = await PDFDocument.load(pdfBuf, { ignoreEncryption: true });
+  doc.registerFontkit(fontkit);
+  const font = await doc.embedFont(FONT, { subset: true });
+  const red = rgb(1, 0, 0);
+  const pages = doc.getPages();
+  for (const f of fields) {
+    const page = pages[f.page];
+    if (!page) continue;
+    const H = page.getSize().height;
+    if (f.type === 'check') {
+      if (f.expected) {
+        const size = Math.max(8, Math.min(14, f.h * 0.8));
+        page.drawText('✕', { x: f.x + f.w / 2 - size * 0.35, y: H - (f.y + f.h / 2) - size * 0.35, size, font, color: red });
+      }
+      continue;
+    }
+    const text = String(f.solution ?? '');
+    if (!text) continue;
+    let size = f.lh ? Math.min(12, f.lh * 0.5) : Math.max(6, Math.min(12, f.h * 0.6));
+    const lineH = (sz) => (f.lh ? f.lh : sz * 1.2);
+    let lines;
+    // so lange verkleinern, bis der Text ins Feld passt
+    for (;;) {
+      lines = text.split('\n').flatMap((l) => wrap(l, font, size, Math.max(10, f.w - 4)));
+      if (lines.length * lineH(size) <= f.h + 1 || size <= 6) break;
+      size -= 0.5;
+    }
+    lines.forEach((line, k) => {
+      const y = f.lh ? f.y + (k + 1) * f.lh - f.lh * 0.28 : f.y + (f.h - lines.length * lineH(size)) / 2 + size * 0.95 + k * lineH(size);
+      page.drawText(line, { x: f.x + 2, y: H - y, size, font, color: red });
+    });
+  }
+  return Buffer.from(await doc.save());
+}
+
+module.exports = { exportCopy, exportHeft, exportBoard, exportSolution };
