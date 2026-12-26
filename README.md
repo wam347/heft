@@ -242,6 +242,50 @@ und unter „Heute dran“. Bei Prüfungen erst nach der Freigabe.
 **Punkte als Excel:** In der Statusmatrix „⤓ Punkte als Excel“. Ein Reiter pro Lernfeld (oberste Ordnerebene im
 Material-Repo, Prüfungen eigener Reiter) mit Punkten je Blatt, Summe und Prozent; dazu eine Übersicht in Prozent je Lernfeld.
 
+### Schreiben wie in GoodNotes
+
+- **Formerkennung:** Nach dem Zeichnen den Stift kurz still halten – aus der Linie wird eine gerade Linie (rastet bei 0°/45°/90° ein,
+  das Ende folgt dem Stift weiter), ein Kreis, eine Ellipse, ein Rechteck, Dreieck, Vieleck oder ein Linienzug (z. B. Pfeil).
+  Mit dem Textmarker gibt es gerade Linien. ◯△ in der Werkzeugleiste schaltet die Formerkennung ab (je Gerät).
+- **Lasso:** Markiertes verschieben, mit dem blauen Punkt vergrößern, mit dem roten Punkt drehen (Striche), mit einer Farbe umfärben.
+  Menü über der Auswahl: Kopieren, Ausschneiden, Duplizieren, ★ Sticker, 🃏 Lernkarte, Löschen. „⎀ Einfügen“ setzt Kopiertes auf
+  jeder Seite und in jedem Blatt ein (auch Strg+C/X/V/D).
+- **Papiervorlagen:** kariert, liniert, Punktraster, Millimeterpapier, Cornell-Notizen, isometrisch, leer – bei eigenen Seiten auch je Seite.
+- **Seitenübersicht (▦ Seiten):** Miniaturen aller Seiten, Lesezeichen (★), bei eigenen Seiten umsortieren, Seite dazwischen einfügen,
+  löschen und Vorlage ändern.
+- **Sticker (★):** Netzwerksymbole (PC, Laptop, Server, Switch, Router, Firewall, Internet, Access Point, Drucker, Smartphone, Datenbank,
+  NAS, Benutzer, Verbindung), OSI- und TCP/IP-Modell (auch leer zum Ausfüllen) – als Striche in der Stiftfarbe, also umfärb- und
+  vergrößerbar. Eigene Sticker: etwas mit dem Lasso markieren → „★ Sticker“.
+- **Abdeckband (▭):** Rechteck aufziehen deckt ab, Antippen deckt auf und wieder zu (z. B. Lösungen oder Fachbegriffe zum Lernen).
+  Mit dem Abdeckband-Werkzeug oder Radierer antippen entfernt es. Im PDF-Export ist es nicht zu sehen.
+
+### Lernkarten
+
+Reiter **Lernkarten** in jeder Klasse. Die Lehrkraft legt Stapel als Datei mit „Lernkarten“ im Namen ins Material-Repo,
+z. B. `TAI11/02_LF3/Lernkarten Netzwerkgeräte.xlsx` oder `.csv` (Spalten: Vorderseite; Rückseite; optional Hinweis – eine
+Kopfzeile wird erkannt). Die Schüler bekommen den Stapel wie ein Blatt. Eigene Stapel legen Schüler im Reiter an, tippen
+Karten ein, fügen eine Liste aus Excel ein oder markieren im Heft etwas mit dem Lasso → „🃏 Lernkarte“ (der markierte Bereich
+wird zum Bild auf der Karte). Gelernt wird nach dem Karteikasten: 5 Fächer, gewusst → ein Fach weiter (nächste Wiederholung
+nach 1, 2, 4, 8, 16 Tagen), nicht gewusst → zurück ins erste Fach. 🔊 liest die Karte vor. In der Statusmatrix steht je
+Schüler „gelernt / gesamt“ (gelernt = mindestens Fach 4). Fällige Karten erscheinen unter „Heute dran“.
+
+### Präsentieren und Folgen
+
+In der Vorschau eines Arbeitsblatts **▶ Präsentieren** (oder in der Klasse **▶ Tafel präsentieren** für eine leere Tafel, auf
+jeder eigenen Seite der Lehrkraft ebenso). Das Heft legt ein Tafelbild an (beim nächsten Mal desselben Blatts wird es
+weiterverwendet). Alle in der Klasse sehen unten den Hinweis „… präsentiert – Folgen“ und sehen dann live dieselbe Stelle,
+den 🔴 Laserpointer und alles, was die Lehrkraft schreibt. Wer selbst scrollt, folgt nicht mehr („▶ Wieder folgen“).
+**⤓ In mein Heft** übernimmt das Tafelbild auf das eigene Blatt (bei einer Tafel als eigene Seite). **■ Beenden** schließt
+die Präsentation bei allen.
+
+### Live-Blick und Frage-Knopf
+
+Im Notizbuch bei jedem Arbeitsblatt **👁 Live**: Miniaturen aller Schülerblätter, die sich alle 3 Sekunden aktualisieren –
+grüner Punkt = gerade im Blatt, mit der Seite, auf der der Schüler ist (oder eine feste Seite wählen). Klick öffnet das Blatt
+mit der Korrektur-Ebene. Schüler tippen im Blatt auf **✋ Frage** (optional mit kurzem Text): Die Lehrkraft sieht oben rechts
+sofort „✋ Olena · TAI11 · Dateisysteme“, im Live-Blick steht die Kachel vorne und rot, auf der Startseite im Cockpit.
+„erledigt“ nimmt die Frage zurück, der Schüler bekommt einen Hinweis.
+
 ### HTML-Arbeitsblätter (mit Claude erstellt)
 
 Eine `.html`-Datei mit A4-Seiten (`<section class="page">`) wird wie ein PDF-Blatt eingelesen. Gotenberg (Chromium)

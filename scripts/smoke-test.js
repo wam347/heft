@@ -289,6 +289,24 @@ const step = (t) => console.log('✓', t);
     assert.equal((await olena(`/api/boards/${tk2.boardId}`)).can, 'edit');
     await teacher(`/api/present/${cls.id}/stop`, { body: {} });
     step('Präsentieren und Folgen: Tafelbild auf dem Blatt, nur ansehen, übernehmen, beenden');
+
+    // ---------- Live-Blick und Frage-Knopf ----------
+    const oz = (await oezge(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).find((i) => i.id === dsT.id);
+    assert.equal((await oezge(`/api/copies/${oz.copyId}/presence`, { body: { page: 0 } })).ok, true);
+    assert.equal((await oezge(`/api/copies/${oz.copyId}/question`, { body: { page: 0, text: 'Aufgabe 3?' } })).ok, true);
+    assert.equal((await teacher(`/api/copies/${oz.copyId}/question`, { body: {} })).code, 403, 'nur Schüler fragen');
+    const lv = await teacher(`/api/sheets/${dsT.id}/live`);
+    const lo = lv.students.find((x) => x.copyId === oz.copyId);
+    assert.ok(lo.online && lo.question?.text === 'Aufgabe 3?');
+    assert.ok(lv.students.find((x) => x.name === 'Mehmet Yılmaz').online === false);
+    assert.equal((await olena(`/api/sheets/${dsT.id}/live`)).code, 403);
+    const hq = await teacher('/api/home');
+    assert.equal(hq.cockpit.questions[0].name, 'Özge Şahin');
+    assert.equal((await teacher('/api/questions'))._data?.items?.length ?? (await teacher('/api/questions')).items.length, 1);
+    await teacher(`/api/questions/${lo.question.id}/resolve`, { body: {} });
+    assert.equal((await oezge(`/api/copies/${oz.copyId}/presence`, { body: { page: 0 } })).question, null, 'Schüler erfährt: erledigt');
+    assert.equal((await teacher(`/api/sheets/${dsT.id}/live`)).students.find((x) => x.copyId === oz.copyId).question, null);
+    step('Live-Blick und Frage-Knopf: online, Seite, Frage, erledigt');
   }
 
   // ---------- Selbstkontrolle ----------

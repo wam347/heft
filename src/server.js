@@ -960,6 +960,7 @@ require('./search').register(api);
 require('./stickers').register(api);
 require('./cards').register(api);
 require('./present').register(api);
+require('./live').register(api);
 require('./push').register(api);
 require('./backup').register(api, auth);
 

@@ -262,6 +262,26 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
   const releaseOffline = board ? () => {} : offline.viewerOpened(copyId, active);
   const editable = () => !submitWaiting && ((!!board && board.can !== 'view') || (!board && (role === 'teacher' || ['offen', 'begonnen'].includes(status))));
   // Präsentieren (Lehrkraft) bzw. Folgen (Schüler)
+  let question = null; // offene Frage des Schülers (Frage-Knopf)
+  async function toggleQuestion() {
+    try {
+      if (question) {
+        await api(`/copies/${copyId}/question`, { method: 'DELETE' });
+        question = null;
+        toast('Frage zurückgezogen.');
+      } else {
+        const text = prompt('Worum geht es? (kannst du auch leer lassen)', '');
+        if (text === null) return;
+        const page = viewPos().page;
+        await api(`/copies/${copyId}/question`, { body: { page, text } });
+        question = { page, text };
+        toast('Deine Lehrkraft sieht jetzt, dass du eine Frage hast.');
+      }
+    } catch (x) {
+      toast(x.offline ? 'Fragen gehen nur mit Verbindung.' : x.message, true);
+    }
+    renderToolbar();
+  }
   let presenting = board?.presenting && board.can === 'edit' && board.presenting.teacherId === me.id ? board.presenting : null;
   const followingState = board?.presenting && board.can === 'view' ? board.presenting : null;
   let follow = !!followingState;
@@ -792,6 +812,9 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     }
     if (data.htmlUrl && !board) {
       actions.push(h('a', { class: 'btn', href: data.htmlUrl, target: '_blank', title: 'Das Arbeitsblatt im eigenen Browserfenster bearbeiten – Eingaben landen hier im Heft' }, '🌐 Im Browser öffnen'));
+    }
+    if (role === 'student' && !board && data.sheet.kind === 'pdf') {
+      actions.push(h('button', { class: question ? 'ask on' : 'ask', title: question ? 'Frage zurückziehen' : 'Ich habe eine Frage – die Lehrkraft sieht es sofort', onclick: toggleQuestion }, question ? '✋ Frage gestellt' : '✋ Frage'));
     }
     if (role === 'student' && !isBlank && !board && editable()) {
       actions.push(h('button', { class: 'primary', onclick: submit }, 'Abgeben'));
@@ -2846,6 +2869,32 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
   }
   if (presenting) setTimeout(() => api(`/present/${data.classId}/pos`, { body: viewPos() }).catch(() => {}), 300);
 
+  // ---------- Live-Blick: Seite melden; Frage-Knopf ----------
+  const liveOn = !board && role === 'student' && data.sheet.kind === 'pdf';
+  let presenceTimer = null, lastSentPage = -1;
+  const sendPresence = (gone = false) => {
+    if (!liveOn) return;
+    const page = viewPos().page;
+    lastSentPage = page;
+    api(`/copies/${copyId}/presence`, { body: gone ? { gone: true } : { page } })
+      .then((r) => {
+        if (gone || !r) return;
+        // Lehrkraft hat die Frage erledigt
+        if (question && !r.question) {
+          question = null;
+          toast('Deine Frage wurde von der Lehrkraft als erledigt markiert.');
+          renderToolbar();
+        }
+      })
+      .catch(() => {});
+  };
+  if (liveOn) {
+    sendPresence();
+    presenceTimer = setInterval(() => { if (!document.hidden) sendPresence(); }, 10000);
+    $pages.addEventListener('scroll', () => { if (viewPos().page !== lastSentPage) sendPresence(); }, { passive: true });
+    api(`/copies/${copyId}/question`).then((r) => { question = r.question; renderToolbar(); }).catch(() => {});
+  }
+
   // Zuletzt gelesene Seite merken (für „Weiter, wo du warst“ auf der Startseite)
   const pageKey = board ? null : `heft-seite:${copyId}`;
   const currentPage = () => {
@@ -2889,6 +2938,8 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     panel?.remove();
     stickerPop?.remove();
     if (followEvents) followEvents.close();
+    clearInterval(presenceTimer);
+    if (liveOn) sendPresence(true);
     if (presenting) laserOff();
     window.removeEventListener('paste', onPaste);
     clearTimeout(retryTimer);

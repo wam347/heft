@@ -271,7 +271,7 @@ function homeData(user) {
          GROUP BY u.id, cl.id HAVING n >= 2 ORDER BY n DESC LIMIT 6`
       )
       .all(t, ...teachIds);
-    out.cockpit = { toCorrect, toCorrectTotal: toCorrect.reduce((a, r) => a + r.n, 0), behind };
+    out.cockpit = { toCorrect, toCorrectTotal: toCorrect.reduce((a, r) => a + r.n, 0), behind, questions: require('./live').openQuestions(teachIds) };
   }
   return out;
 }

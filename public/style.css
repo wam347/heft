@@ -566,3 +566,21 @@ button.sticker:hover, .sticker.own .ins:hover { border-color: var(--jbs-blau); b
 @keyframes livepulse { 50% { opacity: .65; } }
 .page-wrap .laser { position: absolute; z-index: 9; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; pointer-events: none;
   background: radial-gradient(circle, #ff2a2a 0 35%, rgba(255,42,42,.45) 55%, rgba(255,42,42,0) 72%); box-shadow: 0 0 14px 4px rgba(255,40,40,.45); transition: left .06s linear, top .06s linear; }
+
+/* ---------- Live-Blick, Frage-Knopf ---------- */
+.liveview h1 { font-size: 1.3rem; }
+.livegrid { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 1rem; align-items: flex-start; }
+.ltile { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: .5rem; display: flex; flex-direction: column; gap: .4rem; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+.ltile.ask { border-color: var(--jbs-rot); box-shadow: 0 0 0 3px rgba(209,0,25,.18); }
+.ltile .lhead { display: flex; align-items: center; gap: .4rem; font-size: .9rem; max-width: 200px; flex-wrap: wrap; }
+.ltile .dot { width: .6rem; height: .6rem; border-radius: 50%; background: #c3c6cc; flex: none; }
+.ltile.on .dot { background: #1e9e4e; box-shadow: 0 0 0 3px rgba(30,158,78,.2); }
+.ltile .lthumb { display: block; border: 1px solid var(--line); background: #fff; overflow: hidden; }
+.ltile .lq { display: flex; align-items: center; gap: .4rem; font-size: .85rem; color: var(--jbs-rot); max-width: 200px; }
+.ltile .lq span { flex: 1; }
+.ltile .lq button { padding: .15rem .5rem; min-width: 0; font-size: .8rem; }
+button.ask.on { background: var(--jbs-rot); color: #fff; border-color: var(--jbs-rot); }
+#question-banner { position: fixed; right: 1rem; top: calc(var(--topbar-h) + .6rem); z-index: 44; display: flex; flex-direction: column; gap: .4rem; width: min(420px, 92vw); }
+#question-banner .qb { display: flex; align-items: center; gap: .6rem; background: #fff; border: 2px solid var(--jbs-rot); border-radius: 12px; padding: .5rem .6rem .5rem .8rem; box-shadow: 0 6px 18px rgba(0,0,0,.15); font-size: .9rem; }
+#question-banner .qb span { flex: 1; }
+.liveview { padding: 0 1rem 2rem; }

@@ -3,6 +3,7 @@ import { openViewer, openBoard } from './viewer.js';
 import * as offline from './offline.js';
 import * as pushc from './push.js';
 import { decksView, viewCards, editDeck } from './cards-ui.js';
+import { viewLive } from './live-ui.js';
 
 const $app = document.getElementById('app');
 const $crumbs = document.getElementById('crumbs');
@@ -95,6 +96,10 @@ function renderUser() {
         await pushc.disable(api).catch(() => {});
         presentSource?.close();
         presentSource = null;
+        questionSource?.close();
+        questionSource = null;
+        questionItems = [];
+        renderQuestionBanner();
         presentItems = [];
         renderPresentBanner();
         await api('/logout', { body: {} }).catch(() => {});
@@ -393,7 +398,41 @@ function renderPresentBanner() {
     h('span', {}, '📺 ', h('b', {}, p.teacherName || 'Die Lehrkraft'), ` präsentiert in ${p.className}: ${p.title}`),
     h('a', { class: 'btn primary', href: `#/seite/${p.boardId}` }, 'Folgen'))));
 }
+let questionSource = null;
+let questionItems = [];
+function renderQuestionBanner() {
+  let el = document.getElementById('question-banner');
+  const items = questionItems.filter((q) => location.hash !== `#/live/${q.sheetId}`);
+  if (!items.length) return el?.remove();
+  if (!el) {
+    el = h('div', { id: 'question-banner', role: 'status' });
+    document.body.append(el);
+  }
+  const bySheet = new Map();
+  for (const q of items) (bySheet.get(q.sheetId) || bySheet.set(q.sheetId, []).get(q.sheetId)).push(q);
+  el.replaceChildren(...[...bySheet.values()].slice(0, 3).map((qs) => h('div', { class: 'qb' },
+    h('span', {}, '✋ ', qs.length === 1 ? h('b', {}, qs[0].name) : h('b', {}, `${qs.length} Fragen`), ` · ${qs[0].className} · ${qs[0].sheetTitle}${qs.length === 1 && qs[0].text ? ` – „${qs[0].text}“` : ''}`),
+    h('a', { class: 'btn', href: `#/live/${qs[0].sheetId}` }, 'Ansehen'))));
+}
+function watchQuestions() {
+  if (questionSource || !me || me.role === 'student' || typeof EventSource === 'undefined') return;
+  try {
+    questionSource = new EventSource('/api/questions/events');
+    questionSource.onmessage = (e) => {
+      const msg = JSON.parse(e.data || '{}');
+      if (msg.type === 'questions') {
+        const before = new Set(questionItems.map((q) => q.id));
+        questionItems = msg.items || [];
+        if (questionItems.some((q) => !before.has(q.id)) && before.size >= 0 && questionSource._seen) toast('✋ Neue Frage');
+        questionSource._seen = true;
+        renderQuestionBanner();
+      }
+    };
+  } catch {}
+}
+window.addEventListener('hashchange', renderQuestionBanner);
 function watchPresentations() {
+  watchQuestions();
   if (presentSource || !me || typeof EventSource === 'undefined') return;
   try {
     presentSource = new EventSource('/api/present/events');
@@ -604,6 +643,9 @@ async function viewHome() {
     cockpit = box('✓', 'Zu korrigieren', {
       action: h('span', { class: 'stat' }, h('b', {}, d.cockpit.toCorrectTotal)),
       children: [
+        d.cockpit.questions?.length ? h('ul', { class: 'rows', style: 'margin-bottom:.6rem' }, d.cockpit.questions.map((q) => h('li', {},
+          h('span', { class: 'badge due-today' }, '✋ Frage'),
+          h('div', { class: 'main' }, h('a', { href: `#/live/${q.sheetId}` }, q.name), h('div', { class: 'meta' }, `${q.className} · ${q.sheetTitle}${q.page != null ? ` · S. ${q.page + 1}` : ''}${q.text ? ` · „${q.text}“` : ''}`))))) : null,
         d.cockpit.toCorrect.length
           ? h('ul', { class: 'rows' }, d.cockpit.toCorrect.map((r) => h('li', {},
             h('div', { class: 'main' }, h('a', { href: `#/klasse/${r.classId}/status` }, r.title), h('div', { class: 'meta' }, `${r.className} · zuletzt ${fmt(r.last)}`)),
@@ -959,6 +1001,7 @@ async function viewClass(id, tab = 'heft') {
             h('div', { class: 'muted small' }, it.path)),
           sec.area === 'bibliothek' && it.kind !== 'file' && it.kind !== 'karten' ? dueControl(it) : null,
           sec.area === 'bibliothek' ? h('span', { class: 'muted small' }, `${it.submitted} abgegeben · ${it.corrected} korrigiert · ${it.copies} Schüler`) : h('span', { class: 'badge' }, 'nur Lehrkräfte'),
+          it.kind === 'pdf' && sec.area === 'bibliothek' ? h('a', { class: 'btn', href: `#/live/${it.id}`, title: 'Live-Blick: alle Schülerblätter auf einen Blick, mit Fragen' }, '👁 Live') : null,
           it.kind === 'pdf' ? h('button', { title: 'Als gemeinsame Seite in den Zusammenarbeitsbereich stellen', onclick: async () => {
             const r = await api(`/classes/${cls.id}/boards`, { body: { inArea: true, sheetId: it.id } });
             toast('Im Zusammenarbeitsbereich abgelegt.');
@@ -1580,6 +1623,11 @@ async function route() {
       return;
     }
     if (parts[0] === 'vorschau') return await viewPreview(Number(parts[1]));
+    if (parts[0] === 'live') {
+      document.querySelector('main').className = 'wide';
+      cleanup = await viewLive(Number(parts[1]), { api, h, toast, crumbs, $app });
+      return;
+    }
     if (parts[0] === 'karten') return parts[2] === 'bearbeiten' ? await editDeck(parts[1], { api, h, toast, crumbs, $app }) : await viewCards(parts[1], { api, h, toast, crumbs, $app });
     if (parts[0] === 'einstellungen') return await viewSettings();
     if (parts[0] === 'suche') return await viewSearch(decodeURIComponent(parts.slice(1).join('/') || ''));
