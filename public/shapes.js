@@ -118,33 +118,42 @@ export function recognizeShape(pts, { lineOnly = false } = {}) {
   }
   if (lineOnly) return null;
 
-  const closed = D < 0.22 * diag;
+  const closed = D < 0.36 * diag;
   if (closed) {
     const ring = [...p, p[0]];
     const v = simplify(ring, Math.max(3, 0.07 * diag));
     const verts = v.slice(0, -1);
-    const err = fitError(p, v);
-    if ((verts.length === 3 || verts.length === 4) && err < 0.035 * diag) {
+    const errP = fitError(p, v);
+    // Ellipse: Mitte = Schwerpunkt entlang der Linie, Radien aus der Ausdehnung
+    let sx = 0, sy = 0, sl = 0;
+    for (let i = 1; i < p.length; i++) {
+      const l = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+      sx += ((p[i][0] + p[i - 1][0]) / 2) * l;
+      sy += ((p[i][1] + p[i - 1][1]) / 2) * l;
+      sl += l;
+    }
+    const cx = sl ? sx / sl : (x1 + x2) / 2, cy = sl ? sy / sl : (y1 + y2) / 2;
+    const rx = (x2 - x1) / 2 || 1, ry = (y2 - y1) / 2 || 1;
+    const rmean = (rx + ry) / 2;
+    const errE = (p.reduce((a, [x, y]) => a + Math.abs(Math.hypot((x - cx) / rx, (y - cy) / ry) - 1), 0) / p.length) * rmean;
+    // Ecken: echte Vielecke haben deutlich spitzere Ecken als ein gezeichneter Kreis
+    const sharp = verts.length >= 3 && verts.every((_, i) => angleAt(verts[(i + verts.length - 1) % verts.length], verts[i], verts[(i + 1) % verts.length]) < 125);
+    if ((verts.length === 3 || verts.length === 4) && errP < 0.035 * diag && (errP < errE * 0.75 || sharp)) {
       if (verts.length === 4) {
         const angs = verts.map((_, i) => angleAt(verts[(i + 3) % 4], verts[i], verts[(i + 1) % 4]));
         if (angs.every((a) => Math.abs(a - 90) < 18)) return { type: 'rect', k: 'poly', pts: flat(regularRect(verts, p)) };
       }
       return { type: verts.length === 3 ? 'triangle' : 'polygon', k: 'poly', pts: flat([...verts, verts[0]]) };
     }
-    // Ellipse / Kreis
-    const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
-    const rx = (x2 - x1) / 2 || 1, ry = (y2 - y1) / 2 || 1;
-    const rs = p.map(([x, y]) => Math.hypot((x - cx) / rx, (y - cy) / ry));
-    const mean = rs.reduce((a, b) => a + b, 0) / rs.length;
-    const sd = Math.sqrt(rs.reduce((a, b) => a + (b - mean) ** 2, 0) / rs.length);
-    if (sd / mean < 0.11) {
-      if (Math.abs(rx - ry) / Math.max(rx, ry) < 0.14) {
-        const r = (rx + ry) / 2;
-        return { type: 'circle', pts: flat(ellipsePts(cx, cy, r, r)) };
+    if (verts.length >= 5 && verts.length <= 8 && sharp && errP < 0.035 * diag && errP < errE * 0.55) return { type: 'polygon', k: 'poly', pts: flat([...verts, verts[0]]) };
+    if (errE < 0.075 * diag) {
+      if (Math.abs(rx - ry) / Math.max(rx, ry) < 0.18) {
+        const r = rmean;
+        return { type: 'circle', pts: flat(ellipsePts((x1 + x2) / 2, (y1 + y2) / 2, r, r)) };
       }
-      return { type: 'ellipse', pts: flat(ellipsePts(cx, cy, rx, ry)) };
+      return { type: 'ellipse', pts: flat(ellipsePts((x1 + x2) / 2, (y1 + y2) / 2, rx, ry)) };
     }
-    if (verts.length >= 5 && verts.length <= 8 && err < 0.035 * diag) return { type: 'polygon', k: 'poly', pts: flat([...verts, verts[0]]) };
+    if (verts.length >= 5 && verts.length <= 8 && errP < 0.035 * diag && sharp) return { type: 'polygon', k: 'poly', pts: flat([...verts, verts[0]]) };
     return null;
   }
 

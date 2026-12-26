@@ -584,3 +584,13 @@ button.ask.on { background: var(--jbs-rot); color: #fff; border-color: var(--jbs
 #question-banner .qb { display: flex; align-items: center; gap: .6rem; background: #fff; border: 2px solid var(--jbs-rot); border-radius: 12px; padding: .5rem .6rem .5rem .8rem; box-shadow: 0 6px 18px rgba(0,0,0,.15); font-size: .9rem; }
 #question-banner .qb span { flex: 1; }
 .liveview { padding: 0 1rem 2rem; }
+
+/* ---------- Scannen ---------- */
+.scanbox { max-width: min(820px, 96vw) !important; width: 100%; }
+.scanwrap { position: relative; display: inline-block; touch-action: none; user-select: none; }
+.scanview { display: block; border-radius: 6px; max-width: 100%; }
+.qh { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; background: rgba(47,140,255,.35); border: 3px solid #2f8cff; cursor: grab; touch-action: none; }
+.scanpages { display: flex; gap: .6rem; flex-wrap: wrap; }
+.scanpages .sp { position: relative; display: flex; flex-direction: column; align-items: center; gap: .2rem; font-size: .8rem; }
+.scanpages img { height: 140px; border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.scanpages .x { position: absolute; top: -6px; right: -6px; border-radius: 50%; padding: 0 .35rem; min-width: 0; background: #fff; }

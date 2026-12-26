@@ -140,7 +140,11 @@ function matcher(q) {
 }
 
 // Textfelder des Schülers, Seiten mit \f getrennt (Seitenzahl der Fundstelle)
-const pagesOfLayer = (data) => (data?.pages || []).map((p) => (p?.texts || []).map((t) => t?.t || '').filter(Boolean).join(' · ')).join('\f');
+const ocrText = (src) => (typeof src === 'string' && /^[a-f0-9]{32}\.(jpg|png)$/.test(src) ? require('./ocr').textOf(src) : '');
+const pagesOfLayer = (data) =>
+  (data?.pages || [])
+    .map((p) => [...(p?.texts || []).map((t) => t?.t || ''), ...(p?.images || []).map((im) => ocrText(im?.src))].filter(Boolean).join(' · '))
+    .join('\f');
 const answersOfLayer = (data) => Object.values(data?.answers || {}).filter((v) => typeof v === 'string' && v.trim()).join(' · ');
 
 function search(user, q) {
@@ -231,10 +235,12 @@ function search(user, q) {
     for (const b of cand) {
       if (!boards.access(user, b.id)?.can) continue;
       const byPage = [];
-      for (const it of db.prepare("SELECT page, data FROM board_items WHERE board_id = ? AND kind = 't' AND deleted = 0").all(b.id)) {
+      for (const it of db.prepare("SELECT page, kind, data FROM board_items WHERE board_id = ? AND kind IN ('t', 'i') AND deleted = 0").all(b.id)) {
         let t = '';
         try {
-          t = JSON.parse(it.data).t || '';
+          const d = JSON.parse(it.data);
+          // Textfelder; bei Bildern (z. B. gescannte Seiten) der erkannte Text
+          t = it.kind === 't' ? d.t || '' : ocrText(d.src);
         } catch {}
         if (t) (byPage[it.page] = byPage[it.page] || []).push(t);
       }

@@ -259,6 +259,16 @@ Material-Repo, Prüfungen eigener Reiter) mit Punkten je Blatt, Summe und Prozen
 - **Abdeckband (▭):** Rechteck aufziehen deckt ab, Antippen deckt auf und wieder zu (z. B. Lösungen oder Fachbegriffe zum Lernen).
   Mit dem Abdeckband-Werkzeug oder Radierer antippen entfernt es. Im PDF-Export ist es nicht zu sehen.
 
+### Papier scannen
+
+Schüler tippen in der Klasse auf **📷 Seiten scannen** (oder auf einer eigenen Seite auf 📷): Foto aufnehmen oder wählen,
+der Blattrand wird automatisch erkannt (die vier Ecken lassen sich verschieben), das Blatt wird perspektivisch gerade
+gerückt und als Dokument (schwarz-weiß, gegen Schatten), in Graustufen oder in Farbe übernommen. Mehrere Fotos
+nacheinander ergeben mehrere Seiten. Auf den Scans kann man wie auf jeder Seite schreiben.
+**Texterkennung:** Der Server erkennt gedruckten Text im Hintergrund (Tesseract, Deutsch und Englisch – Handschrift kaum).
+Gescannte Seiten sind danach in der Suche zu finden; Lasso auf das Bild → „Text“ zeigt den erkannten Text zum Kopieren
+oder als Textfeld. `OCR_LANG=aus` schaltet die Texterkennung ab.
+
 ### Lernkarten
 
 Reiter **Lernkarten** in jeder Klasse. Die Lehrkraft legt Stapel als Datei mit „Lernkarten“ im Namen ins Material-Repo,

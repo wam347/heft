@@ -37,4 +37,19 @@ for (let k = 0; k < 120; k++) scr.push(20 + k * 2, 100 + Math.sin(k / 2) * 20 + 
 assert.equal(type(scr), null);
 assert.equal(type(along([[10, 10], [200, 18]]), { lineOnly: true }), 'line', 'Textmarker: gerade Linie');
 assert.equal(type(along([[50, 50], [200, 50], [200, 150], [50, 150], [52, 52]]), { lineOnly: true }), null, 'Textmarker: keine Formen');
+// Freihand-Kreise: wackelig, mit Lücke oder Überlappung, beliebiger Anfang
+for (let n = 0; n < 40; n++) {
+  const r = 30 + Math.abs(rnd()) * 80, a0 = rnd() * 7, sweep = 2 * Math.PI * (0.88 + Math.abs(rnd()) * 0.25), sq = 1 + rnd() * 0.12;
+  const pts = [];
+  const steps = 30 + Math.round(Math.abs(rnd()) * 60);
+  for (let k = 0; k <= steps; k++) {
+    const t = a0 + (sweep * k) / steps;
+    const w = 1 + 0.07 * Math.sin(t * 3 + n) + rnd() * 0.04;
+    pts.push(200 + Math.cos(t) * r * w * sq, 200 + Math.sin(t) * r * w);
+  }
+  const got = type(pts);
+  assert.ok(got === 'circle' || got === 'ellipse', `Freihand-Kreis ${n} wurde ${got}`);
+}
+// Fünfeck bleibt Vieleck
+assert.equal(type(along([[100, 20], [180, 80], [150, 170], [50, 170], [20, 80], [98, 22]], 12)), 'polygon');
 console.log('✓ Formerkennung: Linie (eingerastet), Rechteck, Dreieck, Kreis, Ellipse, Pfeil, Gekritzel bleibt');

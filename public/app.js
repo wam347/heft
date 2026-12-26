@@ -4,6 +4,7 @@ import * as offline from './offline.js';
 import * as pushc from './push.js';
 import { decksView, viewCards, editDeck } from './cards-ui.js';
 import { viewLive } from './live-ui.js';
+import { openScanner, uploadScan, fitOnPage } from './scan.js';
 
 const $app = document.getElementById('app');
 const $crumbs = document.getElementById('crumbs');
@@ -372,6 +373,28 @@ function applyPendingActions(d, actions) {
     else if (a.path === '/notepad' && a.method === 'PUT') d.notepad = { ...b, wait };
   }
   d.termine.sort((x, y) => (x.date + (x.time || '')).localeCompare(y.date + (y.time || '')));
+}
+
+// ---------- Papier scannen → eigene Seite ----------
+async function scanToBoard(classId) {
+  const scans = await openScanner({ h, toast });
+  if (!scans.length) return;
+  try {
+    toast('Scan wird gespeichert …');
+    const ids = [];
+    for (const sc of scans) {
+      ids.push(await uploadScan(sc.blob));
+      URL.revokeObjectURL(sc.url);
+    }
+    const title = `Scan vom ${new Date().toLocaleDateString('de-DE')}`;
+    const b = await api(`/classes/${classId}/boards`, { body: { title, template: 'blanko' } });
+    const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    await api(`/boards/${b.id}/ops`, { body: { pageCount: scans.length, ops: scans.map((sc, i) => ({ id: rid(), page: i, kind: 'i', data: { src: ids[i], ...fitOnPage(sc.w, sc.h) } })) } });
+    location.hash = `#/seite/${b.id}`;
+    toast('Eingescannt – der Text wird im Hintergrund erkannt und ist bald in der Suche zu finden.');
+  } catch (x) {
+    toast(x.offline ? 'Scannen geht nur mit Verbindung.' : x.message, true);
+  }
 }
 
 // ---------- Präsentieren ----------
@@ -957,7 +980,8 @@ async function viewClass(id, tab = 'heft') {
     body.push(
       h('div', { class: 'row', style: 'margin-bottom:1rem' },
         h('a', { class: 'btn', href: `/api/classes/${cls.id}/heft.pdf`, target: '_blank', rel: 'noopener' }, '⤓ Ganzes Heft als PDF'),
-        h('button', { onclick: () => newBoard(cls.id, false) }, '+ Neue Seite')
+        h('button', { onclick: () => newBoard(cls.id, false) }, '+ Neue Seite'),
+        h('button', { title: 'Papier abfotografieren: Rand wird erkannt, gerade gerückt, Text erkannt – als eigene Seite(n) im Heft', onclick: () => scanToBoard(cls.id) }, '📷 Seiten scannen')
       )
     );
   } else {

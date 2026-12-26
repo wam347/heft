@@ -7,6 +7,7 @@ import { feedbackPanel } from './feedback-ui.js';
 import { mergeLayer } from './merge.js';
 import { recognizeShape, snapLine } from './shapes.js';
 import { STICKERS, MODELS } from './stickers.js';
+import { openScanner, uploadScan, fitOnPage } from './scan.js';
 
 const DEFAULT_NOTES = 240; // Startbreite der Notizfläche in Punkten
 const GROW_STEP = 300;
@@ -677,6 +678,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         presenting ? toolButton('laser', '🔴', 'Laserpointer: Die Schüler sehen den roten Punkt') : null,
         toolButton('tape', '▭', 'Abdeckband: Rechteck ziehen deckt ab, antippen deckt auf und wieder zu. Mit dem Abdeckband-Werkzeug antippen entfernt es.'),
         h('button', { class: stickerPop ? 'on' : '', title: 'Sticker: Netzwerksymbole, OSI-Modell und eigene Sticker', onclick: toggleStickers }, '★'),
+        canEditPages() ? h('button', { title: 'Papier scannen: Foto → Rand erkennen, gerade rücken, Text erkennen → neue Seite(n)', onclick: scanPages }, '📷') : null,
         h('button', { title: 'Bild einfügen: Foto, Kamera oder Datei (Bilder aus der Zwischenablage mit Strg+V bzw. Einsetzen)', onclick: () => $imgInput.click() }, '🖼️'),
         $imgInput,
         toolButton('hand', '✋', 'Verschieben'),
@@ -1077,6 +1079,64 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     } catch (x) {
       toast(x.offline ? 'Sticker speichern geht nur mit Verbindung.' : x.message, true);
     }
+  }
+
+  // ---------- Papier scannen → neue Seiten ----------
+  async function scanPages() {
+    const scans = await openScanner({ h, toast });
+    if (!scans.length) return;
+    setSaveState('Scan wird hochgeladen …');
+    let at = viewPos().page;
+    try {
+      for (const sc of scans) {
+        const src = await uploadScan(sc.blob);
+        URL.revokeObjectURL(sc.url);
+        const np = emptyPage();
+        np.tpl = 'blanko';
+        np.images.push({ id: rid(), src, ...fitOnPage(sc.w, sc.h) });
+        at += 1;
+        pages.splice(at, 0, { w: 595.28, h: 841.89 });
+        layers.student.pages.splice(at, 0, np);
+        layers.teacher.pages.splice(at, 0, emptyPage());
+      }
+      await buildPages();
+      scheduleSave();
+      setTimeout(() => scrollToPage(at - scans.length + 1), 50);
+      toast(`${scans.length} ${scans.length === 1 ? 'Seite' : 'Seiten'} eingescannt – der Text wird im Hintergrund erkannt und ist bald in der Suche.`);
+    } catch (x) {
+      setSaveState('Scan nicht gespeichert', true);
+      toast(x.offline || offline.isNetworkError(x) ? 'Scannen geht nur mit Verbindung.' : x.message, true);
+    }
+  }
+  // erkannter Text eines Bildes (gescannte Seite)
+  async function showImageText() {
+    const im = selection?.images?.[0];
+    if (!im) return;
+    let r;
+    try { r = await api(`/images/${encodeURIComponent(im.src)}/text`); } catch (x) { return toast(x.message, true); }
+    if (r.status === 'wartet') return toast('Der Text wird gerade noch erkannt – gleich nochmal versuchen.');
+    if (r.status !== 'fertig' || !r.text) return toast('In diesem Bild wurde kein Text erkannt.', true);
+    const ta = h('textarea', { rows: 14, style: 'width:100%;font-family:inherit' });
+    ta.value = r.text;
+    const back2 = h('div', { class: 'modal-back', onclick: (e) => e.target === back2 && back2.remove() });
+    back2.append(h('div', { class: 'modal', style: 'max-width:640px' },
+      h('h2', { style: 'margin-top:0' }, 'Erkannter Text'),
+      h('p', { class: 'muted small' }, 'Gedrucktes wird gut erkannt, Handschrift kaum. Du kannst den Text kopieren oder als Textfeld ins Blatt setzen.'),
+      ta,
+      h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:.6rem' },
+        h('button', { onclick: () => back2.remove() }, 'Schließen'),
+        h('button', { onclick: async () => { try { await navigator.clipboard.writeText(ta.value); toast('Kopiert.'); } catch { ta.select(); document.execCommand('copy'); toast('Kopiert.'); } } }, '📋 Kopieren'),
+        editable() ? h('button', { class: 'primary', onclick: () => {
+          back2.remove();
+          const page = selection.page;
+          pushUndo();
+          const t = { id: rid(), x: Math.round((im.x + im.w + 12) * 10) / 10, y: im.y, s: 11, c: color, t: ta.value };
+          layers[active].pages[page].texts.push(t);
+          maybeGrow(page, t.x + 300);
+          renderTexts(page);
+          scheduleSave();
+        } }, 'Als Textfeld daneben') : null)));
+    document.body.append(back2);
   }
 
   // ---------- Lernkarte aus der Auswahl ----------
@@ -2053,6 +2113,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       btn('Duplizieren', 'Duplizieren (Strg+D)', duplicateSelection),
       btn('★ Sticker', 'Als eigenen Sticker speichern', () => saveSticker()),
       board ? null : btn('🃏 Lernkarte', 'Lernkarte daraus machen (Bild des markierten Bereichs)', () => makeCard()),
+      selection.images?.length === 1 && !selection.strokes.length && !selection.texts.length ? btn('Text', 'Erkannten Text des Bildes anzeigen (gescannte Seiten)', showImageText) : null,
       btn('🗑', 'Löschen (Entf)', deleteSelection));
     pageEls[selection.page].wrap.append(menu);
   }

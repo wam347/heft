@@ -307,6 +307,27 @@ const step = (t) => console.log('✓', t);
     assert.equal((await oezge(`/api/copies/${oz.copyId}/presence`, { body: { page: 0 } })).question, null, 'Schüler erfährt: erledigt');
     assert.equal((await teacher(`/api/sheets/${dsT.id}/live`)).students.find((x) => x.copyId === oz.copyId).question, null);
     step('Live-Blick und Frage-Knopf: online, Seite, Frage, erledigt');
+
+    // ---------- Gescannte Seite: Texterkennung und Suche ----------
+    const hasTess = (() => { try { require('child_process').execFileSync('tesseract', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+    const scanImg = await oezge('/api/images?ocr=1', { bin: fs.readFileSync(path.join(__dirname, 'scan-test.jpg')), type: 'image/jpeg' });
+    assert.ok(scanImg.id);
+    const sb = await oezge(`/api/classes/${cls.id}/boards`, { body: { title: 'Scan Hausaufgabe', template: 'blanko' } });
+    await oezge(`/api/boards/${sb.id}/ops`, { body: { pageCount: 1, ops: [{ id: 'scan1', page: 0, kind: 'i', data: { src: scanImg.id, x: 0, y: 0, w: 595, h: 842 } }] } });
+    if (hasTess) {
+      let ot = null;
+      for (let k = 0; k < 60; k++) {
+        ot = await oezge(`/api/images/${scanImg.id}/text`);
+        if (ot.status !== 'wartet') break;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      assert.equal(ot.status, 'fertig');
+      assert.ok(/Partitionierung/.test(ot.text), 'Text erkannt');
+      const sr = await oezge('/api/search?q=vorteile gpt');
+      assert.ok(sr.results.some((r) => r.type === 'seite' && r.title === 'Scan Hausaufgabe' && r.hits.length), 'gescannte Seite in der Suche');
+      assert.ok(!(await olena('/api/search?q=vorteile gpt')).results.some((r) => r.title === 'Scan Hausaufgabe'), 'private Seite nur für Özge');
+      step('Gescannte Seite: Text erkannt (Tesseract), in der Suche zu finden');
+    } else step('Gescannte Seite: hochgeladen (Tesseract fehlt hier, Texterkennung übersprungen)');
   }
 
   // ---------- Selbstkontrolle ----------

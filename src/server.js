@@ -59,6 +59,8 @@ app.post('/api/images', express.raw({ type: 'image/*', limit: '12mb' }), (req, r
   const id = `${require('crypto').createHash('sha256').update(buf).digest('hex').slice(0, 32)}.${ext}`;
   const file = path.join(cfg.IMG_DIR, id);
   if (!fs.existsSync(file)) fs.writeFileSync(file, buf);
+  // gescannte Seite: Text erkennen (im Hintergrund)
+  if (req.query.ocr === '1') require('./ocr').queue(id);
   res.json({ id });
 });
 
@@ -961,6 +963,7 @@ require('./stickers').register(api);
 require('./cards').register(api);
 require('./present').register(api);
 require('./live').register(api);
+require('./ocr').register(api);
 require('./push').register(api);
 require('./backup').register(api, auth);
 
