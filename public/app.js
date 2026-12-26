@@ -103,6 +103,7 @@ function viewLogin() {
         }
       },
     },
+    h('img', { class: 'logo', src: '/icons/jbs-mm.svg', alt: 'jbs.mm – Staatliche Berufsschule I' }),
     h('h1', {}, 'Anmelden'),
     h('label', { for: 'u' }, 'Benutzername'),
     h('input', { id: 'u', name: 'username', autocomplete: 'username', autocapitalize: 'none', required: true }),
@@ -115,27 +116,229 @@ function viewLogin() {
   form.username.focus();
 }
 
+// ---------- Startseite ----------
+const WOCHENTAG = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const MONAT = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const parseDay = (d) => new Date(`${d}T12:00:00`);
+const daysUntil = (d) => Math.round((parseDay(d) - parseDay(new Date().toISOString().slice(0, 10))) / 864e5);
+export function dueText(d) {
+  const n = daysUntil(d);
+  if (n < 0) return n === -1 ? 'seit gestern fällig' : `seit ${-n} Tagen fällig`;
+  if (n === 0) return 'heute';
+  if (n === 1) return 'morgen';
+  if (n < 7) return `in ${n} Tagen`;
+  const t = parseDay(d);
+  return `bis ${WOCHENTAG[t.getDay()]} ${t.getDate()}. ${MONAT[t.getMonth()]}`;
+}
+export function dueBadge(d, done = false) {
+  if (!d) return null;
+  const n = daysUntil(d);
+  const cls = done ? '' : n < 0 ? ' late' : n <= 2 ? ' soon' : '';
+  return h('span', { class: `badge due${cls}`, title: `Abgabetermin ${parseDay(d).toLocaleDateString('de-DE')}` }, '📅 ', done ? 'erledigt' : dueText(d));
+}
+const favicon = (url) => {
+  try {
+    return `${new URL(url).origin}/favicon.ico`;
+  } catch {
+    return null;
+  }
+};
+
+function box(icon, title, { action, children = [], add } = {}) {
+  return h('section', { class: 'box' },
+    h('header', {}, h('h2', {}, h('span', { class: 'ico', 'aria-hidden': 'true' }, icon), title), h('span', { class: 'spacer' }), action || null),
+    ...children,
+    add || null);
+}
+
 async function viewHome() {
   crumbs();
-  const classes = await api('/classes');
+  const [d, classes] = await Promise.all([api('/home'), api('/classes')]);
   const isTeacher = me.role !== 'student';
-  const out = [h('h1', {}, isTeacher ? 'Meine Klassen' : 'Meine Hefte')];
-  if (!classes.length) out.push(h('p', { class: 'muted' }, isTeacher ? 'Noch keine Klassen. Lege unten die erste an.' : 'Du bist noch in keiner Klasse.'));
-  out.push(
-    h(
-      'div',
-      { class: 'grid' },
-      classes.map((c) =>
-        h(
-          'a',
-          { class: 'tile', href: `#/klasse/${c.id}` },
-          h('div', { class: 'name' }, c.name),
-          h('div', { class: 'muted small' }, c.staff ? 'gemeinsamer Bereich aller Lehrkräfte' : [c.schoolYear, isTeacher ? `${c.students} Schüler` : null].filter(Boolean).join(' · ')),
-          h('div', { class: 'muted small' }, c.teachers.join(', '))
-        )
-      )
-    )
-  );
+  const reload = () => viewHome().catch((x) => toast(x.message, true));
+  const manageable = d.classes.filter((c) => c.canManage);
+  const classSelect = (name, withOwn = true) => h('select', { name, 'aria-label': 'Für wen' },
+    withOwn ? h('option', { value: '' }, 'nur für mich') : null,
+    manageable.map((c) => h('option', { value: c.id }, `Klasse ${c.name}`)));
+  const act = async (fn) => {
+    try {
+      await fn();
+      reload();
+    } catch (x) {
+      toast(x.message, true);
+    }
+  };
+
+  // Kopfband
+  const hour = new Date().getHours();
+  const hello = hour < 11 ? 'Guten Morgen' : hour < 17 ? 'Hallo' : 'Guten Abend';
+  const first = String(me.displayName || '').split(/\s+/)[0];
+  const now = new Date();
+  const openTotal = d.classes.reduce((a, c) => a + (c.open || 0), 0);
+  const actions = [];
+  if (d.last) {
+    let pg = 0;
+    try {
+      pg = Number(localStorage.getItem(`heft-seite:${d.last.copyId}`) || 0);
+    } catch {}
+    actions.push(h('a', { class: 'weiter', href: `#/blatt/${d.last.copyId}` },
+      h('span', {}, 'Weiter: ', d.last.title, h('small', {}, [d.last.className, pg ? `Seite ${pg + 1}` : null].filter(Boolean).join(' · '))),
+      h('span', { class: 'go', 'aria-hidden': 'true' }, '→')));
+  }
+  if (!isTeacher && openTotal) actions.push(h('span', { class: 'pill' }, h('b', {}, openTotal), openTotal === 1 ? 'Blatt offen' : 'Blätter offen'));
+  if (d.cockpit) actions.push(h('span', { class: 'pill' }, h('b', {}, d.cockpit.toCorrectTotal), 'zu korrigieren'));
+  for (const e of d.exams) {
+    actions.push(h('a', { class: 'pill', href: `#/klasse/${e.classId}`, style: 'background:var(--jbs-rot)' }, '● Prüfung läuft: ', e.title, ` (${e.className})`));
+  }
+  const hero = h('div', { class: 'hero' + (!isTeacher && d.exams.length ? ' exam' : '') },
+    h('h1', {}, `${hello}, ${first}`),
+    h('div', { class: 'sub' }, `${['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'][now.getDay()]}, ${now.getDate()}. ${MONAT[now.getMonth()]} · `,
+      d.classes.filter((c) => !c.staff).map((c) => c.name).join(', ') || 'noch keine Klasse'),
+    actions.length ? h('div', { class: 'actions' }, actions) : null);
+
+  // Klassen
+  const classBox = box('▤', isTeacher ? 'Meine Klassen' : 'Meine Hefte', {
+    children: [
+      d.classes.length
+        ? h('div', { class: 'classgrid' }, d.classes.map((c) => {
+          const full = classes.find((x) => x.id === c.id) || {};
+          const pct = c.total ? Math.round((c.done / c.total) * 100) : 0;
+          return h('a', { class: 'ctile' + (c.staff ? ' staff' : ''), href: `#/klasse/${c.id}` },
+            h('div', { class: 'name' }, c.name),
+            h('div', { class: 'meta' }, c.staff ? 'gemeinsamer Bereich aller Lehrkräfte'
+              : isTeacher ? [full.schoolYear, `${c.students ?? full.students ?? 0} Schüler`].filter(Boolean).join(' · ')
+                : `${c.done} von ${c.total} erledigt`),
+            !isTeacher && !c.staff ? h('div', { class: 'bar' }, h('i', { style: `width:${pct}%` })) : null,
+            h('div', { class: 'badges' },
+              c.fresh ? h('span', { class: 'badge neu' }, `${c.fresh} neu`) : null,
+              c.open ? h('span', { class: 'badge begonnen' }, `${c.open} offen`) : null,
+              c.toCorrect ? h('span', { class: 'badge abgegeben' }, `${c.toCorrect} zu korrigieren`) : null));
+        }))
+        : h('p', { class: 'empty' }, isTeacher ? 'Noch keine Klassen. Lege unten die erste an.' : 'Du bist noch in keiner Klasse.'),
+    ],
+  });
+
+  // Lehrer-Cockpit
+  let cockpit = null;
+  if (d.cockpit) {
+    cockpit = box('✓', 'Zu korrigieren', {
+      action: h('span', { class: 'stat' }, h('b', {}, d.cockpit.toCorrectTotal)),
+      children: [
+        d.cockpit.toCorrect.length
+          ? h('ul', { class: 'rows' }, d.cockpit.toCorrect.map((r) => h('li', {},
+            h('div', { class: 'main' }, h('a', { href: `#/klasse/${r.classId}/status` }, r.title), h('div', { class: 'meta' }, `${r.className} · zuletzt ${fmt(r.last)}`)),
+            h('span', { class: 'badge abgegeben' }, `${r.n} neu`))))
+          : h('p', { class: 'empty' }, 'Alles korrigiert. 👍'),
+        d.cockpit.behind.length ? h('h3', { style: 'margin:.9rem 0 .2rem;color:var(--jbs-blau);font-size:.95rem' }, 'Wer hängt hinterher?') : null,
+        d.cockpit.behind.length
+          ? h('ul', { class: 'rows' }, d.cockpit.behind.map((r) => h('li', {},
+            h('div', { class: 'main' }, h('a', { href: `#/klasse/${r.classId}/status` }, r.name), h('div', { class: 'meta' }, r.className)),
+            h('span', { class: 'badge neu' }, `${r.n} offen`))))
+          : null,
+        d.cockpit.behind.length ? h('p', { class: 'muted small', style: 'margin:.3rem 0 0' }, 'Offene Blätter nach dem Abgabetermin oder seit über 14 Tagen.') : null,
+      ],
+    });
+  }
+
+  // Termine
+  const tForm = h('form', { class: 'add', onsubmit: (e) => {
+    e.preventDefault();
+    act(() => api('/termine', { body: { title: tForm.t.value, date: tForm.d.value, time: tForm.z.value || null, classId: tForm.k?.value || null } }));
+  } },
+  h('input', { name: 't', placeholder: 'Neuer Termin', required: true, maxlength: 120 }),
+  h('input', { name: 'd', type: 'date', required: true, value: d.today, 'aria-label': 'Datum' }),
+  h('input', { name: 'z', type: 'time', 'aria-label': 'Uhrzeit', style: 'flex:0 1 6.5rem' }),
+  manageable.length ? classSelect('k') : null,
+  h('button', { class: 'primary' }, '+'));
+  const termine = box('📅', 'Termine', {
+    children: [d.termine.length
+      ? h('ul', { class: 'rows' }, d.termine.slice(0, 12).map((t) => {
+        const day = parseDay(t.date);
+        const soon = !t.done && daysUntil(t.date) <= 2;
+        const dateCls = t.kind === 'abgabe' ? 'abgabe' : t.own ? 'own' : '';
+        const meta = t.kind === 'abgabe'
+          ? [t.className, 'Abgabe', t.total != null ? `${t.doneCount}/${t.total} abgegeben` : t.done ? 'erledigt ✓' : dueText(t.date)]
+          : [t.time ? `${t.time} Uhr` : null, t.own ? 'eigener Termin' : t.className, dueText(t.date)];
+        return h('li', { class: t.done ? 'done' : '' },
+          h('div', { class: `date ${dateCls}${soon ? ' soon' : ''}` }, WOCHENTAG[day.getDay()], h('b', {}, day.getDate()), MONAT[day.getMonth()]),
+          h('div', { class: 'main' },
+            t.kind === 'abgabe' ? h('a', { href: t.copyId ? `#/blatt/${t.copyId}` : `#/klasse/${t.classId}/status` }, t.title) : h('span', { style: 'font-weight:600' }, t.title),
+            h('div', { class: 'meta' }, meta.filter(Boolean).join(' · '))),
+          t.canDelete ? h('button', { class: 'x', title: 'Termin löschen', 'aria-label': 'Termin löschen', onclick: () => confirm(`„${t.title}“ löschen?`) && act(() => api(`/termine/${t.id}`, { method: 'DELETE' })) }, '×') : null);
+      }))
+      : h('p', { class: 'empty' }, 'Keine Termine in nächster Zeit.')],
+    add: tForm,
+  });
+
+  // ToDos
+  const todoForm = h('form', { class: 'add', onsubmit: (e) => {
+    e.preventDefault();
+    act(() => api('/todos', { body: { text: todoForm.t.value } }));
+  } }, h('input', { name: 't', placeholder: 'Neues ToDo …', required: true, maxlength: 200 }), h('button', { class: 'primary' }, '+'));
+  const doneCount = d.todos.filter((t) => t.done).length;
+  const todos = box('☑', 'Meine ToDos', {
+    action: doneCount ? h('button', { onclick: () => act(() => api('/todos/clear-done', { body: {} })) }, 'Erledigte entfernen') : null,
+    children: [d.todos.length
+      ? h('ul', { class: 'rows' }, d.todos.map((t) => h('li', { class: t.done ? 'done' : '' },
+        h('button', { class: 'check' + (t.done ? ' on' : ''), 'aria-label': t.done ? 'Als offen markieren' : 'Als erledigt markieren', 'aria-pressed': t.done ? 'true' : 'false',
+          onclick: () => act(() => api(`/todos/${t.id}`, { method: 'PATCH', body: { done: !t.done } })) }, t.done ? '✓' : ''),
+        h('div', { class: 'main' }, t.text, t.copyId ? h('div', { class: 'meta' }, '↳ ', h('a', { href: `#/blatt/${t.copyId}`, style: 'font-weight:400' }, t.copyTitle)) : null),
+        h('button', { class: 'x', 'aria-label': 'ToDo löschen', title: 'Löschen', onclick: () => act(() => api(`/todos/${t.id}`, { method: 'DELETE' })) }, '×'))))
+      : h('p', { class: 'empty' }, 'Nichts zu tun – oder trag dir etwas ein.')],
+    add: todoForm,
+  });
+
+  // Links
+  const linkForm = h('form', { class: 'add', onsubmit: (e) => {
+    e.preventDefault();
+    act(() => api('/links', { body: { title: linkForm.n.value, url: linkForm.u.value, classId: linkForm.k?.value || null } }));
+  } },
+  h('input', { name: 'n', placeholder: 'Name', maxlength: 60 }),
+  h('input', { name: 'u', placeholder: 'https://…', required: true, inputmode: 'url' }),
+  manageable.length ? classSelect('k') : null,
+  h('button', { class: 'primary' }, '+'));
+  const links = box('🔗', 'Wichtige Links', {
+    children: [d.links.length
+      ? h('div', { class: 'linkgrid' }, d.links.map((l) => h('div', { style: 'position:relative' },
+        h('a', { class: 'lk', href: l.url, target: '_blank', rel: 'noopener' },
+          h('img', { src: favicon(l.url), alt: '', loading: 'lazy', onerror: (e) => e.target.remove() }),
+          h('span', { class: 't' }, l.title, h('span', { class: 'c' }, l.own ? 'eigener Link' : l.className))),
+        l.canDelete ? h('button', { class: 'x', style: 'position:absolute;top:0;right:0;border:0;background:none;color:var(--jbs-dunkelgrau);padding:.1rem .35rem;min-width:0', 'aria-label': `Link ${l.title} löschen`,
+          onclick: () => confirm(`Link „${l.title}“ löschen?`) && act(() => api(`/links/${l.id}`, { method: 'DELETE' })) }, '×') : null)))
+      : h('p', { class: 'empty' }, 'Noch keine Links.')],
+    add: linkForm,
+  });
+
+  // Pinnwand
+  let pinForm = null;
+  if (manageable.length) {
+    pinForm = h('form', { class: 'add', onsubmit: (e) => {
+      e.preventDefault();
+      act(() => api('/pins', { body: { text: pinForm.t.value, classId: pinForm.k.value } }));
+    } },
+    h('input', { name: 't', placeholder: 'Nachricht an die Klasse, z. B. „Morgen Raum U20“', required: true, maxlength: 500, style: 'flex-basis:100%' }),
+    classSelect('k', false),
+    h('button', { class: 'primary' }, 'Anheften'));
+  }
+  const pins = d.pins.length || pinForm
+    ? box('📌', 'Pinnwand', {
+      children: [d.pins.length
+        ? d.pins.map((p) => h('div', { class: 'pin' }, h('p', {}, p.text),
+          h('div', { class: 'meta' }, `${p.className} · ${p.author || ''} · ${fmt(p.at)}`,
+            p.canDelete ? h('button', { class: 'x', style: 'border:0;background:none;color:var(--jbs-dunkelgrau);padding:0 .2rem;min-width:0', 'aria-label': 'Nachricht entfernen',
+              onclick: () => act(() => api(`/pins/${p.id}`, { method: 'DELETE' })) }, '×') : null)))
+        : h('p', { class: 'empty' }, 'Noch keine Nachrichten.')],
+      add: pinForm,
+    })
+    : null;
+
+  const left = [cockpit, classBox, termine];
+  const right = [pins, todos, links];
+  if (!isTeacher) {
+    left.splice(0, 2, d.pins.length ? pins : null, termine, classBox);
+    right.splice(0, right.length, todos, links);
+  }
+  const out = [h('div', { class: 'home' }, hero, h('div', { class: 'col' }, left.filter(Boolean)), h('div', { class: 'col' }, right.filter(Boolean)))];
 
   if (isTeacher) {
     const msg = h('p', { class: 'error' });
@@ -143,7 +346,7 @@ async function viewHome() {
       'form',
       {
         class: 'card',
-        style: 'margin-top:1.5rem',
+        style: 'margin-top:1rem',
         onsubmit: async (e) => {
           e.preventDefault();
           try {
@@ -274,6 +477,37 @@ function classTabs(cls, active, teacher) {
   return h('nav', { class: 'tabs' }, tabs.map(([k, l]) => h('a', { href: `#/klasse/${cls.id}/${k}`, class: k === active ? 'active' : '' }, l)));
 }
 
+// Abgabetermin eines Blatts (Lehrkraft): Datum wählen oder entfernen
+function dueControl(it) {
+  const wrap = h('span', { class: 'due-ctl' });
+  const render = () => {
+    wrap.replaceChildren(...[
+      it.dueDate ? dueBadge(it.dueDate) : null,
+      h('label', { class: 'due-pick', title: it.dueDate ? 'Abgabetermin ändern' : 'Abgabetermin festlegen', onclick: (e) => {
+        const inp = e.currentTarget.querySelector('input');
+        if (e.target !== inp && inp.showPicker) { e.preventDefault(); try { inp.showPicker(); } catch {} }
+      } },
+        it.dueDate ? '✎' : '📅 Termin',
+        h('input', { type: 'date', value: it.dueDate || '', 'aria-label': `Abgabetermin für ${it.title}`, onchange: async (e) => {
+          try {
+            const r = await api(`/sheets/${it.id}/due`, { method: 'PUT', body: { date: e.target.value || null } });
+            it.dueDate = r.date;
+            render();
+            toast(r.date ? `Abgabe ${dueText(r.date)}` : 'Abgabetermin entfernt.');
+          } catch (x) {
+            toast(x.message, true);
+          }
+        } })),
+      it.dueDate ? h('button', { class: 'x-mini', title: 'Abgabetermin entfernen', 'aria-label': 'Abgabetermin entfernen', onclick: async () => {
+        await api(`/sheets/${it.id}/due`, { method: 'PUT', body: { date: null } });
+        it.dueDate = null;
+        render();
+      } }, '×') : null].filter(Boolean));
+  };
+  render();
+  return wrap;
+}
+
 async function viewClass(id, tab = 'heft') {
   const nb = await api(`/classes/${id}/notebook`);
   const cls = nb.class;
@@ -334,6 +568,7 @@ async function viewClass(id, tab = 'heft') {
             it.fieldCount ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, `${it.fieldCount} Lösungsfelder`) : null,
             it.html ? h('a', { class: 'badge points', style: 'margin-left:.5rem', href: `/api/sheets/${it.id}/sheet.html`, target: '_blank' }, '🌐 im Browser') : null,
             h('div', { class: 'muted small' }, it.path)),
+          sec.area === 'bibliothek' && it.kind !== 'file' ? dueControl(it) : null,
           sec.area === 'bibliothek' ? h('span', { class: 'muted small' }, `${it.submitted} abgegeben · ${it.corrected} korrigiert · ${it.copies} Schüler`) : h('span', { class: 'badge' }, 'nur Lehrkräfte'),
           it.kind === 'pdf' ? h('button', { title: 'Als gemeinsame Seite in den Zusammenarbeitsbereich stellen', onclick: async () => {
             const r = await api(`/classes/${cls.id}/boards`, { body: { inArea: true, sheetId: it.id } });
@@ -357,6 +592,7 @@ async function viewClass(id, tab = 'heft') {
           it.html ? h('a', { class: 'muted small', style: 'margin-left:.6rem', href: `#/blatt/${it.copyId}` }, 'als Heftseite') : null,
           it.updateAvailable ? h('span', { class: 'badge neu', style: 'margin-left:.5rem' }, 'neue Version') : null),
         it.kind === 'webapp' ? h('span', { class: 'badge points' }, 'Webapp') : null,
+        it.dueDate ? dueBadge(it.dueDate, ['abgegeben', 'korrigiert'].includes(it.status)) : null,
         it.maxScore != null && it.score != null && (it.kind === 'webapp' || ['abgegeben', 'korrigiert'].includes(it.status))
           ? h('span', { class: 'badge points' }, `${fmtNum(it.score)}/${fmtNum(it.maxScore)} P.`)
           : null,

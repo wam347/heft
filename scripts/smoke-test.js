@@ -455,6 +455,42 @@ const step = (t) => console.log('✓', t);
     step('HTML-Arbeitsblatt: eigenes Fenster ohne Lösungen, Speichern ins Heft, Auswertung 6/6, Lösungsblätter, Lösungs-PDF nur im Lehrerbereich');
   } else console.log('– HTML-Arbeitsblatt übersprungen (kein Chrome/Gotenberg)');
 
+  // ---------- Startseite: Termine, ToDos, Links, Pinnwand, Abgabetermine, Cockpit ----------
+  {
+    const inDays = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+    assert.ok((await teacher('/api/termine', { body: { title: 'Kurzarbeit LF2', date: inDays(3), time: '08:00', classId: cls.id } })).id);
+    assert.equal((await olena('/api/termine', { body: { title: 'Böse', date: inDays(3), classId: cls.id } })).code, 403);
+    const own = await olena('/api/termine', { body: { title: 'Lernen', date: inDays(1) } });
+    assert.equal((await mehmet(`/api/termine/${own.id}`, { method: 'DELETE' })).code, 404);
+    assert.equal((await teacher(`/api/sheets/${skItem.id}/due`, { method: 'PUT', body: { date: inDays(2) } })).date, inDays(2));
+    assert.equal((await olena(`/api/sheets/${skItem.id}/due`, { method: 'PUT', body: { date: inDays(2) } })).code, 403);
+    const td = await olena('/api/todos', { body: { text: 'Aufgabe 12 nachrechnen' } });
+    await olena(`/api/todos/${td.id}`, { method: 'PATCH', body: { done: true } });
+    assert.equal((await mehmet(`/api/todos/${td.id}`, { method: 'PATCH', body: { done: false } })).code, 404);
+    const ln = await teacher('/api/links', { body: { title: 'Live-Lab', url: 'lab.example.de', classId: cls.id } });
+    assert.ok(ln.id);
+    assert.equal((await teacher('/api/links', { body: { url: 'javascript:alert(1)' } })).code, 400);
+    await teacher('/api/pins', { body: { text: 'Morgen Raum U20', classId: cls.id } });
+    assert.equal((await olena('/api/pins', { body: { text: 'x', classId: cls.id } })).code, 403);
+    const ho = await olena('/api/home');
+    assert.ok(ho.termine.some((t) => t.title === 'Kurzarbeit LF2' && !t.canDelete));
+    assert.ok(ho.termine.some((t) => t.title === 'Lernen' && t.own && t.canDelete));
+    assert.ok(ho.termine.some((t) => t.kind === 'abgabe' && t.title === 'Selbstkontrolle Dateisysteme'), 'Abgabetermin als Termin');
+    assert.ok(ho.todos.some((t) => t.done && t.text === 'Aufgabe 12 nachrechnen'));
+    assert.ok(ho.links.some((l) => l.url === 'https://lab.example.de/' && !l.canDelete));
+    assert.equal(ho.pins[0].text, 'Morgen Raum U20');
+    assert.ok(ho.classes.find((c) => c.id === cls.id).total > 0);
+    assert.ok(ho.last && ho.last.copyId, 'zuletzt bearbeitet');
+    assert.equal(ho.cockpit, null);
+    const nbDue = await olena(`/api/classes/${cls.id}/notebook`);
+    assert.equal(nbDue.sections.flatMap((x) => x.items).find((i) => i.id === skItem.id).dueDate, inDays(2));
+    const ht = await teacher('/api/home');
+    assert.ok(ht.cockpit && Array.isArray(ht.cockpit.toCorrect) && ht.cockpit.toCorrectTotal >= 0);
+    assert.ok(ht.termine.some((t) => t.kind === 'abgabe' && t.total > 0));
+    assert.equal((await mehmet('/api/home')).todos.length, 0);
+    step('Startseite: Termine, ToDos, Links, Pinnwand, Abgabetermine, Lehrer-Cockpit, Rechte');
+  }
+
   // ---------- Prüfungen ----------
   const pdir = path.join(material, 'TAI11', '90_Prüfungen');
   fs.mkdirSync(pdir, { recursive: true });

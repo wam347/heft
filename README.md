@@ -165,6 +165,14 @@ eigenen Textfeld; steht sie zusammen mit anderem Text in einem Feld, bleibt der 
 Findet der Abgleich keine Lösungsfelder, steht im Protokoll (Reiter *Material*), welche Textfarben in der Datei
 vorkommen. Eine andere Lösungsfarbe lässt sich mit `LOESUNGSFARBE` festlegen. Ein Beispiel liegt in `beispiel-material/TAI11/01_LF2 Betriebssysteme/`.
 
+### Startseite
+
+Kopfband mit „Weiter, wo du warst“ (letztes Blatt, zuletzt gelesene Seite), Terminen, ToDos, wichtigen Links und
+Pinnwand. Lehrkräfte tragen Termine, Links und Pinnwand-Nachrichten pro Klasse ein, jeder kann eigene Termine, ToDos
+und Links ergänzen. Abgabetermine setzt die Lehrkraft im Notizbuch direkt am Blatt (📅 Termin). Sie erscheinen bei den
+Schülern am Blatt und als Termin. Lehrkräfte sehen zusätzlich „Zu korrigieren“ und „Wer hängt hinterher?“ (offene
+Blätter nach dem Abgabetermin oder seit über 14 Tagen). Farben und Logo nach der JBS-CI (RAL-Datei).
+
 ### HTML-Arbeitsblätter (mit Claude erstellt)
 
 Eine `.html`-Datei mit A4-Seiten (`<section class="page">`) wird wie ein PDF-Blatt eingelesen. Gotenberg (Chromium)

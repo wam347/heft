@@ -1087,7 +1087,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
     ctx.clearRect(0, 0, 1e5, 1e5);
     const b = selectionBox();
     ctx.save();
-    ctx.strokeStyle = '#2f6fdb';
+    ctx.strokeStyle = '#004494';
     ctx.fillStyle = 'rgba(47, 111, 219, 0.07)';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([6, 4]);
@@ -1096,7 +1096,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
     const hd = resizeHandle();
     if (hd) {
       ctx.setLineDash([]);
-      ctx.fillStyle = '#2f6fdb';
+      ctx.fillStyle = '#004494';
       ctx.beginPath();
       ctx.arc(hd.x * scale, hd.y * scale, 8, 0, Math.PI * 2);
       ctx.fill();
@@ -1271,7 +1271,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
         const ctx = pageEls[i].live.getContext('2d');
         ctx.clearRect(0, 0, 1e5, 1e5);
         ctx.save();
-        ctx.strokeStyle = '#2f6fdb';
+        ctx.strokeStyle = '#004494';
         ctx.lineWidth = 1.5;
         ctx.setLineDash([5, 4]);
         ctx.beginPath();
@@ -1440,6 +1440,26 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
   scale = Math.min(1.8, Math.max(0.5, avail / (pages[0].w + DEFAULT_NOTES)));
   renderToolbar();
   await buildPages();
+
+  // Zuletzt gelesene Seite merken (für „Weiter, wo du warst“ auf der Startseite)
+  const pageKey = board ? null : `heft-seite:${copyId}`;
+  const currentPage = () => {
+    const top = $pages.scrollTop + $pages.clientHeight * 0.3;
+    let idx = 0;
+    pageEls.forEach((el, i) => { if (el.wrap.offsetTop <= top) idx = i; });
+    return idx;
+  };
+  if (pageKey) {
+    try {
+      const saved = Number(localStorage.getItem(pageKey) || 0);
+      if (saved > 0 && pageEls[saved]) $pages.scrollTop = pageEls[saved].wrap.offsetTop - 8;
+    } catch {}
+    let pageTimer = null;
+    $pages.addEventListener('scroll', () => {
+      clearTimeout(pageTimer);
+      pageTimer = setTimeout(() => { try { localStorage.setItem(pageKey, String(currentPage())); } catch {} }, 400);
+    }, { passive: true });
+  }
 
   let teardown = async () => {
     window.removeEventListener('beforeunload', beforeUnload);

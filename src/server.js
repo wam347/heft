@@ -326,7 +326,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
       if (sec.area === 'eigene') continue;
       items = db
         .prepare(
-          `SELECT s.id, s.title, s.path, s.kind, v.git_commit AS gitCommit, v.created_at AS versionAt,
+          `SELECT s.id, s.title, s.path, s.kind, s.due_date AS dueDate, v.git_commit AS gitCommit, v.created_at AS versionAt,
              (SELECT json_array_length(v.fields_json)) AS fieldCount, json_extract(v.meta_json, '$.html') AS html,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id) AS copies,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'abgegeben') AS submitted,
@@ -338,7 +338,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
     } else {
       items = db
         .prepare(
-          `SELECT c.id AS copyId, s.id, s.title, s.kind, c.status,
+          `SELECT c.id AS copyId, s.id, s.title, s.kind, s.due_date AS dueDate, c.status,
                   (SELECT json_extract(v2.meta_json, '$.html') FROM versions v2 WHERE v2.id = c.version_id) AS html, c.update_available AS updateAvailable, c.score, c.max_score AS maxScore,
                   c.submitted_at AS submittedAt, c.corrected_at AS correctedAt, s.removed
            FROM copies c JOIN sheets s ON s.id = c.sheet_id
@@ -869,6 +869,7 @@ api.get('/sync/log', auth.requireTeacher, (_req, res) => {
 
 // ---------- Gemeinsame Seiten ----------
 boards.register(api);
+require('./home').register(api);
 
 // ---------- Prüfungen ----------
 exams.register(api, { evaluate, readLayer, setStatus, distributeSheet: require('./sync').distributeSheet, exportCopy });
