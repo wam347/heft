@@ -32,6 +32,12 @@ CREATE TABLE IF NOT EXISTS links (
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS notepads (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  text TEXT NOT NULL DEFAULT '',
+  strokes TEXT NOT NULL DEFAULT '[]',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS pins (
   id INTEGER PRIMARY KEY,
   class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
@@ -196,6 +202,9 @@ function homeData(user) {
     .all(...ids)
     .map((r) => ({ ...r, canDelete: canManage(user, r.classId) }));
 
+  const np = db.prepare('SELECT text, strokes, updated_at FROM notepads WHERE user_id = ?').get(user.id);
+  out.notepad = np ? { text: np.text, strokes: JSON.parse(np.strokes), updatedAt: np.updated_at } : { text: '', strokes: [] };
+
   // Lehrer-Cockpit
   if (teachIds.length) {
     const toCorrect = db
@@ -307,6 +316,23 @@ function register(api) {
     const p = db.prepare('SELECT * FROM pins WHERE id = ?').get(Number(req.params.id));
     if (!p || !canManage(req.user, p.class_id)) return bad(res, 404, 'Nicht gefunden.');
     db.prepare('DELETE FROM pins WHERE id = ?').run(p.id);
+    res.json({ ok: true });
+  });
+
+  // Notizblock (persönlich): Text und Stiftstriche
+  api.put('/notepad', auth.requireUser, (req, res) => {
+    const text = String(req.body?.text ?? '').slice(0, 50000);
+    const strokes = req.body?.strokes;
+    if (!Array.isArray(strokes) || strokes.length > 5000) return bad(res, 400, 'Ungültige Daten.');
+    for (const st of strokes) {
+      if (!st || !Array.isArray(st.pts) || st.pts.length > 20000 || st.pts.some((n) => typeof n !== 'number' || !Number.isFinite(n))) return bad(res, 400, 'Ungültige Daten.');
+    }
+    const json = JSON.stringify(strokes.map((st) => ({ c: String(st.c || '#0B3D91').slice(0, 9), w: Math.max(0.5, Math.min(30, Number(st.w) || 2)), pts: st.pts })));
+    if (json.length > 2e6) return bad(res, 413, 'Der Notizblock ist zu voll.');
+    db.prepare(
+      `INSERT INTO notepads (user_id, text, strokes, updated_at) VALUES (?, ?, ?, datetime('now'))
+       ON CONFLICT (user_id) DO UPDATE SET text = excluded.text, strokes = excluded.strokes, updated_at = excluded.updated_at`
+    ).run(req.user.id, text, json);
     res.json({ ok: true });
   });
 

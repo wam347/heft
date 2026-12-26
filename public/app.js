@@ -169,6 +169,170 @@ function box(icon, title, { action, children = [], add } = {}) {
     add || null);
 }
 
+// ---------- Notizblock: tippen oder mit dem Stift schreiben ----------
+let notepadFlush = null; // vor dem Neuladen der Startseite offene Änderungen speichern
+function notepadBox(np) {
+  const U = 1000; // Striche in Einheiten der Breite (passt sich jeder Bildschirmbreite an)
+  const LINE = 28;
+  const state = { text: np.text || '', strokes: Array.isArray(np.strokes) ? np.strokes : [] };
+  let mode = localStorage.getItem('heft-notiz-modus') || 'text';
+  const undo = [];
+  let timer = null;
+  let dirty = false;
+  const info = h('span', { class: 'muted small np-state' }, np.wait ? '⟳ wartet auf Verbindung' : '');
+  const ta = h('textarea', { class: 'np-text', 'aria-label': 'Notizblock', placeholder: 'Notizen, Ideen, Merkzettel … (✎ Stift: mit dem Stift schreiben)', spellcheck: 'true' });
+  ta.value = state.text;
+  const cv = h('canvas', { class: 'np-ink', 'aria-hidden': 'true' });
+  const surface = h('div', { class: 'notepad' }, ta, cv);
+  const k = () => surface.clientWidth / U;
+
+  function size() {
+    const w = surface.clientWidth;
+    if (!w) return;
+    ta.style.height = 'auto';
+    let maxY = 0;
+    for (const st of state.strokes) for (let i = 1; i < st.pts.length; i += 2) maxY = Math.max(maxY, st.pts[i]);
+    const hgt = Math.max(260, ta.scrollHeight + LINE, maxY * k() + 3 * LINE);
+    surface.style.height = `${hgt}px`;
+    ta.style.height = `${hgt}px`;
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(hgt * dpr);
+    cv.style.width = `${w}px`;
+    cv.style.height = `${hgt}px`;
+    draw();
+  }
+  function draw() {
+    const ctx = cv.getContext('2d');
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    const f = k();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const st of state.strokes) {
+      ctx.strokeStyle = st.c;
+      ctx.lineWidth = st.w * f * 2;
+      ctx.beginPath();
+      for (let i = 0; i < st.pts.length; i += 2) {
+        const x = st.pts[i] * f, y = st.pts[i + 1] * f;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      if (st.pts.length === 2) ctx.lineTo(st.pts[0] * f + 0.1, st.pts[1] * f);
+      ctx.stroke();
+    }
+  }
+  async function save() {
+    clearTimeout(timer);
+    if (!dirty) return;
+    dirty = false;
+    const body = { text: ta.value, strokes: state.strokes };
+    try {
+      await api('/notepad', { method: 'PUT', body });
+      info.textContent = `gespeichert ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
+    } catch (x) {
+      if (!x.offline) {
+        dirty = true;
+        info.textContent = `⚠ ${x.message}`;
+        return;
+      }
+      await offline.queueAction({ method: 'PUT', path: '/notepad', body });
+      info.textContent = '✓ auf dem Gerät gespeichert';
+    }
+  }
+  const changed = () => {
+    dirty = true;
+    info.textContent = '…';
+    clearTimeout(timer);
+    timer = setTimeout(save, 1200);
+  };
+  notepadFlush = save;
+  ta.addEventListener('input', () => { changed(); size(); });
+  ta.addEventListener('blur', save);
+
+  // Stift: Apple Pencil, Maus oder Touchpad zeichnet; der Finger scrollt
+  let cur = null;
+  const pos = (e) => {
+    const r = cv.getBoundingClientRect();
+    return [Math.round(((e.clientX - r.left) / k()) * 10) / 10, Math.round(((e.clientY - r.top) / k()) * 10) / 10];
+  };
+  const eraseAt = ([x, y]) => {
+    const r = 10;
+    const before = state.strokes.length;
+    state.strokes = state.strokes.filter((st) => {
+      for (let i = 0; i < st.pts.length; i += 2) if (Math.hypot(st.pts[i] - x, st.pts[i + 1] - y) < r) return false;
+      return true;
+    });
+    if (state.strokes.length !== before) { draw(); changed(); }
+  };
+  cv.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') return; // Finger scrollt
+    e.preventDefault();
+    cv.setPointerCapture(e.pointerId);
+    undo.push(JSON.stringify(state.strokes));
+    if (undo.length > 50) undo.shift();
+    if (mode === 'erase' || e.buttons === 32) {
+      cur = { erase: true, id: e.pointerId };
+      eraseAt(pos(e));
+      return;
+    }
+    cur = { id: e.pointerId, st: { c: '#0B3D91', w: 2, pts: pos(e) } };
+    state.strokes.push(cur.st);
+    draw();
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!cur || e.pointerId !== cur.id) return;
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    for (const ev of evs.length ? evs : [e]) {
+      const p = pos(ev);
+      if (cur.erase) { eraseAt(p); continue; }
+      const pts = cur.st.pts;
+      if (Math.hypot(p[0] - pts[pts.length - 2], p[1] - pts[pts.length - 1]) >= 1) pts.push(p[0], p[1]);
+    }
+    if (!cur.erase) draw();
+  });
+  const end = (e) => {
+    if (!cur || e.pointerId !== cur.id) return;
+    const wasErase = cur.erase;
+    cur = null;
+    if (!wasErase) { changed(); size(); }
+  };
+  cv.addEventListener('pointerup', end);
+  cv.addEventListener('pointercancel', end);
+
+  const btn = (m, label, title) => h('button', { class: mode === m ? 'on' : '', title, 'aria-pressed': mode === m ? 'true' : 'false', onclick: () => setMode(m) }, label);
+  const bar = h('span', { class: 'np-bar' });
+  function setMode(m) {
+    mode = m;
+    localStorage.setItem('heft-notiz-modus', m);
+    surface.classList.toggle('pen', m !== 'text');
+    if (m === 'text') ta.focus();
+    renderBar();
+  }
+  function renderBar() {
+    bar.replaceChildren(
+      btn('text', '⌨', 'Tippen'),
+      btn('pen', '✎', 'Mit Stift oder Maus schreiben (der Finger scrollt)'),
+      btn('erase', '⌫', 'Radierer'),
+      h('button', { title: 'Letzten Strich zurücknehmen', onclick: () => { if (!undo.length) return; state.strokes = JSON.parse(undo.pop()); draw(); changed(); } }, '↶'),
+      h('button', { title: 'Notizblock leeren', onclick: () => {
+        if (!confirm('Ganzen Notizblock leeren (Text und Striche)?')) return;
+        undo.push(JSON.stringify(state.strokes));
+        state.strokes = [];
+        ta.value = '';
+        size();
+        changed();
+      } }, '🗑'));
+  }
+  renderBar();
+  surface.classList.toggle('pen', mode !== 'text');
+  requestAnimationFrame(size);
+  window.addEventListener('resize', () => surface.isConnected && size());
+  window.addEventListener('hashchange', () => save(), { once: true });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); });
+  return box('✎', 'Notizblock', { action: info, children: [h('div', { class: 'np-top' }, bar), surface] });
+}
+
 // Noch nicht übertragene Einträge (offline angelegt, geändert, gelöscht) in die Startseite einrechnen
 function applyPendingActions(d, actions) {
   const today = d.today;
@@ -193,6 +357,7 @@ function applyPendingActions(d, actions) {
     } else if (a.path.startsWith('/links/') && a.method === 'DELETE') d.links = d.links.filter((l) => String(l.id) !== id);
     else if (a.path === '/pins' && a.method === 'POST') d.pins.unshift({ id: a.tempId, text: b.text, classId: b.classId, className: cls(b.classId)?.name, author: me.displayName, at: null, canDelete: true, wait });
     else if (a.path.startsWith('/pins/') && a.method === 'DELETE') d.pins = d.pins.filter((p) => String(p.id) !== id);
+    else if (a.path === '/notepad' && a.method === 'PUT') d.notepad = { ...b, wait };
   }
   d.termine.sort((x, y) => (x.date + (x.time || '')).localeCompare(y.date + (y.time || '')));
 }
@@ -221,6 +386,7 @@ async function viewHome() {
       await offline.queueAction({ method: opts.method || 'POST', path, body: opts.body || {} });
       toast('Ohne Verbindung gespeichert – wird übertragen, sobald das Gerät wieder online ist.');
     }
+    if (notepadFlush) await notepadFlush();
     reload();
   };
 
@@ -404,11 +570,12 @@ async function viewHome() {
     })
     : null;
 
+  const notes = notepadBox(d.notepad || { text: '', strokes: [] });
   const left = [cockpit, classBox, termine];
-  const right = [pins, todos, links];
+  const right = [pins, todos, notes, links];
   if (!isTeacher) {
     left.splice(0, 2, d.pins.length ? pins : null, termine, classBox);
-    right.splice(0, right.length, todos, links);
+    right.splice(0, right.length, todos, notes, links);
   }
   const out = [h('div', { class: 'home' }, hero, h('div', { class: 'col' }, left.filter(Boolean)), h('div', { class: 'col' }, right.filter(Boolean)))];
 

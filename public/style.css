@@ -1,4 +1,5 @@
 :root {
+  --topbar-h: 64px;
   /* JBS-Farben (Corporate Identity, RAL-Datei) */
   --jbs-blau: #004494;
   --jbs-blau-hell: #3369A9;   /* Kopfband: etwas heller als JBS-Dunkelblau */
@@ -40,12 +41,12 @@ p { line-height: 1.45; }
 .topbar {
   position: sticky; top: 0; z-index: 20;
   display: flex; align-items: center; gap: 1rem;
-  height: 52px; padding: 0 1rem;
+  height: var(--topbar-h); padding: 0 1rem;
   background: var(--card); border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: .55rem; font-weight: 700; font-size: 1.2rem; color: var(--jbs-blau); }
 .brand:hover { text-decoration: none; }
-.brand img { height: 40px; width: auto; display: block; }
+.brand img { height: 56px; width: auto; display: block; }
 .brand span { padding-left: .55rem; border-left: 1px solid var(--line); }
 .crumbs { display: flex; gap: .5rem; color: var(--quiet); font-size: .95rem; overflow: hidden; white-space: nowrap; }
 .crumbs a { color: var(--quiet); }
@@ -142,7 +143,7 @@ code { background: var(--accent-soft); padding: .05rem .3rem; border-radius: 4px
 pre.tree { background: var(--card); border: 1px solid var(--line); padding: .75rem 1rem; border-radius: 6px; font-size: .85rem; overflow: auto; }
 
 /* ---------- Blattansicht ---------- */
-.viewer { display: flex; flex-direction: column; position: fixed; top: 52px; left: 0; right: 0; bottom: 0; }
+.viewer { display: flex; flex-direction: column; position: fixed; top: var(--topbar-h); left: 0; right: 0; bottom: 0; }
 body.viewing { overflow: hidden; overscroll-behavior: none; }
 .toolbar { flex: none; position: relative; z-index: 10; }
 .toolbar {
@@ -233,8 +234,8 @@ body.viewing { overflow: hidden; overscroll-behavior: none; }
 
 /* Als App vom Home-Bildschirm gestartet */
 @media (display-mode: standalone) {
-  .topbar { padding-top: env(safe-area-inset-top); height: calc(52px + env(safe-area-inset-top)); }
-  .viewer { top: calc(52px + env(safe-area-inset-top)); padding-bottom: env(safe-area-inset-bottom); }
+  .topbar { padding-top: env(safe-area-inset-top); height: calc(var(--topbar-h) + env(safe-area-inset-top)); }
+  .viewer { top: calc(var(--topbar-h) + env(safe-area-inset-top)); padding-bottom: env(safe-area-inset-bottom); }
 }
 .toolbar button { font-family: inherit; }
 
@@ -383,3 +384,18 @@ details.folder > .sheet-list, details.folder > p { margin: .3rem 0 .6rem 1.1rem;
 .hero .offline-ready { position: absolute; right: 1.2rem; top: .9rem; z-index: 1; font-size: .82rem; background: rgba(255,255,255,.18); border-radius: 99px; padding: .2rem .7rem; }
 .hero .offline-ready:empty { display: none; }
 @media (max-width: 700px) { .hero .offline-ready { position: static; display: inline-block; margin-bottom: .5rem; } }
+
+/* Notizblock */
+.notepad { position: relative; border-radius: 8px; background-color: #fffdf6; border: 1px solid #ece6cf; overflow: hidden;
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, #dfe6ef 27px, #dfe6ef 28px); background-position: 0 6px; }
+.notepad .np-text { position: absolute; inset: 0; width: 100%; border: 0; background: transparent; resize: none; outline: none; overflow: hidden;
+  font: 16px/28px Calibri, Carlito, sans-serif; color: #1d2b4a; padding: 6px 12px 0; box-sizing: border-box; }
+.notepad .np-ink { position: absolute; left: 0; top: 0; pointer-events: none; touch-action: pan-y; }
+.notepad.pen .np-ink { pointer-events: auto; cursor: crosshair; }
+.notepad.pen .np-text { pointer-events: none; }
+.np-bar { display: inline-flex; gap: .2rem; }
+.np-bar button { padding: .15rem .45rem; min-width: 0; font-size: .95rem; }
+.np-bar button.on { background: var(--jbs-blau); color: #fff; border-color: var(--jbs-blau); }
+.np-state { white-space: nowrap; }
+.np-top { display: flex; justify-content: flex-end; margin: -.2rem 0 .45rem; }
+.box > header { flex-wrap: wrap; }

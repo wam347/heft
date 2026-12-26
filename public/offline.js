@@ -146,7 +146,7 @@ export async function pushLayer(copyId, kind, data, base, baseRev) {
 
 // Wartende Stände übertragen (außer Blätter, die gerade im Viewer offen sind)
 // ---------- Aktionen der Startseite (Termine, ToDos, Links, Pinnwand) ----------
-const ACTION_PATHS = /^\/(todos|termine|links|pins)(\/[\w-]+)?$|^\/todos\/clear-done$/;
+const ACTION_PATHS = /^\/(todos|termine|links|pins)(\/[\w-]+)?$|^\/todos\/clear-done$|^\/notepad$/;
 export const canQueue = (path) => ACTION_PATHS.test(path);
 let tmpCounter = 0;
 export async function pendingActions() {
@@ -165,6 +165,17 @@ export async function queueAction({ method = 'POST', path, body = {} }) {
       }
       notify();
       return { id: m[2], queued: true };
+    }
+  }
+  if (method === 'PUT') {
+    // Speichern ersetzt den letzten wartenden Stand (z. B. Notizblock)
+    const prev = (await pendingActions()).find((e) => e.method === 'PUT' && e.path === path);
+    if (prev) {
+      prev.body = body;
+      prev.at = Date.now();
+      await tx('readwrite', (st) => st.put(prev));
+      notify();
+      return { queued: true };
     }
   }
   const seq = Date.now() * 1000 + (tmpCounter++ % 1000);
