@@ -52,4 +52,14 @@ for (let n = 0; n < 40; n++) {
 }
 // Fünfeck bleibt Vieleck
 assert.equal(type(along([[100, 20], [180, 80], [150, 170], [50, 170], [20, 80], [98, 22]], 12)), 'polygon');
-console.log('✓ Formerkennung: Linie (eingerastet), Rechteck, Dreieck, Kreis, Ellipse, Pfeil, Gekritzel bleibt');
+// Stillhalten am Ende (Apple Pencil zittert): Linie bleibt Linie, Dreieck bleibt Dreieck
+const hold = (pts) => { const x = pts[pts.length - 2], y = pts[pts.length - 1]; for (let k = 0; k < 60; k++) pts.push(x + rnd() * 3, y + rnd() * 3); return pts; };
+assert.equal(type(hold(along([[20, 20], [260, 90]], 30))), 'line', 'Linie mit Zittern am Ende');
+assert.equal(type(hold(along([[50, 150], [120, 30], [190, 150], [52, 148]]))), 'triangle', 'Dreieck mit Zittern');
+assert.equal(type(hold(along([[50, 50], [200, 50], [200, 150], [50, 150], [52, 52]]))), 'rect', 'Rechteck mit Zittern');
+// schräge Ellipse
+const tilt = [];
+for (let k = 0; k <= 60; k++) { const t = k / 9.3, x = Math.cos(t) * 90, y = Math.sin(t) * 35; tilt.push(200 + x * 0.8 - y * 0.6, 200 + x * 0.6 + y * 0.8); }
+const te = recognizeShape(hold(jitter(tilt, 3)));
+assert.equal(te?.type, 'ellipse', 'schräge Ellipse');
+console.log('✓ Formerkennung: Linie (eingerastet), Rechteck, Dreieck, Kreis, Ellipse, Pfeil, Gekritzel bleibt, Zittern beim Halten, schräge Ellipse');

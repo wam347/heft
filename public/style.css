@@ -594,3 +594,25 @@ button.ask.on { background: var(--jbs-rot); color: #fff; border-color: var(--jbs
 .scanpages .sp { position: relative; display: flex; flex-direction: column; align-items: center; gap: .2rem; font-size: .8rem; }
 .scanpages img { height: 140px; border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
 .scanpages .x { position: absolute; top: -6px; right: -6px; border-radius: 50%; padding: 0 .35rem; min-width: 0; background: #fff; }
+
+/* ---------- Kopfband: Wetter und Internetsuche ---------- */
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 1rem 1.5rem; align-items: end; }
+.hero-main { min-width: 0; position: relative; }
+.hero-side { position: relative; z-index: 1; display: flex; flex-direction: column; gap: .6rem; margin-top: 2.1rem; }
+@media (max-width: 860px) { .hero { grid-template-columns: minmax(0, 1fr); } .hero-side { margin-top: 0; } }
+.weather { background: rgba(255,255,255,.16); border-radius: 12px; padding: .6rem .8rem; min-height: 4.2rem; }
+.weather .wx-load { opacity: .85; font-size: .9rem; }
+.wx-now { display: flex; align-items: center; gap: .6rem; }
+.wx-icon { font-size: 2.3rem; line-height: 1; }
+.wx-temp { font-size: 2.1rem; font-weight: 700; line-height: 1; }
+.wx-info { font-size: .88rem; line-height: 1.35; min-width: 0; }
+.wx-place { background: none; border: 0; color: #fff; padding: 0; min-width: 0; font-weight: 700; font-size: .92rem; cursor: pointer; text-align: left; }
+.wx-place:hover { text-decoration: underline; }
+.wx-small { font-size: .8rem; opacity: .9; }
+.wx-next { display: flex; gap: .4rem; margin-top: .5rem; }
+.wx-next > div { flex: 1; display: flex; flex-direction: column; align-items: center; background: rgba(255,255,255,.12); border-radius: 8px; padding: .2rem 0; font-size: .75rem; }
+.wx-next b { font-size: 1.1rem; font-weight: 400; }
+.websearch { display: flex; gap: .3rem; }
+.websearch select { border: 0; border-radius: 10px; padding: .45rem .3rem; background: rgba(255,255,255,.95); font-size: .85rem; max-width: 8.5rem; }
+.websearch input { flex: 1; min-width: 0; border: 0; border-radius: 10px; padding: .5rem .7rem; font-size: .95rem; background: rgba(255,255,255,.95); }
+.websearch button { border: 0; border-radius: 10px; background: rgba(255,255,255,.22); color: #fff; min-width: 2.4rem; font-weight: 700; }

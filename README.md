@@ -230,6 +230,11 @@ und Links ergänzen. Abgabetermine setzt die Lehrkraft im Notizbuch direkt am Bl
 Schülern am Blatt und als Termin. Lehrkräfte sehen zusätzlich „Zu korrigieren“ und „Wer hängt hinterher?“ (offene
 Blätter nach dem Abgabetermin oder seit über 14 Tagen). Farben und Logo nach der JBS-CI (RAL-Datei).
 
+Rechts im Kopfband steht das **Wetter** am Standort des Geräts (Open-Meteo, ohne Anmeldung; ist der Standort nicht
+freigegeben, gilt Memmingen – Antippen des Ortsnamens wählt einen anderen Ort). Darunter ein **Suchfeld fürs Internet**:
+Suchmaschine auswählen (Google, Ecosia, DuckDuckGo, Bing, Startpage, Qwant, Wikipedia, YouTube – wird je Gerät gemerkt),
+das Ergebnis öffnet sich in einem neuen Tab.
+
 **Heute dran** zeigt, was heute ansteht: neue Blätter, Abgaben heute und morgen, neue Rückmeldungen und Termine. Im
 Kopfband läuft ein **Countdown** bis zur nächsten Prüfung (Termin mit Haken „Prüfung“ oder mit Wörtern wie Kurzarbeit,
 Schulaufgabe, Test im Titel). Darunter die **Suche**: Sie findet Blätter auch über ihren Text (der Text neuer Blätter

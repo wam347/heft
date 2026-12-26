@@ -4,6 +4,7 @@ import * as offline from './offline.js';
 import * as pushc from './push.js';
 import { decksView, viewCards, editDeck } from './cards-ui.js';
 import { viewLive } from './live-ui.js';
+import { weatherBox, webSearch } from './weather.js';
 import { openScanner, uploadScan, fitOnPage } from './scan.js';
 
 const $app = document.getElementById('app');
@@ -632,11 +633,13 @@ async function viewHome() {
   showReady(null);
   const hero = h('div', { class: 'hero' + (!isTeacher && d.exams.length ? ' exam' : '') },
     offlineInfo,
-    h('h1', {}, `${hello}, ${first}`),
-    h('div', { class: 'sub' }, `${['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'][now.getDay()]}, ${now.getDate()}. ${MONAT[now.getMonth()]} · `,
-      d.classes.filter((c) => !c.staff).map((c) => c.name).join(', ') || 'noch keine Klasse'),
-    actions.length ? h('div', { class: 'actions' }, actions) : null,
-    searchForm());
+    h('div', { class: 'hero-main' },
+      h('h1', {}, `${hello}, ${first}`),
+      h('div', { class: 'sub' }, `${['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'][now.getDay()]}, ${now.getDate()}. ${MONAT[now.getMonth()]} · `,
+        d.classes.filter((c) => !c.staff).map((c) => c.name).join(', ') || 'noch keine Klasse'),
+      actions.length ? h('div', { class: 'actions' }, actions) : null,
+      searchForm()),
+    h('div', { class: 'hero-side' }, weatherBox(h), webSearch(h)));
 
   // Klassen
   const classBox = box('▤', isTeacher ? 'Meine Klassen' : 'Meine Hefte', {

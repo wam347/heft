@@ -1,11 +1,11 @@
 // Service Worker: Heft auch ohne Verbindung öffnen.
 // App-Dateien: erst Netz, sonst Gerät. Daten (Hefte, Blätter, PDFs): erst Netz, sonst der zuletzt gespeicherte Stand.
 // PDFs von Versionen und Bilder ändern sich nie: vom Gerät, falls vorhanden.
-const VERSION = 'v8';
+const VERSION = 'v9';
 const SHELL = `heft-shell-${VERSION}`;
 const DATA = 'heft-data-v1';
 // Klein halten, damit der Service Worker schnell aktiv ist (wichtig auf dem iPad)
-const SHELL_FILES = ['/', '/index.html', '/app.js', '/viewer.js', '/merge.js', '/offline.js', '/push.js', '/feedback-ui.js', '/shapes.js', '/stickers.js', '/cards-ui.js', '/live-ui.js', '/scan.js', '/style.css', '/manifest.webmanifest', '/icons/jbs-mm.svg', '/icons/jbs-mm-kopf.svg'];
+const SHELL_FILES = ['/', '/index.html', '/app.js', '/viewer.js', '/merge.js', '/offline.js', '/push.js', '/feedback-ui.js', '/shapes.js', '/stickers.js', '/cards-ui.js', '/live-ui.js', '/scan.js', '/weather.js', '/style.css', '/manifest.webmanifest', '/icons/jbs-mm.svg', '/icons/jbs-mm-kopf.svg'];
 // Groß: PDF-Anzeige – wird nach dem Aktivieren nachgeladen
 const LATER_FILES = ['/vendor/pdfjs/pdf.min.mjs', '/vendor/pdfjs/pdf.worker.min.mjs', '/icons/icon-192.png', '/icons/apple-touch-icon.png', '/icons/favicon-64.png'];
 // Diese Daten dürfen auf dem Gerät bleiben

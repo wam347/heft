@@ -99,9 +99,24 @@ const angleAt = (a, b, c) => {
   return deg(Math.acos(Math.max(-1, Math.min(1, d))));
 };
 
+// Zittern entfernen: Punkte enger als 2,5 pt zusammenfassen, das Wackeln beim Stillhalten am Ende abschneiden
+function cleanPath(raw) {
+  const p = [raw[0]];
+  for (const q of raw.slice(1)) {
+    const l = p[p.length - 1];
+    if (Math.hypot(q[0] - l[0], q[1] - l[1]) >= 2.5) p.push(q);
+  }
+  const last = raw[raw.length - 1];
+  let i = p.length - 1;
+  while (i > 0 && Math.hypot(p[i][0] - last[0], p[i][1] - last[1]) < 7) i--;
+  const out = p.slice(0, i + 1);
+  out.push(last);
+  return out;
+}
+
 export function recognizeShape(pts, { lineOnly = false } = {}) {
-  const p = toPoints(pts);
-  if (p.length < 4) return null;
+  const p = cleanPath(toPoints(pts));
+  if (p.length < 3) return null;
   let L = 0;
   for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
   if (L < 14) return null;
@@ -124,7 +139,7 @@ export function recognizeShape(pts, { lineOnly = false } = {}) {
     const v = simplify(ring, Math.max(3, 0.07 * diag));
     const verts = v.slice(0, -1);
     const errP = fitError(p, v);
-    // Ellipse: Mitte = Schwerpunkt entlang der Linie, Radien aus der Ausdehnung
+    // Ellipse (auch schräg): Mitte = Schwerpunkt entlang der Linie, Achsen aus der Hauptachsenrichtung
     let sx = 0, sy = 0, sl = 0;
     for (let i = 1; i < p.length; i++) {
       const l = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
@@ -132,13 +147,30 @@ export function recognizeShape(pts, { lineOnly = false } = {}) {
       sy += ((p[i][1] + p[i - 1][1]) / 2) * l;
       sl += l;
     }
-    const cx = sl ? sx / sl : (x1 + x2) / 2, cy = sl ? sy / sl : (y1 + y2) / 2;
-    const rx = (x2 - x1) / 2 || 1, ry = (y2 - y1) / 2 || 1;
+    const mx = sl ? sx / sl : (x1 + x2) / 2, my = sl ? sy / sl : (y1 + y2) / 2;
+    let cxx = 0, cyy = 0, cxy = 0;
+    for (const [x, y] of p) { cxx += (x - mx) ** 2; cyy += (y - my) ** 2; cxy += (x - mx) * (y - my); }
+    let rot = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+    // fast waagerecht/senkrecht: einrasten
+    const rd = deg(rot), rs = Math.round(rd / 90) * 90;
+    if (Math.abs(rd - rs) < 8) rot = rad(rs);
+    const co = Math.cos(rot), si = Math.sin(rot);
+    let u0 = Infinity, u1 = -Infinity, w0 = Infinity, w1 = -Infinity;
+    for (const [x, y] of p) {
+      const u = (x - mx) * co + (y - my) * si, w = -(x - mx) * si + (y - my) * co;
+      u0 = Math.min(u0, u); u1 = Math.max(u1, u); w0 = Math.min(w0, w); w1 = Math.max(w1, w);
+    }
+    const rx = (u1 - u0) / 2 || 1, ry = (w1 - w0) / 2 || 1;
+    const cu = (u0 + u1) / 2, cw = (w0 + w1) / 2;
+    const cx = mx + cu * co - cw * si, cy = my + cu * si + cw * co;
     const rmean = (rx + ry) / 2;
-    const errE = (p.reduce((a, [x, y]) => a + Math.abs(Math.hypot((x - cx) / rx, (y - cy) / ry) - 1), 0) / p.length) * rmean;
+    const errE = (p.reduce((a, [x, y]) => {
+      const u = (x - cx) * co + (y - cy) * si, w = -(x - cx) * si + (y - cy) * co;
+      return a + Math.abs(Math.hypot(u / rx, w / ry) - 1);
+    }, 0) / p.length) * rmean;
     // Ecken: echte Vielecke haben deutlich spitzere Ecken als ein gezeichneter Kreis
     const sharp = verts.length >= 3 && verts.every((_, i) => angleAt(verts[(i + verts.length - 1) % verts.length], verts[i], verts[(i + 1) % verts.length]) < 125);
-    if ((verts.length === 3 || verts.length === 4) && errP < 0.035 * diag && (errP < errE * 0.75 || sharp)) {
+    if ((verts.length === 3 || verts.length === 4) && errP < 0.035 * diag && errP < errE * (sharp ? 0.9 : 0.6)) {
       if (verts.length === 4) {
         const angs = verts.map((_, i) => angleAt(verts[(i + 3) % 4], verts[i], verts[(i + 1) % 4]));
         if (angs.every((a) => Math.abs(a - 90) < 18)) return { type: 'rect', k: 'poly', pts: flat(regularRect(verts, p)) };
@@ -147,11 +179,8 @@ export function recognizeShape(pts, { lineOnly = false } = {}) {
     }
     if (verts.length >= 5 && verts.length <= 8 && sharp && errP < 0.035 * diag && errP < errE * 0.55) return { type: 'polygon', k: 'poly', pts: flat([...verts, verts[0]]) };
     if (errE < 0.075 * diag) {
-      if (Math.abs(rx - ry) / Math.max(rx, ry) < 0.18) {
-        const r = rmean;
-        return { type: 'circle', pts: flat(ellipsePts((x1 + x2) / 2, (y1 + y2) / 2, r, r)) };
-      }
-      return { type: 'ellipse', pts: flat(ellipsePts((x1 + x2) / 2, (y1 + y2) / 2, rx, ry)) };
+      if (Math.abs(rx - ry) / Math.max(rx, ry) < 0.18) return { type: 'circle', pts: flat(ellipsePts(cx, cy, rmean, rmean)) };
+      return { type: 'ellipse', pts: flat(ellipsePts(cx, cy, rx, ry, rot)) };
     }
     if (verts.length >= 5 && verts.length <= 8 && errP < 0.035 * diag && sharp) return { type: 'polygon', k: 'poly', pts: flat([...verts, verts[0]]) };
     return null;
