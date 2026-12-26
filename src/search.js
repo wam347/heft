@@ -11,7 +11,10 @@ const boards = require('./boards');
 {
   const cols = db.prepare('PRAGMA table_info(versions)').all().map((c) => c.name);
   if (!cols.includes('text_content')) db.exec('ALTER TABLE versions ADD COLUMN text_content TEXT');
+  // 2 = Seiten mit \f getrennt (für Treffer mit Seitenzahl); ältere Erfassungen werden neu eingelesen
+  if (!cols.includes('text_v')) db.exec('ALTER TABLE versions ADD COLUMN text_v INTEGER NOT NULL DEFAULT 0');
 }
+const TEXT_V = 2;
 
 // ---------- Text der PDFs (einmal je Version, im Hintergrund) ----------
 let indexing = null;
@@ -24,22 +27,22 @@ async function extractText(file) {
     for (let i = 1; i <= Math.min(doc.numPages, 60) && out.length < 200000; i++) {
       const page = await doc.getPage(i);
       const tc = await page.getTextContent();
-      out += tc.items.map((it) => it.str).join(' ') + '\n';
+      out += (i > 1 ? '\f' : '') + tc.items.map((it) => it.str).join(' ');
       page.cleanup();
     }
   } finally {
     await task.destroy();
   }
   // unsichtbare Feldmarken der HTML-Blätter entfernen
-  return out.replace(/QQ[\w.-]*?QQ/g, ' ').replace(/[ \t\u00a0]+/g, ' ').trim().slice(0, 200000);
+  return out.replace(/QQ[\w.-]*?QQ/g, ' ').replace(/[ \t\n\r\u00a0]+/g, ' ').trim().slice(0, 200000);
 }
 
 function indexPending(limit = 40) {
   if (indexing) return indexing;
   indexing = (async () => {
     const rows = db
-      .prepare("SELECT id, pdf_file FROM versions WHERE text_content IS NULL AND pdf_file LIKE '%.pdf' ORDER BY id DESC LIMIT ?")
-      .all(limit);
+      .prepare("SELECT id, pdf_file FROM versions WHERE (text_content IS NULL OR text_v < ?) AND pdf_file LIKE '%.pdf' ORDER BY id DESC LIMIT ?")
+      .all(TEXT_V, limit);
     let n = 0;
     for (const r of rows) {
       const file = path.join(cfg.PDF_DIR, r.pdf_file);
@@ -49,7 +52,7 @@ function indexPending(limit = 40) {
       } catch (e) {
         console.warn('[suche]', r.pdf_file, e.message);
       }
-      db.prepare('UPDATE versions SET text_content = ? WHERE id = ?').run(text, r.id);
+      db.prepare('UPDATE versions SET text_content = ?, text_v = ? WHERE id = ?').run(text, TEXT_V, r.id);
       n++;
     }
     return n;
@@ -73,9 +76,53 @@ const norm = (s) =>
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/ß/g, 'ss');
 
+// Normalisierter Text mit Zuordnung jeder Stelle zur Stelle im Original (ß → ss ändert die Länge)
+function normMap(raw) {
+  let out = '';
+  const map = [];
+  for (let i = 0; i < raw.length; i++) {
+    const n = norm(raw[i]);
+    for (let k = 0; k < n.length; k++) {
+      out += n[k];
+      map.push(i);
+    }
+  }
+  return { out, map };
+}
+
 function matcher(q) {
   const words = norm(q).split(/\s+/).filter((w) => w.length >= 2).slice(0, 6);
   return {
+    // Alle Fundstellen: Stellen des ersten Worts, an denen alle Wörter in der Nähe stehen (sonst jede Stelle eines Worts)
+    hits: (text, max = 25) => {
+      const raw = String(text || '');
+      if (!raw || !words.length) return [];
+      const { out, map } = normMap(raw);
+      const positions = (w) => {
+        const p = [];
+        for (let i = out.indexOf(w); i >= 0 && p.length < 500; i = out.indexOf(w, i + w.length)) p.push(i);
+        return p;
+      };
+      const near = (i) => words.every((w) => out.slice(Math.max(0, i - 160), i + 160 + w.length).includes(w));
+      let pos = positions(words[0]).filter(near);
+      if (!pos.length) pos = [...new Set(words.flatMap(positions))].sort((a, b) => a - b);
+      const res = [];
+      let lastEnd = -1;
+      for (const np of pos) {
+        const at = map[np];
+        if (at < lastEnd) continue; // überlappt mit dem vorigen Ausschnitt
+        const page = (raw.slice(0, at).match(/\f/g) || []).length;
+        const pageStart = raw.lastIndexOf('\f', at) + 1;
+        let pageEnd = raw.indexOf('\f', at);
+        if (pageEnd < 0) pageEnd = raw.length;
+        const start = Math.max(pageStart, at - 60);
+        const end = Math.min(pageEnd, at + 110);
+        res.push({ page, snippet: (start > pageStart ? '…' : '') + raw.slice(start, end).trim() + (end < pageEnd ? '…' : '') });
+        lastEnd = end;
+        if (res.length >= max) break;
+      }
+      return res;
+    },
     words,
     test: (text) => {
       const t = norm(text);
@@ -83,6 +130,7 @@ function matcher(q) {
     },
     snippet: (text) => {
       const raw = String(text || '').replace(/\s+/g, ' ');
+      if (!raw) return '';
       const t = norm(raw);
       const i = Math.max(0, t.indexOf(words[0]));
       const start = Math.max(0, i - 50);
@@ -91,12 +139,9 @@ function matcher(q) {
   };
 }
 
-function textsOfLayer(data) {
-  const out = [];
-  for (const p of data?.pages || []) for (const t of p?.texts || []) if (t?.t) out.push(t.t);
-  for (const v of Object.values(data?.answers || {})) if (typeof v === 'string' && v.trim()) out.push(v);
-  return out.join(' \n ');
-}
+// Textfelder des Schülers, Seiten mit \f getrennt (Seitenzahl der Fundstelle)
+const pagesOfLayer = (data) => (data?.pages || []).map((p) => (p?.texts || []).map((t) => t?.t || '').filter(Boolean).join(' · ')).join('\f');
+const answersOfLayer = (data) => Object.values(data?.answers || {}).filter((v) => typeof v === 'string' && v.trim()).join(' · ');
 
 function search(user, q) {
   const m = matcher(q);
@@ -123,12 +168,14 @@ function search(user, q) {
     for (const r of rows) {
       const inTitle = m.test(`${r.title} ${r.secTitle}`);
       if (inTitle || m.test(r.text)) {
+        const pdf = r.kind === 'file' ? null : `/api/sheets/${r.id}/file.pdf`;
         push({
           type: 'blatt',
           title: r.title,
           sub: `${className.get(r.classId)} · ${r.secTitle}`,
-          snippet: inTitle ? '' : m.snippet(r.text),
           url: r.kind === 'file' ? `#/klasse/${r.classId}` : `#/vorschau/${r.id}`,
+          // Lehrkräfte: Fundstelle im Original-PDF (springt zur Seite)
+          hits: m.hits(r.text).map((x) => ({ ...x, href: pdf ? `${pdf}#page=${x.page + 1}` : null })),
           score: inTitle ? 3 : 1,
         });
       }
@@ -145,16 +192,27 @@ function search(user, q) {
       .all(user.id);
     for (const r of rows) {
       if (r.area === 'pruefung' && (exams.isHidden(r.sheetId) || exams.examState(r.sheetId) === 'bereit')) continue;
-      const mine = r.layer ? textsOfLayer(JSON.parse(r.layer)) : '';
+      const layer = r.layer ? JSON.parse(r.layer) : null;
+      const minePages = pagesOfLayer(layer);
+      const answers = answersOfLayer(layer);
       const inTitle = m.test(`${r.title} ${r.secTitle}`);
-      const inMine = !inTitle && m.test(mine);
+      const inMine = m.test(minePages) || m.test(answers);
       if (inTitle || inMine || m.test(r.text)) {
+        const base = r.kind === 'file' ? `#/klasse/${r.classId}` : `#/blatt/${r.copyId}`;
+        const hits = [
+          ...m.hits(r.text),
+          ...m.hits(minePages).map((x) => ({ ...x, mine: true })),
+          ...m.hits(answers).map((x) => ({ ...x, page: null, mine: true })),
+        ]
+          .sort((a, b) => (a.page ?? 1e9) - (b.page ?? 1e9))
+          .slice(0, 30)
+          .map((x) => ({ ...x, url: r.kind === 'file' ? base : x.page != null ? `${base}/${x.page + 1}` : base }));
         push({
-          type: inMine ? 'eintrag' : 'blatt',
+          type: !inTitle && inMine && !m.test(r.text) ? 'eintrag' : 'blatt',
           title: r.title,
           sub: `${className.get(r.classId) || ''} · ${r.secTitle}`,
-          snippet: inTitle ? '' : m.snippet(inMine ? mine : r.text),
-          url: r.kind === 'file' ? `#/klasse/${r.classId}` : `#/blatt/${r.copyId}`,
+          url: base,
+          hits,
           score: inTitle ? 3 : inMine ? 2 : 1,
         });
       }
@@ -172,25 +230,31 @@ function search(user, q) {
       .all(...ids);
     for (const b of cand) {
       if (!boards.access(user, b.id)?.can) continue;
-      const texts = db
-        .prepare("SELECT data FROM board_items WHERE board_id = ? AND kind = 't' AND deleted = 0")
-        .all(b.id)
-        .map((r) => {
-          try {
-            return JSON.parse(r.data).t || '';
-          } catch {
-            return '';
-          }
-        })
-        .join(' \n ');
+      const byPage = [];
+      for (const it of db.prepare("SELECT page, data FROM board_items WHERE board_id = ? AND kind = 't' AND deleted = 0").all(b.id)) {
+        let t = '';
+        try {
+          t = JSON.parse(it.data).t || '';
+        } catch {}
+        if (t) (byPage[it.page] = byPage[it.page] || []).push(t);
+      }
+      const texts = Array.from(byPage, (x) => (x || []).join(' · ')).join('\f');
       const inTitle = m.test(b.title);
-      if (inTitle || m.test(texts)) push({ type: 'seite', title: b.title, sub: className.get(b.classId), snippet: inTitle ? '' : m.snippet(texts), url: `#/seite/${b.id}`, score: inTitle ? 3 : 2 });
+      if (inTitle || m.test(texts))
+        push({
+          type: 'seite',
+          title: b.title,
+          sub: className.get(b.classId),
+          url: `#/seite/${b.id}`,
+          hits: m.hits(texts).map((x) => ({ ...x, url: `#/seite/${b.id}` })),
+          score: inTitle ? 3 : 2,
+        });
     }
   }
 
   // Startseite: Notizblock, ToDos, Termine, Links, Pinnwand
   const np = db.prepare('SELECT text FROM notepads WHERE user_id = ?').get(user.id);
-  if (np && m.test(np.text)) push({ type: 'notiz', title: 'Notizblock', snippet: m.snippet(np.text), url: '#/', score: 2 });
+  if (np && m.test(np.text)) push({ type: 'notiz', title: 'Notizblock', url: '#/', hits: m.hits(np.text).map((x) => ({ snippet: x.snippet, page: null, url: '#/' })), score: 2 });
   for (const t of db.prepare('SELECT text, done FROM todos WHERE user_id = ?').all(user.id))
     if (m.test(t.text)) push({ type: 'todo', title: t.text, sub: t.done ? 'erledigt' : 'offen', url: '#/', score: 2 });
   const inIds = ids.length ? ids.map(() => '?').join(',') : 'NULL';
@@ -202,7 +266,7 @@ function search(user, q) {
     if (m.test(p.text)) push({ type: 'pinnwand', title: m.snippet(p.text), sub: className.get(p.classId), url: '#/', score: 2 });
 
   results.sort((a, b) => b.score - a.score);
-  return { q, results, indexing: !!db.prepare("SELECT 1 FROM versions WHERE text_content IS NULL AND pdf_file LIKE '%.pdf' LIMIT 1").get() };
+  return { q, results, indexing: !!db.prepare("SELECT 1 FROM versions WHERE (text_content IS NULL OR text_v < ?) AND pdf_file LIKE '%.pdf' LIMIT 1").get(TEXT_V) };
 }
 
 function register(api) {

@@ -396,12 +396,26 @@ async function viewSearch(q) {
     return String(text).split(re).map((part, i) => (i % 2 ? h('mark', {}, part) : part));
   };
   wrap.append(
-    h('p', { class: 'muted small' }, r.results.length ? `${r.results.length} Treffer` : 'Nichts gefunden.', r.indexing ? ' · Der Text einiger Blätter wird gerade noch erfasst.' : ''),
+    h('p', { class: 'muted small' }, r.results.length ? `${r.results.length} Treffer, ${r.results.reduce((a, x) => a + Math.max(1, (x.hits || []).length), 0)} Fundstellen` : 'Nichts gefunden.', r.indexing ? ' · Der Text einiger Blätter wird gerade noch erfasst.' : ''),
     h('ul', { class: 'rows results' }, r.results.map((x) => {
       const [ico, label] = SEARCH_TYPE[x.type] || ['•', x.type];
       const link = x.href ? h('a', { href: x.href, target: '_blank', rel: 'noopener' }, mark(x.title)) : h('a', { href: x.url }, mark(x.title));
+      const hits = x.hits || [];
+      const hitEl = (y) => {
+        const label2 = y.page != null ? `S. ${y.page + 1}` : y.mine ? 'Antwort' : '';
+        const body = [label2 ? h('span', { class: 'pg' }, label2) : null, y.mine ? h('span', { class: 'mine', title: 'Deine Eintragung' }, '✎') : null, h('span', {}, mark(y.snippet))];
+        const target = y.href || y.url;
+        return h('li', {}, target ? h('a', { href: target, ...(y.href ? { target: '_blank', rel: 'noopener' } : {}) }, ...body) : h('span', {}, ...body));
+      };
+      const SHOW = 4;
+      const list = hits.length ? h('ul', { class: 'hits' }, hits.slice(0, SHOW).map(hitEl)) : null;
+      const more = hits.length > SHOW
+        ? h('button', { class: 'linkish', onclick: (e) => { list.append(...hits.slice(SHOW).map(hitEl)); e.target.remove(); } }, `alle ${hits.length} Fundstellen zeigen`)
+        : null;
+      const count = hits.length > 1 ? `${hits.length} Fundstellen` : null;
       return h('li', {}, h('span', { class: 'ico', 'aria-hidden': 'true' }, ico),
-        h('div', { class: 'main' }, link, h('div', { class: 'meta' }, [label, x.sub].filter(Boolean).join(' · ')), x.snippet ? h('div', { class: 'snip' }, mark(x.snippet)) : null));
+        h('div', { class: 'main' }, link, h('div', { class: 'meta' }, [label, x.sub, count].filter(Boolean).join(' · ')),
+          x.snippet ? h('div', { class: 'snip' }, mark(x.snippet)) : null, list, more));
     })));
 }
 
@@ -1503,7 +1517,7 @@ async function route() {
     if (parts[0] === 'blatt') {
       document.querySelector('main').className = 'wide';
       document.body.classList.add('viewing');
-      cleanup = await openViewer($app, Number(parts[1]), { me, api, h, toast, crumbs, fmt });
+      cleanup = await openViewer($app, Number(parts[1]), { me, api, h, toast, crumbs, fmt, startPage: Number(parts[2]) || 0 });
       return;
     }
     if (parts[0] === 'vorschau') return await viewPreview(Number(parts[1]));

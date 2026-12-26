@@ -614,7 +614,17 @@ const step = (t) => console.log('✓', t);
       if (found.results.length) break;
       await new Promise((r) => setTimeout(r, 200));
     }
-    assert.ok(found.results.some((r) => r.type === 'blatt' && r.title === 'Partitionierung' && /primäre Partitionen/i.test(r.snippet)), 'Text im PDF gefunden');
+    const part = found.results.find((r) => r.type === 'blatt' && r.title === 'Partitionierung');
+    assert.ok(part && /primäre Partitionen/i.test(part.hits[0].snippet) && part.hits[0].page === 0, 'Text im PDF gefunden');
+    assert.ok(part.hits[0].url.endsWith('/1'), 'Link springt zur Seite');
+    let multi;
+    for (let i = 0; i < 50; i++) {
+      multi = (await olena('/api/search?q=seite 2')).results.find((r) => r.title === 'Linkliste');
+      if (multi) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    assert.deepEqual(multi?.hits.map((x) => x.page), [0, 1], 'alle Fundstellen mit Seitenzahl');
+    assert.ok((await teacher('/api/search?q=seite 2')).results.find((r) => r.title === 'Linkliste').hits[1].href.endsWith('file.pdf#page=2'), 'Lehrkraft: Seite im PDF');
     assert.ok((await olena('/api/search?q=aufgabe 12')).results.some((r) => r.type === 'todo'));
     assert.ok((await olena('/api/search?q=raum u20')).results.some((r) => r.type === 'pinnwand'));
     assert.equal((await mehmet('/api/search?q=aufgabe 12')).results.length, 0, 'fremde ToDos nicht');

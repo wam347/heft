@@ -207,7 +207,7 @@ export async function openBoard(root, boardId, ctx) {
   }, ctx);
 }
 
-async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
+async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage = 0 }) {
   // Prüfungen: Schüler dürfen nicht drucken (Druckansicht bleibt leer)
   document.body.classList.toggle('no-print', !!(data.exam && data.role === 'student'));
   const copyId = data.id;
@@ -1966,8 +1966,15 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
   };
   if (pageKey) {
     try {
-      const saved = Number(localStorage.getItem(pageKey) || 0);
-      if (saved > 0 && pageEls[saved]) $pages.scrollTop = pageEls[saved].wrap.offsetTop - 8;
+      // Aus der Suche: direkt zur Fundstelle (Seite ab 1), sonst die zuletzt gelesene Seite
+      const saved = startPage > 0 ? startPage - 1 : Number(localStorage.getItem(pageKey) || 0);
+      if (saved > 0 && pageEls[saved]) {
+        $pages.scrollTop = pageEls[saved].wrap.offsetTop - 8;
+        if (startPage > 0) {
+          pageEls[saved].wrap.classList.add('flash');
+          setTimeout(() => pageEls[saved]?.wrap.classList.remove('flash'), 1600);
+        }
+      }
     } catch {}
     let pageTimer = null;
     $pages.addEventListener('scroll', () => {

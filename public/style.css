@@ -444,3 +444,11 @@ label.chk input { width: auto; margin: 0; }
 .fb-edit .row textarea { flex: 1; min-height: 2.6rem; }
 .rec-on { background: var(--jbs-rot); color: #fff; border-color: var(--jbs-rot); }
 @media print { .feedback { display: none; } }
+.results .hits { list-style: none; margin: .35rem 0 0; padding: 0; display: flex; flex-direction: column; gap: .2rem; }
+.results .hits li { font-size: .88rem; color: var(--ink); }
+.results .hits a { display: flex; gap: .45rem; align-items: baseline; font-weight: 400; color: inherit; padding: .2rem .4rem; border-radius: 6px; }
+.results .hits a:hover { background: var(--accent-soft); text-decoration: none; }
+.results .hits .pg { flex: none; font-size: .75rem; font-weight: 600; color: var(--jbs-blau); background: var(--accent-soft); border-radius: 99px; padding: 0 .45rem; }
+.results .hits .mine { flex: none; color: var(--jbs-rot); }
+button.linkish { border: 0; background: none; color: var(--jbs-blau); padding: .2rem .4rem; min-width: 0; font-size: .85rem; }
+.page.flash, .flash { outline: 3px solid var(--jbs-rot); outline-offset: 2px; transition: outline-color 1s; }
