@@ -165,6 +165,18 @@ eigenen Textfeld; steht sie zusammen mit anderem Text in einem Feld, bleibt der 
 Findet der Abgleich keine Lösungsfelder, steht im Protokoll (Reiter *Material*), welche Textfarben in der Datei
 vorkommen. Eine andere Lösungsfarbe lässt sich mit `LOESUNGSFARBE` festlegen. Ein Beispiel liegt in `beispiel-material/TAI11/01_LF2 Betriebssysteme/`.
 
+### Links, Geodreieck, Lineal, Zirkel
+
+Links im PDF (auch aus PowerPoint/Word) sind im Heft dezent blau unterlegt. Antippen mit dem Finger öffnet sie (Internet
+in neuem Tab, Sprünge im Dokument scrollen), mit dem Stift schreibt man darüber; mit der Maus öffnen sie sich, wenn das
+✋-Werkzeug aktiv ist. Im Heft-PDF bleiben sie anklickbar.
+
+📐 Geodreieck, 📏 Lineal (30 cm) und 🧭 Zirkel liegen im Maßstab des Blatts auf der Seite (1 cm = 1 cm im Ausdruck).
+Verschieben mit Finger oder Maus, drehen mit zwei Fingern oder dem Mausrad (rastet bei 15°-Schritten ein). Ein Strich mit
+dem Stift entlang einer Kante wird gerade, die Länge wird angezeigt. Beim Zirkel den roten Mittelpunkt und den blauen
+Radiuspunkt ziehen (oder den Radius eintippen) und den Bogen mit dem Stift ziehen. Solange ein Werkzeug liegt, scrollt der
+Finger ohne Zoom-Geste. Die Werkzeuge erscheinen nicht im Ausdruck und sind auch in Prüfungen erlaubt.
+
 ### Startseite
 
 Kopfband mit „Weiter, wo du warst“ (letztes Blatt, zuletzt gelesene Seite), Terminen, ToDos, wichtigen Links und

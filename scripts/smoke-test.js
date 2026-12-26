@@ -455,6 +455,27 @@ const step = (t) => console.log('✓', t);
     step('HTML-Arbeitsblatt: eigenes Fenster ohne Lösungen, Speichern ins Heft, Auswertung 6/6, Lösungsblätter, Lösungs-PDF nur im Lehrerbereich');
   } else console.log('– HTML-Arbeitsblatt übersprungen (kein Chrome/Gotenberg)');
 
+  // ---------- Links im PDF bleiben im Export anklickbar ----------
+  {
+    const ldir = path.join(material, 'TAI11', '08_Links');
+    fs.mkdirSync(ldir, { recursive: true });
+    fs.copyFileSync(path.join(__dirname, 'links-test.pdf'), path.join(ldir, 'Linkliste.pdf'));
+    await teacher('/api/sync', { body: {} });
+    const it = (await olena(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).find((i) => i.title === 'Linkliste');
+    assert.ok(it, 'Linkliste im Heft');
+    const ex = await olena(`/api/copies/${it.copyId}/export.pdf`, { raw: true });
+    const doc = await PDFDocument.load(ex.buf);
+    const { PDFName, PDFDict, PDFArray } = require('pdf-lib');
+    const annots = doc.getPage(0).node.Annots();
+    assert.ok(annots && annots.size() === 2, 'zwei Links auf Seite 1');
+    const acts = annots.asArray().map((r) => doc.context.lookup(r).lookup(PDFName.of('A')));
+    const uri = acts.find((a) => String(a.get(PDFName.of('S'))) === '/URI');
+    assert.equal(uri.lookup(PDFName.of('URI')).decodeText(), 'https://www.example.org/');
+    const go = acts.find((a) => String(a.get(PDFName.of('S'))) === '/GoTo');
+    assert.equal(String(go.lookup(PDFName.of('D'), PDFArray).get(0)), String(doc.getPage(1).ref), 'Sprung auf Seite 2 des Exports');
+    step('Links im PDF: im Export anklickbar (Internet und Sprung innerhalb des Blatts)');
+  }
+
   // ---------- Startseite: Termine, ToDos, Links, Pinnwand, Abgabetermine, Cockpit ----------
   {
     const inDays = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);

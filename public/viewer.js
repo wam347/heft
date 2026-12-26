@@ -10,6 +10,53 @@ const COLORS = {
   teacher: ['#d32f2f', '#1b8a3a', '#1f5fd1', '#1d2430'],
 };
 const MARKER = { c: '#ffd400', w: 12, a: 0.35 };
+const MM = 72 / 25.4; // 1 mm in PDF-Punkten – Geodreieck, Lineal und Zirkel rechnen im Maßstab des Blatts
+const SVGNS = 'http://www.w3.org/2000/svg';
+const cm = (pt) => (pt / MM / 10).toFixed(1).replace('.', ',');
+
+// Werkzeuge in mm, Ursprung = Nullpunkt der Skala
+function instrumentSvg(type) {
+  const t = [];
+  const tick = (x1, y1, x2, y2, w = 0.18) => t.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#003070" stroke-width="${w}"/>`);
+  const label = (x, y, txt, size = 2.6, anchor = 'middle', fill = '#003070') => t.push(`<text x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}" fill="${fill}" font-family="Calibri,Arial,sans-serif">${txt}</text>`);
+  if (type === 'geo') {
+    t.push('<polygon points="-80,0 80,0 0,-80" fill="rgba(0,68,148,.07)" stroke="#004494" stroke-width=".35"/>');
+    for (let k = -75; k <= 75; k++) {
+      const len = k % 10 === 0 ? 4 : k % 5 === 0 ? 2.6 : 1.5;
+      tick(k, 0, k, -len);
+      if (k % 10 === 0 && k !== 0) label(k, -6, Math.abs(k / 10));
+    }
+    t.push('<polygon points="0,-0.2 -1.4,-4.5 1.4,-4.5" fill="#D10019"/>');
+    // Winkelskala
+    for (let d = 0; d <= 180; d++) {
+      const r1 = d % 10 === 0 ? 46.5 : d % 5 === 0 ? 48.5 : 50;
+      const a = (d * Math.PI) / 180;
+      tick((r1 * Math.cos(a)).toFixed(2), (-r1 * Math.sin(a)).toFixed(2), (52 * Math.cos(a)).toFixed(2), (-52 * Math.sin(a)).toFixed(2), d % 10 ? 0.15 : 0.22);
+      if (d % 10 === 0) {
+        label((43 * Math.cos(a)).toFixed(2), (-43 * Math.sin(a) + 0.9).toFixed(2), d);
+        if (d > 0 && d < 180) label((38.5 * Math.cos(a)).toFixed(2), (-38.5 * Math.sin(a) + 0.8).toFixed(2), 180 - d, 2, 'middle', '#6f86c2');
+      }
+    }
+    t.push('<path d="M -52 0 A 52 52 0 0 1 52 0" fill="none" stroke="#004494" stroke-width=".15"/>');
+    t.push('<line x1="0" y1="0" x2="0" y2="-80" stroke="#004494" stroke-width=".12" stroke-dasharray="1 1"/>');
+    for (const y of [-10, -20, -30]) t.push(`<line x1="${-80 - y}" y1="${y}" x2="${80 + y}" y2="${y}" stroke="#004494" stroke-width=".1" stroke-dasharray=".6 1.2"/>`);
+    label(0, -66, 'jbs.mm', 3.2, 'middle', '#004494');
+  } else if (type === 'lineal') {
+    t.push('<rect x="-6" y="0" width="312" height="40" rx="1.5" fill="rgba(0,68,148,.07)" stroke="#004494" stroke-width=".35"/>');
+    for (let k = 0; k <= 300; k++) {
+      const len = k % 10 === 0 ? 6 : k % 5 === 0 ? 4 : 2.5;
+      tick(k, 0, k, len);
+      if (k % 10 === 0) label(k, 9.5, k / 10);
+    }
+    for (let k = 0; k <= 300; k++) {
+      const len = k % 10 === 0 ? 4 : 2;
+      if (k % 5 === 0) tick(k, 40, k, 40 - len, 0.14);
+    }
+    label(303, 20, 'cm', 2.6, 'end');
+  }
+  return t.join('');
+}
+
 
 let pdfjsPromise = null;
 function loadPdfjs() {
@@ -527,6 +574,19 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
           [[1, 'dünn'], [1.6, 'normal'], [3, 'dick']].map(([v, l]) => h('option', { value: v, selected: v === penWidth }, l))),
         h('button', { title: 'Rückgängig (Strg+Z)', onclick: undo }, '↶'),
         selection ? h('button', { title: 'Markierte Schrift löschen (Entf)', onclick: deleteSelection }, '🗑️ Auswahl') : null));
+      const instrBtn = (type, label, title) => h('button', { class: instr?.type === type ? 'on' : '', title, onclick: () => placeInstrument(type) }, label);
+      groups.push(h('div', { class: 'group' },
+        instrBtn('geo', '📐', 'Geodreieck – Finger oder Maus: verschieben, zwei Finger oder Mausrad: drehen. Mit dem Stift an der Kante entlang wird der Strich gerade.'),
+        instrBtn('lineal', '📏', 'Lineal (30 cm) – verschieben wie das Geodreieck'),
+        instrBtn('zirkel', '🧭', 'Zirkel – roten Punkt (Mittelpunkt) und blauen Punkt (Radius) mit dem Finger ziehen, dann mit dem Stift den Kreis ziehen'),
+        instr?.type === 'zirkel'
+          ? h('label', { class: 'small', style: 'display:flex;align-items:center;gap:.25rem;margin:0;color:inherit' }, 'r',
+            h('input', { type: 'number', min: '0.5', max: '25', step: '0.1', value: String(instr.r / 10), style: 'width:4.2rem;padding:.25rem .35rem', 'aria-label': 'Radius in cm',
+              onchange: (e) => {
+                const v = Math.round(Number(String(e.target.value).replace(',', '.')) * 10);
+                if (v >= 5 && v <= 250) { instr.r = v; renderInstrument(); }
+              } }), 'cm')
+          : null));
       if (isTouch && navigator.clipboard?.read) {
         groups[groups.length - 1].append(h('button', { title: 'Bild aus der Zwischenablage einsetzen', onclick: pasteFromClipboard }, '📋'));
       }
@@ -764,16 +824,21 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
       const live = h('canvas', { class: 'ink', style: 'pointer-events:none' });
       const texts = h('div', { class: 'texts' });
       const fieldBox = h('div', { class: 'fields' });
-      wrap.append(notes, notesLabel, imgs, ink, live, texts, fieldBox);
-      pageEls[i] = { wrap, notes, notesLabel, imgs, ink, live, texts, fieldBox };
+      const linkBox = h('div', { class: 'pdflinks' });
+      const instrSvg = document.createElementNS(SVGNS, 'svg');
+      instrSvg.setAttribute('class', 'instr');
+      wrap.append(notes, notesLabel, imgs, linkBox, ink, live, texts, fieldBox, instrSvg);
+      pageEls[i] = { wrap, notes, notesLabel, imgs, ink, live, texts, fieldBox, linkBox, instrSvg };
       attachPointer(i, ink);
       ink.style.touchAction = touchActionValue();
       layoutPage(i);
       renderImages(i);
       renderTexts(i);
       renderFields(i);
+      renderLinks(i);
       $pages.append(wrap);
     }
+    renderInstrument();
     if (isBlank && editable() && (role === 'student' || board)) {
       $pages.append(h('div', { class: 'add-page' }, h('button', {
         onclick: () => {
@@ -789,6 +854,175 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
     $pages.classList.toggle('tool-text', tool === 'text');
     $pages.scrollTop = keepScroll.top;
     $pages.scrollLeft = keepScroll.left;
+  }
+
+  // ---------- Links im PDF ----------
+  const pdfLinks = new Map(); // Seite -> [{x, y, w, h, url, page}]
+  const linkJobs = new Map(); // Seite -> Promise (nur einmal lesen)
+  function loadLinks(i) {
+    if (!pdfDoc) return Promise.resolve([]);
+    if (!linkJobs.has(i)) linkJobs.set(i, readLinksOf(i));
+    return linkJobs.get(i);
+  }
+  async function readLinksOf(i) {
+    try {
+      const page = await pdfDoc.getPage(i + 1);
+      const vp = page.getViewport({ scale: 1 });
+      const k = pages[i].w / vp.width;
+      const list = [];
+      for (const a of await page.getAnnotations()) {
+        if (a.subtype !== 'Link' || !a.rect) continue;
+        const m = vp.transform;
+        const tp = (x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+        const [x1, y1] = tp(a.rect[0], a.rect[1]);
+        const [x2, y2] = tp(a.rect[2], a.rect[3]);
+        const item = { x: Math.min(x1, x2) * k, y: Math.min(y1, y2) * k, w: Math.abs(x2 - x1) * k, h: Math.abs(y2 - y1) * k };
+        if (a.url && /^(https?:|mailto:)/i.test(a.url)) item.url = a.url;
+        else if (a.dest) {
+          try {
+            const dest = typeof a.dest === 'string' ? await pdfDoc.getDestination(a.dest) : a.dest;
+            if (dest && dest[0]) item.page = typeof dest[0] === 'number' ? dest[0] : await pdfDoc.getPageIndex(dest[0]);
+          } catch {}
+        }
+        if (item.url || item.page != null) list.push(item);
+      }
+      pdfLinks.set(i, list);
+    } catch (err) {
+      console.warn('Links nicht gelesen', err);
+    }
+    return pdfLinks.get(i) || [];
+  }
+  async function renderLinks(i) {
+    const el = pageEls[i];
+    if (!el || !pdfDoc) return;
+    const list = await loadLinks(i);
+    const cur = pageEls[i];
+    if (!cur) return;
+    const elNow = cur;
+    elNow.linkBox.replaceChildren(...list.map((l) => h('div', {
+      class: 'pdflink',
+      title: l.url || `Seite ${l.page + 1}`,
+      style: `left:${l.x * scale}px;top:${l.y * scale}px;width:${l.w * scale}px;height:${l.h * scale}px`,
+    })));
+  }
+  function linkAt(i, x, y) {
+    return (pdfLinks.get(i) || []).find((l) => x >= l.x - 2 && x <= l.x + l.w + 2 && y >= l.y - 2 && y <= l.y + l.h + 2) || null;
+  }
+  function openLink(l) {
+    if (l.url) window.open(l.url, '_blank', 'noopener');
+    else if (l.page != null && pageEls[l.page]) $pages.scrollTo({ top: pageEls[l.page].wrap.offsetTop - 8, behavior: 'smooth' });
+  }
+
+  // ---------- Geodreieck, Lineal, Zirkel ----------
+  let instr = null; // {type, page, x, y, a (Grad), r (mm, Zirkel)}
+  const rad = (d) => (d * Math.PI) / 180;
+  function toLocal(px, py) {
+    const dx = (px - instr.x) / MM, dy = (py - instr.y) / MM, a = rad(-instr.a);
+    return [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)];
+  }
+  function toPage(lx, ly) {
+    const a = rad(instr.a);
+    return [instr.x + (lx * Math.cos(a) - ly * Math.sin(a)) * MM, instr.y + (lx * Math.sin(a) + ly * Math.cos(a)) * MM];
+  }
+  const instrPoly = () => (instr.type === 'geo' ? [-80, 0, 80, 0, 0, -80] : [-6, 0, 306, 0, 306, 40, -6, 40]);
+  // Kanten, an denen der Stift gerade wird (in mm)
+  const instrEdges = () => (instr.type === 'geo'
+    ? [[-80, 0, 80, 0], [-80, 0, 0, -80], [80, 0, 0, -80]]
+    : [[-6, 0, 306, 0], [-6, 40, 306, 40]]);
+  function zirkelTip() {
+    return [instr.x + Math.cos(rad(instr.a)) * instr.r * MM, instr.y + Math.sin(rad(instr.a)) * instr.r * MM];
+  }
+  // Was liegt unter dem Punkt? 'body' (Geodreieck/Lineal), 'center'/'tip' (Zirkel) oder null
+  function instrHit(i, x, y) {
+    if (!instr || instr.page !== i) return null;
+    if (instr.type === 'zirkel') {
+      const tip = zirkelTip();
+      const grab = 7 * MM;
+      if (Math.hypot(x - tip[0], y - tip[1]) < grab) return 'tip';
+      if (Math.hypot(x - instr.x, y - instr.y) < grab) return 'center';
+      return null;
+    }
+    const [lx, ly] = toLocal(x, y);
+    return pointInPolygon(lx, ly, instrPoly()) ? 'body' : null;
+  }
+  function nearestEdge(x, y) {
+    const [lx, ly] = toLocal(x, y);
+    let best = null;
+    for (const e of instrEdges()) {
+      const d = distToSegment(lx, ly, e[0], e[1], e[2], e[3]);
+      if (d < 7 && (!best || d < best.d)) best = { d, e };
+    }
+    return best && best.e;
+  }
+  // Punkt auf die Kante legen (Seitenkoordinaten)
+  function onEdge(e, x, y) {
+    const [lx, ly] = toLocal(x, y);
+    const vx = e[2] - e[0], vy = e[3] - e[1];
+    const len2 = vx * vx + vy * vy;
+    const t = Math.max(0, Math.min(1, ((lx - e[0]) * vx + (ly - e[1]) * vy) / len2));
+    return toPage(e[0] + t * vx, e[1] + t * vy);
+  }
+  function placeInstrument(type) {
+    if (instr && instr.type === type) {
+      instr = null;
+    } else {
+      let page = 0;
+      const mid = $pages.scrollTop + $pages.clientHeight / 2;
+      pageEls.forEach((el, k) => { if (el.wrap.offsetTop <= mid) page = k; });
+      const el = pageEls[page];
+      const y = Math.max(40, Math.min(pages[page].h - 40, (mid - el.wrap.offsetTop) / scale));
+      const visW = Math.min(pages[page].w, ($pages.clientWidth - 40) / scale);
+      const old = instr;
+      instr = type === 'zirkel'
+        ? { type, page, x: visW / 2, y, a: 0, r: old?.r || 30 }
+        : { type, page, x: type === 'lineal' ? Math.max(20, visW / 2 - 150 * MM) : visW / 2, y: type === 'geo' ? y + 30 * MM : y, a: 0 };
+    }
+    applyTouchAction();
+    renderInstrument();
+    renderToolbar();
+  }
+  function renderInstrument() {
+    for (const el of pageEls) {
+      if (el && (!instr || el !== pageEls[instr.page]) && el.instrSvg.firstChild) {
+        el.instrSvg.replaceChildren();
+        el.instrSvg._type = null;
+      }
+    }
+    if (!instr) return;
+    const el = pageEls[instr.page];
+    if (!el) return;
+    const svg = el.instrSvg;
+    if (instr.type === 'zirkel') {
+      const cx = instr.x * scale, cy = instr.y * scale, R = instr.r * MM * scale;
+      const [tx, ty] = zirkelTip().map((v) => v * scale);
+      const mx = (cx + tx) / 2, my = (cy + ty) / 2;
+      svg.innerHTML = `
+        <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#004494" stroke-opacity=".35" stroke-width="1" stroke-dasharray="4 4"/>
+        <line x1="${cx}" y1="${cy}" x2="${tx}" y2="${ty}" stroke="#004494" stroke-width="2.5" stroke-linecap="round" opacity=".75"/>
+        <circle cx="${cx}" cy="${cy}" r="${Math.max(6, 3 * MM * scale)}" fill="rgba(209,0,25,.15)" stroke="#D10019" stroke-width="1.5"/>
+        <circle cx="${cx}" cy="${cy}" r="2" fill="#D10019"/>
+        <circle cx="${tx}" cy="${ty}" r="${Math.max(7, 3.5 * MM * scale)}" fill="rgba(0,68,148,.15)" stroke="#004494" stroke-width="1.5"/>
+        <circle cx="${tx}" cy="${ty}" r="2" fill="#004494"/>
+        <g transform="translate(${mx} ${my - 10})"><rect x="-30" y="-11" width="60" height="18" rx="9" fill="#004494"/>
+        <text x="0" y="2.5" fill="#fff" font-size="11" text-anchor="middle" font-family="Calibri,Arial,sans-serif">r = ${String(instr.r / 10).replace('.', ',')} cm</text></g>`;
+      svg._type = 'zirkel';
+      return;
+    }
+    if (!svg._type || svg._type !== instr.type) {
+      svg.innerHTML = `<g class="body">${instrumentSvg(instr.type)}</g><g class="angle"><rect x="-22" y="-11" width="44" height="18" rx="9" fill="#004494"/><text x="0" y="2.5" fill="#fff" font-size="11" text-anchor="middle" font-family="Calibri,Arial,sans-serif"></text></g>`;
+      svg._type = instr.type;
+    }
+    svg.querySelector('.body').setAttribute('transform', `translate(${instr.x * scale} ${instr.y * scale}) rotate(${instr.a}) scale(${scale * MM})`);
+    const [ax, ay] = instr.type === 'geo' ? toPage(0, -28) : toPage(150, 22);
+    let ang = Math.round(((-instr.a % 360) + 540) % 360 - 180);
+    ang = Math.abs(ang);
+    svg.querySelector('.angle').setAttribute('transform', `translate(${ax * scale} ${ay * scale})`);
+    svg.querySelector('.angle text').textContent = `${ang}°`;
+  }
+  // Drehen rastet bei 0°, 15°, 30°, 45° … leicht ein
+  function snapAngle(a) {
+    const n = Math.round(a / 15) * 15;
+    return Math.abs(a - n) < 2 ? n : Math.round(a * 2) / 2;
   }
 
   function zoom(f) {
@@ -1134,6 +1368,8 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
   // touch-action entscheidet, ob der Browser selbst scrollt (flüssig) oder wir die Berührung bekommen.
   function touchActionValue() {
     if (!isTouch) return 'none';
+    // Werkzeug liegt auf dem Blatt: Finger verschiebt und dreht es, gescrollt wird von Hand
+    if (instr) return 'none';
     if (!editable() || tool === 'hand') return 'pan-x pan-y pinch-zoom';
     if (fingerDraws) return 'none';
     // Stift ohne touchType-Unterstützung (z. B. Windows-Tablet): Browser würde mit dem Stift scrollen
@@ -1176,10 +1412,67 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
       { passive: false }
     );
 
+    // Werkzeug-Gesten (verschieben, mit zwei Fingern drehen) und Link-Antippen
+    const gesture = new Map(); // pointerId -> [x, y]
+    let gStart = null;
+    let tap = null;
+    let rule = null; // Kante beim geraden Strich
+    let arc = null; // Zirkelbogen
+    const isDrawTool = () => tool === 'pen' || tool === 'marker';
+    const startGesture = () => {
+      const pts = [...gesture.values()];
+      gStart = { instr: { ...instr }, pts: pts.map((p) => [...p]) };
+    };
+
     canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'pen' && !penSeen) {
         penSeen = true;
         applyTouchAction();
+      }
+      {
+        const [x, y] = pos(e);
+        // Link: Finger öffnet (Stift schreibt), Maus nur ohne Schreibwerkzeug
+        const l = pdfLinks.size ? linkAt(i, x, y) : null;
+        const fingerTap = e.pointerType === 'touch' && !fingerDraws && tool !== 'text';
+        const mouseTap = e.pointerType === 'mouse' && (tool === 'hand' || !editable());
+        tap = l && (fingerTap || mouseTap) && !instrHit(i, x, y) ? { id: e.pointerId, cx: e.clientX, cy: e.clientY, t: Date.now(), link: l } : null;
+
+        if (instr) {
+          const hit = instrHit(i, x, y);
+          const drawer = editable() && isDrawTool() && (e.pointerType === 'pen' || ((e.pointerType === 'mouse' || (e.pointerType === 'touch' && fingerDraws)) && !hit));
+          if (!drawer && (hit || gesture.size)) {
+            // Werkzeug anfassen: verschieben, zweiter Finger dreht
+            e.preventDefault();
+            canvas.setPointerCapture(e.pointerId);
+            gesture.set(e.pointerId, [x, y]);
+            gStart = null;
+            mode = 'instr';
+            startGesture();
+            gStart.part = hit || gStart.part || 'body';
+            return;
+          }
+          if (drawer && instr.page === i) {
+            if (instr.type === 'zirkel') {
+              canvas.setPointerCapture(e.pointerId);
+              pushUndo();
+              const a0 = Math.atan2(y - instr.y, x - instr.x);
+              arc = { a0, last: a0, sweep: 0 };
+              mode = 'arc';
+              stroke = { id: rid(), c: color, w: penWidth, a: 1, pts: [] };
+              return;
+            }
+            const edge = nearestEdge(x, y);
+            if (edge) {
+              canvas.setPointerCapture(e.pointerId);
+              pushUndo();
+              const p0 = onEdge(edge, x, y).map((v) => Math.round(v * 10) / 10);
+              rule = { edge, p0 };
+              mode = 'rule';
+              stroke = { id: rid(), c: tool === 'marker' ? MARKER.c : color, w: tool === 'marker' ? MARKER.w : penWidth, a: tool === 'marker' ? MARKER.a : 1, pts: [p0[0], p0[1]] };
+              return;
+            }
+          }
+        }
       }
       const nativeScroll = canvas.style.touchAction !== 'none';
       const startManualScroll = () => {
@@ -1259,6 +1552,94 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
     });
 
     canvas.addEventListener('pointermove', (e) => {
+      if (!mode && e.pointerType === 'mouse' && !e.buttons) {
+        const [x, y] = pos(e);
+        const hit = instrHit(i, x, y);
+        canvas.style.cursor = hit ? (hit === 'body' ? 'move' : 'grab') : (tool === 'hand' || !editable()) && linkAt(i, x, y) ? 'pointer' : '';
+      }
+      if (tap && e.pointerId === tap.id && Math.hypot(e.clientX - tap.cx, e.clientY - tap.cy) > 10) tap = null;
+      if (mode === 'instr' && gesture.has(e.pointerId)) {
+        gesture.set(e.pointerId, pos(e));
+        const pts = [...gesture.values()];
+        const g = gStart;
+        if (!g || g.pts.length !== pts.length) {
+          startGesture();
+          return;
+        }
+        if (instr.type === 'zirkel' && pts.length === 1) {
+          const [x, y] = pts[0];
+          if (g.part === 'tip') {
+            // Radius auf ganze mm, Richtung frei
+            const r = Math.max(5, Math.min(250, Math.round(Math.hypot(x - instr.x, y - instr.y) / MM)));
+            instr.r = r;
+            instr.a = (Math.atan2(y - instr.y, x - instr.x) * 180) / Math.PI;
+          } else {
+            instr.x = g.instr.x + (x - g.pts[0][0]);
+            instr.y = g.instr.y + (y - g.pts[0][1]);
+          }
+        } else if (pts.length === 1) {
+          instr.x = g.instr.x + (pts[0][0] - g.pts[0][0]);
+          instr.y = g.instr.y + (pts[0][1] - g.pts[0][1]);
+        } else {
+          const ang = (p) => (Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]) * 180) / Math.PI;
+          const mid = (p) => [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2];
+          const da = ang(pts) - ang(g.pts);
+          const m0 = mid(g.pts), m1 = mid(pts);
+          // um den Mittelpunkt der Finger drehen
+          const a = rad(da);
+          const ox = g.instr.x - m0[0], oy = g.instr.y - m0[1];
+          instr.x = m1[0] + ox * Math.cos(a) - oy * Math.sin(a);
+          instr.y = m1[1] + ox * Math.sin(a) + oy * Math.cos(a);
+          instr.a = instr.type === 'zirkel' ? g.instr.a + da : snapAngle(g.instr.a + da);
+        }
+        renderInstrument();
+        return;
+      }
+      if (mode === 'rule') {
+        const [x, y] = pos(e);
+        const p1 = onEdge(rule.edge, x, y);
+        stroke.pts = [rule.p0[0], rule.p0[1], Math.round(p1[0] * 10) / 10, Math.round(p1[1] * 10) / 10];
+        const ctx = pageEls[i].live.getContext('2d');
+        ctx.clearRect(0, 0, 1e5, 1e5);
+        drawStroke(ctx, stroke, scale);
+        const len = Math.hypot(p1[0] - rule.p0[0], p1[1] - rule.p0[1]);
+        ctx.save();
+        ctx.font = '600 13px Calibri, Arial, sans-serif';
+        const txt = `${cm(len)} cm`;
+        const tw = ctx.measureText(txt).width;
+        const lx = p1[0] * scale + 12, ly = p1[1] * scale - 14;
+        ctx.fillStyle = '#004494';
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(lx - 6, ly - 13, tw + 12, 19, 9) : ctx.rect(lx - 6, ly - 13, tw + 12, 19);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.fillText(txt, lx, ly + 1);
+        ctx.restore();
+        return;
+      }
+      if (mode === 'arc') {
+        const [x, y] = pos(e);
+        const a = Math.atan2(y - instr.y, x - instr.x);
+        let d = a - arc.last;
+        if (d > Math.PI) d -= 2 * Math.PI;
+        if (d < -Math.PI) d += 2 * Math.PI;
+        arc.last = a;
+        arc.sweep = Math.max(-2 * Math.PI, Math.min(2 * Math.PI, arc.sweep + d));
+        const R = instr.r * MM;
+        const steps = Math.max(2, Math.ceil(Math.abs(arc.sweep) / rad(1.5)));
+        const pts = [];
+        for (let k = 0; k <= steps; k++) {
+          const t = arc.a0 + (arc.sweep * k) / steps;
+          pts.push(Math.round((instr.x + Math.cos(t) * R) * 10) / 10, Math.round((instr.y + Math.sin(t) * R) * 10) / 10);
+        }
+        stroke.pts = pts;
+        instr.a = (a * 180) / Math.PI;
+        renderInstrument();
+        const ctx = pageEls[i].live.getContext('2d');
+        ctx.clearRect(0, 0, 1e5, 1e5);
+        drawStroke(ctx, stroke, scale);
+        return;
+      }
       if (!mode) return;
       if (mode === 'scroll') {
         $pages.scrollTop = scrollStart.top - (e.clientY - scrollStart.y);
@@ -1330,7 +1711,40 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
       if (mode === 'draw') drawLive();
     });
 
-    const end = () => {
+    const end = (e) => {
+      if (e && tap && e.type === 'pointerup' && e.pointerId === tap.id && Date.now() - tap.t < 800) {
+        const l = tap.link;
+        tap = null;
+        openLink(l);
+      }
+      if (e && e.type === 'pointercancel' && tap && e.pointerId === tap.id) tap = null;
+      if (mode === 'instr') {
+        gesture.delete(e?.pointerId);
+        if (gesture.size) {
+          startGesture();
+          return;
+        }
+        gStart = null;
+        mode = null;
+        if (instr?.type === 'zirkel') renderToolbar();
+        return;
+      }
+      if ((mode === 'rule' || mode === 'arc') && stroke) {
+        if (stroke.pts.length >= 4) {
+          layers[active].pages[i].strokes.push(stroke);
+          let maxX = 0;
+          for (let k = 0; k < stroke.pts.length; k += 2) maxX = Math.max(maxX, stroke.pts[k]);
+          maybeGrow(i, maxX);
+          scheduleSave();
+        }
+        stroke = null;
+        rule = null;
+        arc = null;
+        pageEls[i].live.getContext('2d').clearRect(0, 0, 1e5, 1e5);
+        redrawInk(i);
+        mode = null;
+        return;
+      }
       if (pendingFocus) {
         const ta = pendingFocus;
         pendingFocus = null;
@@ -1381,6 +1795,14 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
     };
     canvas.addEventListener('pointerup', end);
     canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('wheel', (e) => {
+      if (!instr || instr.type === 'zirkel') return;
+      const [x, y] = pos(e);
+      if (instrHit(i, x, y) !== 'body') return;
+      e.preventDefault();
+      instr.a = Math.round((instr.a + Math.sign(e.deltaY) * (e.shiftKey ? 15 : 1)) * 2) / 2;
+      renderInstrument();
+    }, { passive: false });
 
     function drawLive() {
       const ctx = pageEls[i].live.getContext('2d');

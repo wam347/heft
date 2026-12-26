@@ -368,3 +368,9 @@ details.folder > .sheet-list, details.folder > p { margin: .3rem 0 .6rem 1.1rem;
 .due-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 .x-mini { border: 0; background: none; color: var(--jbs-dunkelgrau); padding: 0 .2rem; min-width: 0; }
 .x-mini:hover { color: var(--jbs-rot); }
+
+/* Links im PDF und Zeichenwerkzeuge */
+.page-wrap .pdflinks { position: absolute; inset: 0; pointer-events: none; }
+.page-wrap .pdflink { position: absolute; background: rgba(0, 68, 148, .09); border-bottom: 1.5px solid rgba(0, 68, 148, .45); border-radius: 2px; }
+.page-wrap svg.instr { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 6; }
+@media print { .page-wrap .pdflinks, .page-wrap svg.instr { display: none !important; } }

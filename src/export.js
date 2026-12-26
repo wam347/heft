@@ -1,7 +1,7 @@
 // PDF-Export: Schreibebenen werden ins Blatt "eingebrannt", die Notizfläche verbreitert die Seite.
 const fs = require('fs');
 const path = require('path');
-const { PDFDocument, PDFHexString, PDFName, PDFNumber, rgb } = require('pdf-lib');
+const { PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString, PDFDict, PDFArray, PDFRef, rgb } = require('pdf-lib');
 const fontkit = require('@pdf-lib/fontkit');
 const db = require('./db');
 const cfg = require('./config');
@@ -147,6 +147,7 @@ async function appendCopy(out, copyId, fonts) {
   const evaluated = ['abgegeben', 'korrigiert'].includes(copy.status) && copy.results_json;
   const results = evaluated ? JSON.parse(copy.results_json) : null;
   let srcPages = [];
+  let srcLinks = [];
   let sizes;
   if (copy.kind === 'pdf' && copy.pdf_file) {
     const src = await PDFDocument.load(fs.readFileSync(path.join(cfg.PDF_DIR, copy.pdf_file)), { ignoreEncryption: true });
@@ -154,6 +155,7 @@ async function appendCopy(out, copyId, fonts) {
     srcPages = [];
     for (const k of src.getPageIndices()) {
       const pg = src.getPage(k);
+      srcLinks[k] = readLinks(src, pg);
       if (!pg.node.Contents()) {
         srcPages.push(null);
         continue;
@@ -171,6 +173,7 @@ async function appendCopy(out, copyId, fonts) {
   }
 
   const imgs = await embedImages(out, student, teacher);
+  const firstPage = out.getPageCount();
   sizes.forEach((size, i) => {
     const sp = student.pages?.[i];
     const tp = teacher.pages?.[i];
@@ -190,7 +193,67 @@ async function appendCopy(out, copyId, fonts) {
     drawFields(page, i, fields, student.answers || {}, results, size.h, fonts.regular);
     drawLayer(page, tp, size.h, fonts.regular, imgs);
   });
+  // Links des Originals bleiben anklickbar (auch Sprünge innerhalb des Blatts)
+  srcLinks.forEach((links, i) => {
+    if (!links || !links.length || i >= sizes.length) return;
+    addLinks(out, out.getPage(firstPage + i), links, (k) => (k < sizes.length ? out.getPage(firstPage + k).ref : null));
+  });
   return sizes.length;
+}
+
+
+// Links eines Original-PDFs lesen: [{rect:[x1,y1,x2,y2] (relativ zur Seite), uri} | {rect, page}]
+function readLinks(src, pg) {
+  const out = [];
+  try {
+    const annots = pg.node.Annots();
+    if (!annots) return out;
+    const mb = pg.getMediaBox();
+    const pageRefs = src.getPages().map((p) => p.ref);
+    for (let k = 0; k < annots.size(); k++) {
+      const a = annots.lookup(k);
+      if (!(a instanceof PDFDict) || String(a.get(PDFName.of('Subtype'))) !== '/Link') continue;
+      const r = a.lookup(PDFName.of('Rect'));
+      if (!(r instanceof PDFArray)) continue;
+      const nums = r.asArray().map((n) => (n instanceof PDFNumber ? n.asNumber() : Number(n.toString())));
+      const rect = [nums[0] - mb.x, nums[1] - mb.y, nums[2] - mb.x, nums[3] - mb.y];
+      const act = a.lookup(PDFName.of('A'));
+      let dest = a.get(PDFName.of('Dest'));
+      if (act instanceof PDFDict) {
+        const type = String(act.get(PDFName.of('S')));
+        if (type === '/URI') {
+          const u = act.lookup(PDFName.of('URI'));
+          const uri = u && (u.decodeText ? u.decodeText() : String(u));
+          if (uri && /^(https?:|mailto:)/i.test(uri)) out.push({ rect, uri });
+          continue;
+        }
+        if (type === '/GoTo') dest = act.get(PDFName.of('D'));
+      }
+      const d = dest instanceof PDFRef ? src.context.lookup(dest) : dest;
+      if (d instanceof PDFArray && d.get(0) instanceof PDFRef) {
+        const idx = pageRefs.findIndex((ref) => ref === d.get(0) || String(ref) === String(d.get(0)));
+        if (idx >= 0) out.push({ rect, page: idx });
+      }
+    }
+  } catch {
+    /* Links sind nur eine Zugabe */
+  }
+  return out;
+}
+
+// Links auf die Ausgabeseite setzen (page: Index innerhalb derselben Kopie → Seite im Export)
+function addLinks(out, page, links, pageRefOf) {
+  for (const l of links) {
+    let action;
+    if (l.uri) action = out.context.obj({ Type: 'Action', S: 'URI', URI: PDFString.of(l.uri) });
+    else {
+      const ref = pageRefOf(l.page);
+      if (!ref) continue;
+      action = out.context.obj({ S: 'GoTo', D: [ref, 'Fit'] });
+    }
+    const annot = out.context.obj({ Type: 'Annot', Subtype: 'Link', Rect: l.rect, Border: [0, 0, 0], A: action });
+    page.node.addAnnot(out.context.register(annot));
+  }
 }
 
 // Antworten der Selbstkontrolle; nach der Auswertung mit Haken bzw. Kreuz.
