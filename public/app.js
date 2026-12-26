@@ -93,6 +93,10 @@ function renderUser() {
       onclick: async (e) => {
         e.preventDefault();
         await pushc.disable(api).catch(() => {});
+        presentSource?.close();
+        presentSource = null;
+        presentItems = [];
+        renderPresentBanner();
         await api('/logout', { body: {} }).catch(() => {});
         await offline.clearOnLogout();
         me = null;
@@ -364,6 +368,45 @@ function applyPendingActions(d, actions) {
   }
   d.termine.sort((x, y) => (x.date + (x.time || '')).localeCompare(y.date + (y.time || '')));
 }
+
+// ---------- Präsentieren ----------
+async function startPresent(body) {
+  try {
+    const r = await api('/present/start', { body });
+    location.hash = `#/seite/${r.boardId}`;
+  } catch (x) {
+    toast(x.message, true);
+  }
+}
+// Hinweis oben, sobald eine Lehrkraft in einer meiner Klassen präsentiert
+let presentSource = null;
+let presentItems = [];
+function renderPresentBanner() {
+  let el = document.getElementById('present-banner');
+  const items = presentItems.filter((p) => location.hash !== `#/seite/${p.boardId}`);
+  if (!items.length) return el?.remove();
+  if (!el) {
+    el = h('div', { id: 'present-banner', role: 'status' });
+    document.body.append(el);
+  }
+  el.replaceChildren(...items.map((p) => h('div', { class: 'pb' },
+    h('span', {}, '📺 ', h('b', {}, p.teacherName || 'Die Lehrkraft'), ` präsentiert in ${p.className}: ${p.title}`),
+    h('a', { class: 'btn primary', href: `#/seite/${p.boardId}` }, 'Folgen'))));
+}
+function watchPresentations() {
+  if (presentSource || !me || typeof EventSource === 'undefined') return;
+  try {
+    presentSource = new EventSource('/api/present/events');
+    presentSource.onmessage = (e) => {
+      const msg = JSON.parse(e.data || '{}');
+      if (msg.type === 'list') {
+        presentItems = msg.items || [];
+        renderPresentBanner();
+      }
+    };
+  } catch {}
+}
+window.addEventListener('hashchange', renderPresentBanner);
 
 // Suche (Kopfband der Startseite und Seite #/suche)
 function searchForm(q = '') {
@@ -886,7 +929,8 @@ async function viewClass(id, tab = 'heft') {
             toast(bd.locked ? 'Teilen wieder erlaubt.' : 'Teilen und Zusammenarbeit gesperrt.');
             viewClass(id, tab);
           },
-        }, bd.locked ? '🔒 Teilen gesperrt – entsperren' : '🔓 Teilen sperren')
+        }, bd.locked ? '🔒 Teilen gesperrt – entsperren' : '🔓 Teilen sperren'),
+        h('button', { title: 'Leere Tafel zeigen – die Schüler folgen live. Ein Arbeitsblatt präsentierst du über seine Vorschau.', onclick: () => startPresent({ classId: cls.id }) }, '▶ Tafel präsentieren')
       )
     );
   }
@@ -1336,6 +1380,7 @@ async function viewPreview(sheetId) {
     h('div', { class: 'row', style: 'margin-bottom:1rem' },
       s.pdfUrl ? h('a', { class: 'btn', href: s.pdfUrl, target: '_blank' }, 'Original-PDF öffnen') : null,
       s.solutionUrl ? h('a', { class: 'btn', href: s.solutionUrl, target: '_blank', title: 'Blatt mit allen Lösungen in Rot, zum Drucken' }, 'Mit Lösung öffnen (PDF)') : null,
+      s.kind === 'pdf' && !s.exam ? h('button', { title: 'Das Blatt der Klasse zeigen und darauf schreiben – die Schüler folgen live', onclick: () => startPresent({ classId: s.classId, sheetId: s.id }) }, '▶ Präsentieren') : null,
       s.htmlUrl ? h('a', { class: 'btn primary', href: s.htmlUrl, target: '_blank' }, '🌐 Im Browser öffnen') : null,
       s.download ? h('a', { class: 'btn primary', href: s.download.url }, `⤓ ${s.download.name || 'Datei'} herunterladen`) : null,
       s.download ? h('span', { class: 'muted small' }, `${Math.max(1, Math.round((s.download.size || 0) / 1024))} KB`) : null,
@@ -1517,6 +1562,7 @@ async function route() {
     }
   }
   renderUser();
+  if (me) watchPresentations();
   const parts = hash.slice(2).split('/');
   try {
     if (parts[0] === 'login') return viewLogin();

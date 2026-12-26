@@ -556,3 +556,13 @@ button.sticker:hover, .sticker.own .ins:hover { border-color: var(--jbs-blau); b
 .crow textarea { width: 100%; min-height: 2.6rem; }
 .crow .x { border: 0; background: none; color: var(--jbs-dunkelgrau); min-width: 0; padding: .4rem; }
 .cardbtns[hidden] { display: none; }
+
+/* ---------- Präsentieren / Folgen ---------- */
+#present-banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: 1rem; z-index: 45; display: flex; flex-direction: column; gap: .4rem; width: min(640px, 94vw); }
+#present-banner .pb { display: flex; align-items: center; gap: .8rem; background: var(--jbs-blau); color: #fff; border-radius: 12px; padding: .6rem .7rem .6rem 1rem; box-shadow: 0 6px 20px rgba(0,40,100,.3); }
+#present-banner .pb span { flex: 1; }
+#present-banner .btn { background: #fff; color: var(--jbs-blau); border-color: #fff; font-weight: 700; }
+.badge.live { background: var(--jbs-rot); color: #fff; animation: livepulse 2s infinite; }
+@keyframes livepulse { 50% { opacity: .65; } }
+.page-wrap .laser { position: absolute; z-index: 9; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #ff2a2a 0 35%, rgba(255,42,42,.45) 55%, rgba(255,42,42,0) 72%); box-shadow: 0 0 14px 4px rgba(255,40,40,.45); transition: left .06s linear, top .06s linear; }

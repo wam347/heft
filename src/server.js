@@ -441,6 +441,7 @@ api.get('/sheets/:id', auth.requireTeacher, (req, res) => {
     .all(sheet.id);
   res.json({
     id: sheet.id,
+    classId: sheet.class_id,
     title: sheet.title,
     path: sheet.path,
     gitCommit: sheet.git_commit,
@@ -958,6 +959,7 @@ require('./feedback').register(api);
 require('./search').register(api);
 require('./stickers').register(api);
 require('./cards').register(api);
+require('./present').register(api);
 require('./push').register(api);
 require('./backup').register(api, auth);
 

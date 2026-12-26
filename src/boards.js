@@ -37,6 +37,8 @@ function access(user, boardId) {
   const member = db.prepare("SELECT 1 FROM memberships WHERE user_id = ? AND class_id = ? AND role = 'student'").get(user.id, board.class_id);
   if (!member) return { board, can: null };
   if (examRunning(board.class_id)) return { board, can: null, locked: true };
+  // Die Lehrkraft präsentiert diese Seite: alle aus der Klasse dürfen zusehen
+  if (board.owner_id !== user.id && require('./present').presentingBoard(board.class_id) === board.id) return { board, can: 'view', role: 'viewer' };
   if (board.owner_id === user.id && !board.in_area) return { board, can: 'edit', role: 'owner' };
   // Alles Gemeinsame ist gesperrt, solange die Lehrkraft das Teilen sperrt
   if (classLocked(board.class_id)) return { board, can: null, locked: true };
@@ -187,6 +189,11 @@ function register(api) {
       .all(b.class_id, b.owner_id || 0);
     res.json({
       ...describe(b, req.user, r.role),
+      can: r.can,
+      presenting: (() => {
+        const st = require('./present').stateFor(b.class_id);
+        return st && st.boardId === b.id ? st : null;
+      })(),
       pages: pagesOf(b),
       pdfUrl: b.version_id ? `/api/boards/${b.id}/file.pdf` : null,
       layer: layerOf(b),
@@ -219,6 +226,7 @@ function register(api) {
   api.post('/boards/:id/ops', auth.requireUser, (req, res) => {
     const r = boardOr403(req, res);
     if (!r) return;
+    if (r.can !== 'edit') return res.status(403).json({ error: 'Diese Seite kannst du nur ansehen.' });
     const ops = Array.isArray(req.body?.ops) ? req.body.ops : [];
     if (!ops.every(validItem)) return res.status(400).json({ error: 'Ungültige Änderung.' });
     const count = db.prepare('SELECT COUNT(*) n FROM board_items WHERE board_id = ?').get(r.board.id).n;

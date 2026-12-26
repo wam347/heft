@@ -260,7 +260,11 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     }
   }
   const releaseOffline = board ? () => {} : offline.viewerOpened(copyId, active);
-  const editable = () => !submitWaiting && (!!board || role === 'teacher' || ['offen', 'begonnen'].includes(status));
+  const editable = () => !submitWaiting && ((!!board && board.can !== 'view') || (!board && (role === 'teacher' || ['offen', 'begonnen'].includes(status))));
+  // Präsentieren (Lehrkraft) bzw. Folgen (Schüler)
+  let presenting = board?.presenting && board.can === 'edit' && board.presenting.teacherId === me.id ? board.presenting : null;
+  const followingState = board?.presenting && board.can === 'view' ? board.presenting : null;
+  let follow = !!followingState;
 
   // Selbstkontrolle
   const fields = data.fields || [];
@@ -633,7 +637,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
 
   function renderToolbar() {
     const badge = board
-      ? h('span', { class: 'badge points' }, shareLabel())
+      ? h('span', { class: 'badge points' }, board.can === 'view' ? 'nur ansehen' : shareLabel())
       : h('span', { class: `badge ${status}` }, isBlank ? 'eigene Seite' : status);
     const groups = [
       h('div', { class: 'group' },
@@ -650,6 +654,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         toolButton('eraser', '🧽', 'Radierer (ganze Striche)'),
         toolButton('text', '⌨️', 'Textfeld (Tastatur)'),
         toolButton('lasso', '➰', 'Lasso: markieren, verschieben, vergrößern, drehen, umfärben, kopieren'),
+        presenting ? toolButton('laser', '🔴', 'Laserpointer: Die Schüler sehen den roten Punkt') : null,
         toolButton('tape', '▭', 'Abdeckband: Rechteck ziehen deckt ab, antippen deckt auf und wieder zu. Mit dem Abdeckband-Werkzeug antippen entfernt es.'),
         h('button', { class: stickerPop ? 'on' : '', title: 'Sticker: Netzwerksymbole, OSI-Modell und eigene Sticker', onclick: toggleStickers }, '★'),
         h('button', { title: 'Bild einfügen: Foto, Kamera oder Datei (Bilder aus der Zwischenablage mit Strg+V bzw. Einsetzen)', onclick: () => $imgInput.click() }, '🖼️'),
@@ -748,7 +753,18 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         }, showSolutions ? 'Lösung ausblenden' : 'Lösung einblenden'));
       }
     }
-    if (board) {
+    if (board && presenting) {
+      actions.push(h('span', { class: 'badge live' }, '📺 Präsentation läuft'),
+        h('button', { class: 'danger', onclick: stopPresenting }, '■ Beenden'));
+    } else if (board && board.role === 'teacher' && board.can === 'edit') {
+      actions.push(h('button', { title: 'Diese Seite der Klasse zeigen: Die Schüler folgen live auf ihrem Gerät', onclick: startPresenting }, '▶ Präsentieren'));
+    }
+    if (followingState) {
+      actions.push(h('span', { class: 'badge live' }, `📺 ${followingState.teacherName || 'Lehrkraft'} präsentiert`),
+        h('button', { class: follow ? 'on' : 'primary', title: follow ? 'Du folgst der Lehrkraft' : 'Wieder zur Stelle der Lehrkraft springen', onclick: () => { follow = true; renderToolbar(); if (lastPos) followTo(lastPos); } }, follow ? '● folgt' : '▶ Wieder folgen'),
+        h('button', { title: 'Das Tafelbild in dein Heft übernehmen', onclick: takeOver }, '⤓ In mein Heft'));
+    }
+    if (board && board.can === 'edit') {
       if (!board.inArea && (board.role === 'owner' || board.role === 'teacher')) {
         actions.push(h('button', { class: 'primary', onclick: shareDialog }, '👥 Teilen'));
       }
@@ -812,7 +828,9 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     }
     if (submitWaiting) {
       out.push(h('div', { class: 'banner' }, 'Abgegeben – die Abgabe wird gesendet, sobald das Gerät wieder Verbindung hat. Danach kommt die Auswertung.'));
-    } else if (role === 'student' && !editable()) {
+    } else if (board && board.can === 'view') {
+      out.push(h('div', { class: 'banner info' }, 'Du siehst die Präsentation der Lehrkraft. Mit „⤓ In mein Heft“ übernimmst du das Tafelbild in dein eigenes Blatt.'));
+    } else if (role === 'student' && !editable() && !board) {
       out.push(h('div', { class: 'banner info' },
         status === 'korrigiert'
           ? `Korrigiert am ${fmt(data.correctedAt) || ''}. Die Korrektur steht in Rot auf deinem Blatt.`
@@ -2091,6 +2109,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     if (!isTouch) return 'none';
     // Werkzeug liegt auf dem Blatt: Finger verschiebt und dreht es, gescrollt wird von Hand
     if (instr) return 'none';
+    if (tool === 'laser') return 'none';
     if (!editable() || tool === 'hand') return 'pan-x pan-y pinch-zoom';
     if (fingerDraws) return 'none';
     // Stift ohne touchType-Unterstützung (z. B. Windows-Tablet): Browser würde mit dem Stift scrollen
@@ -2147,7 +2166,12 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       gStart = { instr: { ...instr }, pts: pts.map((p) => [...p]) };
     };
 
+    canvas.addEventListener('pointerleave', () => { if (tool === 'laser') laserOff(); });
     canvas.addEventListener('pointerdown', (e) => {
+      if (tool === 'laser' && presenting) {
+        laserAt(i, ...pos(e));
+        return;
+      }
       if (e.pointerType === 'pen' && !penSeen) {
         penSeen = true;
         applyTouchAction();
@@ -2323,6 +2347,10 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     }
 
     canvas.addEventListener('pointermove', (e) => {
+      if (tool === 'laser' && presenting) {
+        if (e.pointerType === 'mouse' || e.buttons || e.pointerType === 'pen') laserAt(i, ...pos(e));
+        return;
+      }
       if (!mode && e.pointerType === 'mouse' && !e.buttons) {
         const [x, y] = pos(e);
         const hit = instrHit(i, x, y);
@@ -2516,6 +2544,10 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     });
 
     const end = (e) => {
+      if (tool === 'laser' && presenting) {
+        if (e?.pointerType !== 'mouse') setTimeout(laserOff, 700);
+        return;
+      }
       if (e && tap && e.type === 'pointerup' && e.pointerId === tap.id && Date.now() - tap.t < 800) {
         const l = tap.link;
         tap = null;
@@ -2692,6 +2724,128 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
   renderToolbar();
   await buildPages();
 
+  // ---------- Präsentieren / Folgen ----------
+  function showLaser(page, x, y) {
+    hideLaser();
+    const el = pageEls[page];
+    if (!el) return;
+    let dot = el.wrap.querySelector('.laser');
+    if (!dot) el.wrap.append((dot = h('div', { class: 'laser' })));
+    dot.style.left = `${x * scale}px`;
+    dot.style.top = `${y * scale}px`;
+    dot.hidden = false;
+  }
+  function hideLaser() {
+    for (const el of pageEls) { const d = el?.wrap.querySelector('.laser'); if (d) d.hidden = true; }
+  }
+  let laserTimer = null, laserLast = 0, laserPending = null;
+  function laserAt(page, x, y) {
+    showLaser(page, x, y);
+    laserPending = { page, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+    const now = Date.now();
+    clearTimeout(laserTimer);
+    const send = () => {
+      laserLast = Date.now();
+      const body = laserPending;
+      laserPending = null;
+      if (body) api(`/present/${data.classId}/laser`, { body }).catch(() => {});
+    };
+    if (now - laserLast > 60) send();
+    else laserTimer = setTimeout(send, 60);
+  }
+  function laserOff() {
+    if (!presenting) return;
+    clearTimeout(laserTimer);
+    laserPending = null;
+    hideLaser();
+    api(`/present/${data.classId}/laser`, { body: { off: true } }).catch(() => {});
+  }
+  // Stelle oben im sichtbaren Bereich als Seite + Anteil
+  function viewPos() {
+    const top = $pages.scrollTop + 8;
+    let page = 0;
+    pageEls.forEach((el, k) => { if (el.wrap.offsetTop <= top) page = k; });
+    const el = pageEls[page];
+    return { page, frac: el ? Math.max(0, Math.min(1, (top - el.wrap.offsetTop) / el.wrap.offsetHeight)) : 0 };
+  }
+  let posTimer = null;
+  const onPresenterScroll = () => {
+    if (!presenting || posTimer) return;
+    posTimer = setTimeout(() => {
+      posTimer = null;
+      api(`/present/${data.classId}/pos`, { body: viewPos() }).catch(() => {});
+    }, 200);
+  };
+  $pages.addEventListener('scroll', onPresenterScroll, { passive: true });
+  async function startPresenting() {
+    try {
+      await api('/present/start', { body: { boardId: board.id } });
+      toast('Präsentation läuft – die Klasse kann jetzt folgen.');
+      await reopen();
+    } catch (x) { toast(x.message, true); }
+  }
+  async function stopPresenting() {
+    try {
+      await api(`/present/${data.classId}/stop`, { body: {} });
+    } catch {}
+    presenting = null;
+    if (tool === 'laser') tool = 'pen';
+    hideLaser();
+    toast('Präsentation beendet.');
+    renderToolbar();
+  }
+  // Folgen
+  let followEvents = null;
+  let lastPos = null;
+  let autoScrolling = false;
+  function followTo(p) {
+    const el = pageEls[p.page];
+    if (!el) return;
+    autoScrolling = true;
+    $pages.scrollTo({ top: el.wrap.offsetTop + p.frac * el.wrap.offsetHeight - 8, behavior: 'smooth' });
+    setTimeout(() => (autoScrolling = false), 700);
+  }
+  const stopFollow = () => {
+    if (follow && !autoScrolling) {
+      follow = false;
+      renderToolbar();
+    }
+  };
+  async function takeOver() {
+    try {
+      const r = await api(`/present/${data.classId}/take`, { body: { boardId: board.id } });
+      toast(r.copyId ? 'Übernommen – steht jetzt auf deinem eigenen Blatt.' : 'Übernommen – als eigene Seite in deinem Heft.');
+    } catch (x) { toast(x.message, true); }
+  }
+  if (followingState) {
+    $pages.addEventListener('wheel', stopFollow, { passive: true });
+    $pages.addEventListener('touchstart', stopFollow, { passive: true });
+    $pages.addEventListener('keydown', stopFollow);
+    try {
+      followEvents = new EventSource(`/api/present/${data.classId}/events`);
+      followEvents.onmessage = (e) => {
+        const msg = JSON.parse(e.data || '{}');
+        if (msg.type === 'pos') {
+          lastPos = msg;
+          if (follow) followTo(msg);
+        } else if (msg.type === 'laser') {
+          if (msg.off) hideLaser();
+          else showLaser(msg.page, msg.x, msg.y);
+        } else if (msg.type === 'end') {
+          followEvents.close();
+          if (msg.next) {
+            toast('Die Lehrkraft zeigt jetzt eine andere Seite.');
+            location.hash = `#/seite/${msg.next}`;
+          } else {
+            toast('Die Präsentation ist beendet.');
+            location.hash = `#/klasse/${data.classId}`;
+          }
+        }
+      };
+    } catch {}
+  }
+  if (presenting) setTimeout(() => api(`/present/${data.classId}/pos`, { body: viewPos() }).catch(() => {}), 300);
+
   // Zuletzt gelesene Seite merken (für „Weiter, wo du warst“ auf der Startseite)
   const pageKey = board ? null : `heft-seite:${copyId}`;
   const currentPage = () => {
@@ -2734,6 +2888,8 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     window.removeEventListener('keydown', onKey);
     panel?.remove();
     stickerPop?.remove();
+    if (followEvents) followEvents.close();
+    if (presenting) laserOff();
     window.removeEventListener('paste', onPaste);
     clearTimeout(retryTimer);
     if (dirty) await save();

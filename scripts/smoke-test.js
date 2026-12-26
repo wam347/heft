@@ -255,6 +255,40 @@ const step = (t) => console.log('✓', t);
     fs.rmSync(kdir, { recursive: true });
     await teacher('/api/sync', { body: {} });
     step('Lernkarten: CSV und Excel aus dem Repo, Karteikasten, Fortschritt in der Statusmatrix, eigene Stapel');
+
+    // ---------- Präsentieren und Folgen ----------
+    const dsT = (await teacher(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).find((i) => i.title === 'Dateisysteme');
+    assert.equal((await olena('/api/present/start', { body: { classId: cls.id, sheetId: dsT.id } })).code, 403, 'nur Lehrkräfte');
+    const pr = await teacher('/api/present/start', { body: { classId: cls.id, sheetId: dsT.id } });
+    assert.ok(pr.boardId);
+    const plist = await olena('/api/present');
+    assert.equal(plist.items[0].boardId, pr.boardId);
+    assert.equal(plist.items[0].teacherName, 'Marcus Walinski');
+    const pv = await olena(`/api/boards/${pr.boardId}`);
+    assert.equal(pv.can, 'view');
+    assert.equal(pv.presenting.boardId, pr.boardId);
+    assert.equal((await olena(`/api/boards/${pr.boardId}/ops`, { body: { ops: [{ id: 'x1', page: 0, kind: 's', data: { c: '#000', w: 1, pts: [0, 0, 1, 1] } }] } })).code, 403, 'Schüler schreiben nicht aufs Tafelbild');
+    await teacher(`/api/boards/${pr.boardId}/ops`, { body: { ops: [{ id: 't1', page: 0, kind: 's', data: { c: '#d32f2f', w: 1.6, pts: [50, 50, 200, 60] } }] } });
+    assert.equal((await teacher(`/api/present/${cls.id}/pos`, { body: { page: 0, frac: 0.4 } })).ok, true);
+    assert.equal((await olena(`/api/present/${cls.id}/pos`, { body: { page: 0, frac: 0.4 } })).code, 403);
+    assert.equal((await olena(`/api/present/${cls.id}/take`, { body: { boardId: pr.boardId } })).code, 409, 'abgegebenes Blatt bleibt unverändert');
+    const oezge = client();
+    await oezge('/api/login', { body: { username: st.created[2].username, password: st.created[2].password } });
+    const tk = await oezge(`/api/present/${cls.id}/take`, { body: { boardId: pr.boardId } });
+    assert.ok(tk.copyId, 'aufs eigene Blatt übernommen: ' + JSON.stringify(tk));
+    const tkl = (await oezge(`/api/copies/${tk.copyId}`)).layers.student.data;
+    assert.ok(tkl.pages[0].strokes.some((x) => x.c === '#d32f2f' && x.pts[2] === 200));
+    // gleiches Blatt noch einmal präsentieren: dasselbe Tafelbild
+    assert.equal((await teacher('/api/present/start', { body: { classId: cls.id, sheetId: dsT.id } })).boardId, pr.boardId);
+    await teacher(`/api/present/${cls.id}/stop`, { body: {} });
+    assert.equal((await olena('/api/present')).items.length, 0);
+    assert.equal((await olena(`/api/boards/${pr.boardId}`)).code, 403, 'nach dem Ende nicht mehr sichtbar');
+    const tafel = await teacher('/api/present/start', { body: { classId: cls.id } });
+    const tk2 = await olena(`/api/present/${cls.id}/take`, { body: { boardId: tafel.boardId } });
+    assert.ok(tk2.boardId, 'leere Tafel → eigene Seite');
+    assert.equal((await olena(`/api/boards/${tk2.boardId}`)).can, 'edit');
+    await teacher(`/api/present/${cls.id}/stop`, { body: {} });
+    step('Präsentieren und Folgen: Tafelbild auf dem Blatt, nur ansehen, übernehmen, beenden');
   }
 
   // ---------- Selbstkontrolle ----------
