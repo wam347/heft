@@ -9,6 +9,7 @@ const KINDS = [
   ['strokes', 's'],
   ['texts', 't'],
   ['images', 'i'],
+  ['tapes', 'b'],
 ];
 
 function keyOf(kind, obj) {
@@ -50,6 +51,7 @@ export function mergeLayer(base, mine, theirs) {
       strokes: [],
       texts: [],
       images: [],
+      tapes: [],
       nw: Math.max(Number(mine.pages?.[i]?.nw) || 0, Number(theirs.pages?.[i]?.nw) || 0),
     };
     for (const k of ['tpl', 'bm']) {

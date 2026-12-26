@@ -193,6 +193,17 @@ const step = (t) => console.log('✓', t);
     assert.equal(bl2.layer.pages[1].tpl, 'cornell');
     assert.equal(bl2.template, 'isometrisch');
     step('Papiervorlagen je Seite (Punktraster, Millimeter, Cornell, isometrisch), Lesezeichen, Export');
+    // Eigene Sticker und Abdeckband (auch auf gemeinsamen Seiten)
+    assert.equal((await mehmet('/api/stickers', { body: { name: 'leer', data: {} } })).code, 400);
+    const stk = await mehmet('/api/stickers', { body: { name: 'Mein Router', data: { strokes: [{ c: '#000', w: 1, pts: [0, 0, 10, 10] }], texts: [{ x: 0, y: 12, s: 9, t: 'R1' }] } } });
+    assert.ok(stk.id);
+    assert.equal((await mehmet('/api/stickers')).length, 1);
+    assert.equal((await olena('/api/stickers')).length, 0, 'Sticker sind privat');
+    assert.equal((await olena(`/api/stickers/${stk.id}`, { method: 'DELETE' })).code, 404);
+    await mehmet(`/api/boards/${bd.id}/ops`, { body: { ops: [{ id: 'band1', page: 0, kind: 'b', data: { x: 10, y: 10, w: 100, h: 20 } }] } });
+    assert.equal((await mehmet(`/api/boards/${bd.id}`)).layer.pages[0].tapes[0].w, 100);
+    assert.equal((await mehmet(`/api/boards/${bd.id}/export.pdf`, { raw: true })).status, 200);
+    step('Eigene Sticker (privat), Abdeckband auf gemeinsamen Seiten');
   }
 
   // ---------- Selbstkontrolle ----------

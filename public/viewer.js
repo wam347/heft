@@ -6,6 +6,7 @@ import * as offline from './offline.js';
 import { feedbackPanel } from './feedback-ui.js';
 import { mergeLayer } from './merge.js';
 import { recognizeShape, snapLine } from './shapes.js';
+import { STICKERS, MODELS } from './stickers.js';
 
 const DEFAULT_NOTES = 240; // Startbreite der Notizfläche in Punkten
 const GROW_STEP = 300;
@@ -79,7 +80,7 @@ function fmtNum(n) {
 }
 
 function emptyPage() {
-  return { strokes: [], texts: [], images: [], nw: 0 };
+  return { strokes: [], texts: [], images: [], tapes: [], nw: 0 };
 }
 
 function normalizeLayer(layer, n) {
@@ -89,6 +90,7 @@ function normalizeLayer(layer, n) {
     p.strokes = Array.isArray(p.strokes) ? p.strokes : [];
     p.texts = Array.isArray(p.texts) ? p.texts : [];
     p.images = Array.isArray(p.images) ? p.images : [];
+    p.tapes = Array.isArray(p.tapes) ? p.tapes : [];
     p.nw = Number(p.nw) || 0;
     l.pages[i] = p;
   }
@@ -409,6 +411,10 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         if (!im.id) im.id = rid();
         m.set(im.id, { page: i, kind: 'i', json: JSON.stringify(im) });
       }
+      for (const tp of p.tapes || []) {
+        if (!tp.id) tp.id = rid();
+        m.set(tp.id, { page: i, kind: 'b', json: JSON.stringify(tp) });
+      }
       if (p.nw || p.tpl || p.bm) {
         const md = { nw: p.nw || 0 };
         if (p.tpl) md.tpl = p.tpl;
@@ -480,16 +486,17 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
           continue;
         }
         layers.student.pages.forEach((p, k) => {
-          const n = p.strokes.length + p.texts.length + p.images.length;
+          const n = p.strokes.length + p.texts.length + p.images.length + p.tapes.length;
           p.strokes = p.strokes.filter((x) => x.id !== it.id);
           p.texts = p.texts.filter((x) => x.id !== it.id);
           p.images = p.images.filter((x) => x.id !== it.id);
-          if (p.strokes.length + p.texts.length + p.images.length !== n) touched.add(k);
+          p.tapes = p.tapes.filter((x) => x.id !== it.id);
+          if (p.strokes.length + p.texts.length + p.images.length + p.tapes.length !== n) touched.add(k);
         });
         if (it.deleted) synced.delete(it.id);
         else {
           const obj = { ...it.data, id: it.id };
-          (it.kind === 's' ? pg.strokes : it.kind === 'i' ? pg.images : pg.texts).push(obj);
+          (it.kind === 's' ? pg.strokes : it.kind === 'i' ? pg.images : it.kind === 'b' ? pg.tapes : pg.texts).push(obj);
           synced.set(it.id, { page: it.page, kind: it.kind, json: JSON.stringify(obj) });
         }
         touched.add(it.page);
@@ -500,6 +507,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       for (const i of touched) {
         redrawInk(i);
         renderImages(i);
+        renderTapes(i);
         const el = pageEls[i];
         if (el && !el.texts.contains(document.activeElement)) renderTexts(i);
       }
@@ -641,7 +649,9 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         toolButton('marker', '🖍️', 'Textmarker'),
         toolButton('eraser', '🧽', 'Radierer (ganze Striche)'),
         toolButton('text', '⌨️', 'Textfeld (Tastatur)'),
-        toolButton('lasso', '➰', 'Lasso: Schrift und Bilder markieren, verschieben, Bild antippen zum Markieren'),
+        toolButton('lasso', '➰', 'Lasso: markieren, verschieben, vergrößern, drehen, umfärben, kopieren'),
+        toolButton('tape', '▭', 'Abdeckband: Rechteck ziehen deckt ab, antippen deckt auf und wieder zu. Mit dem Abdeckband-Werkzeug antippen entfernt es.'),
+        h('button', { class: stickerPop ? 'on' : '', title: 'Sticker: Netzwerksymbole, OSI-Modell und eigene Sticker', onclick: toggleStickers }, '★'),
         h('button', { title: 'Bild einfügen: Foto, Kamera oder Datei (Bilder aus der Zwischenablage mit Strg+V bzw. Einsetzen)', onclick: () => $imgInput.click() }, '🖼️'),
         $imgInput,
         toolButton('hand', '✋', 'Verschieben'),
@@ -693,6 +703,12 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
           } }, '◯△'),
         h('button', { title: 'Rückgängig (Strg+Z)', onclick: undo }, '↶'),
         readClip() ? h('button', { title: 'Kopiertes einfügen (Strg+V)', onclick: pasteClip }, '⎀ Einfügen') : null));
+    }
+    if (hasTapes()) {
+      groups.push(h('div', { class: 'group' },
+        h('button', { title: 'Alle Abdeckbänder aufdecken bzw. wieder zudecken', onclick: toggleAllTapes }, revealed.size ? '▭ alle zudecken' : '▭ alle aufdecken')));
+    }
+    if (editable()) {
       const instrBtn = (type, label, title) => h('button', { class: instr?.type === type ? 'on' : '', title, onclick: () => placeInstrument(type) }, label);
       groups.push(h('div', { class: 'group' },
         instrBtn('geo', '📐', 'Geodreieck – Finger oder Maus: verschieben, zwei Finger oder Mausrad: drehen. Mit dem Stift an der Kante entlang wird der Strich gerade.'),
@@ -871,6 +887,156 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
   let loadingTask = null;
   const rendered = new Map(); // Seite -> {scale, canvas}
   const pageEls = []; // {wrap, ink, live, texts}
+
+  // ---------- Abdeckband ----------
+  const revealed = new Set(); // aufgedeckte Bänder (nur auf diesem Gerät, nicht gespeichert)
+  const hasTapes = () => ['student', 'teacher'].some((k) => layers[k].pages.some((p) => p.tapes?.length));
+  function renderTapes(i) {
+    const el = pageEls[i];
+    if (!el) return;
+    el.tapeBox.replaceChildren();
+    for (const kind of ['student', 'teacher']) {
+      for (const tp of layers[kind].pages[i]?.tapes || []) {
+        const d = h('div', {
+          class: 'tape' + (revealed.has(tp.id) ? ' open' : '') + (kind === 'teacher' ? ' teacher' : ''),
+          style: `left:${tp.x * scale}px;top:${tp.y * scale}px;width:${tp.w * scale}px;height:${tp.h * scale}px`,
+          title: revealed.has(tp.id) ? 'Antippen: wieder zudecken' : 'Antippen: aufdecken',
+        });
+        d.addEventListener('pointerdown', (e) => e.stopPropagation());
+        d.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const mine = kind === active && editable();
+          if (mine && (tool === 'tape' || tool === 'eraser')) {
+            pushUndo();
+            layers[active].pages[i].tapes = layers[active].pages[i].tapes.filter((x) => x !== tp);
+            revealed.delete(tp.id);
+            renderTapes(i);
+            scheduleSave();
+            renderToolbar();
+            return;
+          }
+          if (revealed.has(tp.id)) revealed.delete(tp.id);
+          else revealed.add(tp.id);
+          renderTapes(i);
+          renderToolbar();
+        });
+        el.tapeBox.append(d);
+      }
+    }
+  }
+  function toggleAllTapes() {
+    const any = revealed.size > 0;
+    revealed.clear();
+    if (!any) for (const k of ['student', 'teacher']) for (const p of layers[k].pages) for (const tp of p.tapes || []) revealed.add(tp.id);
+    pageEls.forEach((_, i) => renderTapes(i));
+    renderToolbar();
+  }
+
+  // ---------- Sticker ----------
+  let stickerPop = null;
+  let ownStickers = null;
+  function stickerPreview(st, size = 54) {
+    const items = { strokes: st.strokes || [], texts: st.texts || [], images: [] };
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (const s2 of items.strokes) for (let k = 0; k < s2.pts.length; k += 2) { x1 = Math.min(x1, s2.pts[k]); x2 = Math.max(x2, s2.pts[k]); y1 = Math.min(y1, s2.pts[k + 1]); y2 = Math.max(y2, s2.pts[k + 1]); }
+    for (const t of items.texts) { x1 = Math.min(x1, t.x); y1 = Math.min(y1, t.y); x2 = Math.max(x2, t.x + String(t.t).length * (t.s || 12) * 0.55); y2 = Math.max(y2, t.y + (t.s || 12) * 1.3); }
+    for (const im of st.images || []) { x1 = Math.min(x1, im.x); y1 = Math.min(y1, im.y); x2 = Math.max(x2, im.x + im.w); y2 = Math.max(y2, im.y + im.h); }
+    if (!isFinite(x1)) { x1 = y1 = 0; x2 = y2 = 10; }
+    const sc = Math.min(size / (x2 - x1 || 1), size / (y2 - y1 || 1)) * 0.9;
+    const c = h('canvas', {});
+    const ctx = sizeCanvas(c, size, size);
+    ctx.translate((size - (x2 - x1) * sc) / 2 - x1 * sc, (size - (y2 - y1) * sc) / 2 - y1 * sc);
+    for (const s2 of items.strokes) drawStroke(ctx, { c: s2.c || '#004494', w: s2.w || 1.4, a: s2.a ?? 1, k: s2.k, pts: s2.pts }, sc);
+    for (const t of items.texts) {
+      ctx.fillStyle = t.c || '#004494';
+      ctx.font = `${Math.max(3, (t.s || 12) * sc)}px sans-serif`;
+      ctx.fillText(t.t, t.x * sc, (t.y + (t.s || 12)) * sc);
+    }
+    if ((st.images || []).length) {
+      ctx.fillStyle = '#9C9E9F';
+      ctx.font = `${size / 3}px sans-serif`;
+      ctx.fillText('🖼', size / 3, size / 1.6);
+    }
+    return c;
+  }
+  function insertSticker(st, builtIn) {
+    if (!editable()) return;
+    const spot = visibleSpot();
+    const f = builtIn ? 0.9 : 1;
+    const items = {
+      strokes: (st.strokes || []).map((s2) => ({ c: builtIn ? color : s2.c || color, w: builtIn ? 1.4 : s2.w || 1.4, a: builtIn ? 1 : s2.a ?? 1, ...(s2.k ? { k: s2.k } : {}), pts: s2.pts.map((v) => Math.round(v * f * 10) / 10) })),
+      texts: (st.texts || []).map((t) => ({ ...t, c: builtIn ? color : t.c || color, x: Math.round(t.x * f * 10) / 10, y: Math.round(t.y * f * 10) / 10, s: Math.round((t.s || 12) * f * 10) / 10 })),
+      images: clone(st.images || []),
+    };
+    const tmp = selection;
+    selection = { page: spot.page, ...items };
+    const b = selectionBox();
+    selection = tmp;
+    placeItems(items, spot.page, spot.cx - (b.x1 + b.x2) / 2, spot.cy - (b.y1 + b.y2) / 2);
+    closeStickers();
+  }
+  function closeStickers() {
+    stickerPop?.remove();
+    stickerPop = null;
+    renderToolbar();
+  }
+  async function toggleStickers() {
+    if (stickerPop) return closeStickers();
+    stickerPop = h('div', { class: 'stickerpop' });
+    root.append(stickerPop);
+    renderToolbar();
+    let tab = 'netz';
+    try { tab = localStorage.getItem('heft.stickertab') || 'netz'; } catch {}
+    const render = async () => {
+      try { localStorage.setItem('heft.stickertab', tab); } catch {}
+      const tabs = h('div', { class: 'tabs' }, [['netz', 'Netzwerk'], ['modelle', 'Schichtenmodelle'], ['eigene', 'Meine Sticker']].map(([k, l]) =>
+        h('button', { class: k === tab ? 'on' : '', onclick: () => { tab = k; render(); } }, l)),
+      h('span', { style: 'flex:1' }), h('button', { title: 'Schließen', onclick: closeStickers }, '×'));
+      const grid = h('div', { class: 'sgrid' });
+      if (tab === 'netz' || tab === 'modelle') {
+        for (const st of tab === 'netz' ? STICKERS : MODELS) {
+          grid.append(h('button', { class: 'sticker' + (st.wide ? ' wide' : ''), title: `${st.name} einfügen`, onclick: () => insertSticker(st, true) }, stickerPreview(st, st.wide ? 80 : 54), h('span', {}, st.name)));
+        }
+      } else {
+        if (!ownStickers) {
+          try { ownStickers = await api('/stickers'); } catch (x) { ownStickers = []; toast(x.offline ? 'Eigene Sticker gibt es nur mit Verbindung.' : x.message, true); }
+        }
+        for (const st of ownStickers) {
+          grid.append(h('div', { class: 'sticker own' },
+            h('button', { class: 'ins', title: `${st.name} einfügen`, onclick: () => insertSticker(st, false) }, stickerPreview(st), h('span', {}, st.name)),
+            h('button', { class: 'x', title: 'Sticker löschen', onclick: async () => {
+              if (!confirm(`Sticker „${st.name}“ löschen?`)) return;
+              await api(`/stickers/${st.id}`, { method: 'DELETE' }).catch((x) => toast(x.message, true));
+              ownStickers = ownStickers.filter((x) => x !== st);
+              render();
+            } }, '×')));
+        }
+        if (!ownStickers.length) grid.append(h('p', { class: 'muted small', style: 'grid-column:1/-1' }, 'Noch keine eigenen Sticker. Mit dem Lasso etwas markieren und im Menü „★ Sticker“ wählen – dann steht es hier in jedem Blatt bereit.'));
+      }
+      stickerPop.replaceChildren(tabs, grid, h('p', { class: 'muted small', style: 'margin:.4rem 0 0' }, 'Netzwerksymbole kommen in der gewählten Stiftfarbe und lassen sich mit dem Lasso verschieben, vergrößern und umfärben.'));
+    };
+    render();
+  }
+  async function saveSticker() {
+    if (!selection) return;
+    const name = prompt('Name des Stickers:', 'Mein Sticker');
+    if (name === null) return;
+    const b = selectionBox();
+    const ox = b.x1 + 6, oy = b.y1 + 6;
+    const mv = (v, d) => Math.round((v - d) * 10) / 10;
+    const data = {
+      strokes: selection.strokes.map((st) => ({ c: st.c, w: st.w, a: st.a, ...(st.k ? { k: st.k } : {}), pts: st.pts.map((v, j) => mv(v, j % 2 ? oy : ox)) })),
+      texts: selection.texts.map((t) => ({ x: mv(t.x, ox), y: mv(t.y, oy), s: t.s, c: t.c, t: t.t })),
+      images: (selection.images || []).map((im) => ({ src: im.src, x: mv(im.x, ox), y: mv(im.y, oy), w: im.w, h: im.h })),
+    };
+    try {
+      await api('/stickers', { body: { name, data } });
+      ownStickers = null;
+      toast(`Sticker „${name}“ gespeichert – unter ★ → Meine Sticker.`);
+    } catch (x) {
+      toast(x.offline ? 'Sticker speichern geht nur mit Verbindung.' : x.message, true);
+    }
+  }
 
   // Papiervorlage je Seite (eigene Seiten: jede Seite kann eine andere haben)
   const tplOf = (i) => layers.student.pages[i]?.tpl || data.sheet.template || 'blanko';
@@ -1104,8 +1270,9 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       const linkBox = h('div', { class: 'pdflinks' });
       const instrSvg = document.createElementNS(SVGNS, 'svg');
       instrSvg.setAttribute('class', 'instr');
-      wrap.append(notes, notesLabel, imgs, linkBox, ink, live, texts, fieldBox, instrSvg);
-      pageEls[i] = { wrap, notes, notesLabel, imgs, ink, live, texts, fieldBox, linkBox, instrSvg };
+      const tapeBox = h('div', { class: 'tapes' });
+      wrap.append(notes, notesLabel, imgs, linkBox, ink, live, texts, fieldBox, tapeBox, instrSvg);
+      pageEls[i] = { wrap, notes, notesLabel, imgs, ink, live, texts, fieldBox, linkBox, instrSvg, tapeBox };
       attachPointer(i, ink);
       ink.style.touchAction = touchActionValue();
       layoutPage(i);
@@ -1113,6 +1280,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       renderTexts(i);
       renderFields(i);
       renderLinks(i);
+      renderTapes(i);
       $pages.append(wrap);
     }
     renderInstrument();
@@ -1854,6 +2022,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     let scrollStart = null;
     let lassoPts = [];
     let xform = null; // Ausgangszustand beim Vergrößern/Drehen
+    let tapeStart = null;
 
     const pos = (e) => {
       const r = canvas.getBoundingClientRect();
@@ -1966,6 +2135,13 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         const ta = addTextbox(i, active, t);
         ta.focus({ preventScroll: true });
         pendingFocus = ta;
+        return;
+      }
+      if (tool === 'tape') {
+        canvas.setPointerCapture(e.pointerId);
+        mode = 'tape';
+        last = [x, y];
+        tapeStart = [x, y];
         return;
       }
       if (tool === 'lasso') {
@@ -2154,6 +2330,15 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         $pages.scrollLeft = scrollStart.left - (e.clientX - scrollStart.x);
         return;
       }
+      if (mode === 'tape') {
+        const [x, y] = pos(e);
+        last = [x, y];
+        const ctx = pageEls[i].live.getContext('2d');
+        ctx.clearRect(0, 0, 1e5, 1e5);
+        ctx.fillStyle = 'rgba(142,151,199,.75)';
+        ctx.fillRect(Math.min(x, tapeStart[0]) * scale, Math.min(y, tapeStart[1]) * scale, Math.abs(x - tapeStart[0]) * scale, Math.abs(y - tapeStart[1]) * scale);
+        return;
+      }
       if (mode === 'lasso') {
         const [x, y] = pos(e);
         lassoPts.push(x, y);
@@ -2296,6 +2481,19 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         scheduleSave();
       } else if (mode === 'erase') {
         scheduleSave();
+      } else if (mode === 'tape') {
+        pageEls[i].live.getContext('2d').clearRect(0, 0, 1e5, 1e5);
+        const [x, y] = last;
+        const tp = { id: rid(), x: Math.round(Math.min(x, tapeStart[0]) * 10) / 10, y: Math.round(Math.min(y, tapeStart[1]) * 10) / 10, w: Math.round(Math.abs(x - tapeStart[0]) * 10) / 10, h: Math.round(Math.abs(y - tapeStart[1]) * 10) / 10 };
+        if (tp.w >= 6 && tp.h >= 4) {
+          pushUndo();
+          layers[active].pages[i].tapes.push(tp);
+          renderTapes(i);
+          maybeGrow(i, tp.x + tp.w);
+          scheduleSave();
+          renderToolbar();
+        }
+        tapeStart = null;
       } else if (mode === 'lasso') {
         const pg = layers[active].pages[i];
         const strokes = lassoPts.length >= 6
@@ -2448,6 +2646,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     window.removeEventListener('beforeunload', beforeUnload);
     window.removeEventListener('keydown', onKey);
     panel?.remove();
+    stickerPop?.remove();
     window.removeEventListener('paste', onPaste);
     clearTimeout(retryTimer);
     if (dirty) await save();
