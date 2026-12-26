@@ -1,5 +1,6 @@
 // Oberfläche: kleine Single-Page-App ohne Framework, Routing über #/...
 import { openViewer, openBoard } from './viewer.js';
+import * as offline from './offline.js';
 
 const $app = document.getElementById('app');
 const $crumbs = document.getElementById('crumbs');
@@ -25,13 +26,28 @@ export function h(tag, attrs = {}, ...children) {
 }
 
 export async function api(path, opts = {}) {
-  const res = await fetch('/api' + path, {
-    method: opts.method || (opts.body ? 'POST' : 'GET'),
-    headers: opts.body ? { 'Content-Type': 'application/json' } : {},
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-    credentials: 'same-origin',
-  });
+  let res;
+  try {
+    res = await fetch('/api' + path, {
+      method: opts.method || (opts.body ? 'POST' : 'GET'),
+      headers: opts.body ? { 'Content-Type': 'application/json' } : {},
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      credentials: 'same-origin',
+    });
+  } catch {
+    offline.markNetwork(false);
+    const err = new Error('Keine Verbindung – das geht nur online.');
+    err.offline = true;
+    throw err;
+  }
+  const fromCache = res.headers.get('X-Heft-Offline') === '1';
+  offline.markNetwork(!fromCache, fromCache);
   const data = await res.json().catch(() => ({}));
+  if (fromCache && res.status === 503) {
+    const err = new Error(data.error || 'Offline');
+    err.offline = true;
+    throw err;
+  }
   if (res.status === 401 && path !== '/login') {
     me = null;
     location.hash = '#/login';
@@ -75,6 +91,7 @@ function renderUser() {
       onclick: async (e) => {
         e.preventDefault();
         await api('/logout', { body: {} }).catch(() => {});
+        await offline.clearOnLogout();
         me = null;
         location.hash = '#/login';
       },
@@ -96,6 +113,7 @@ function viewLogin() {
         try {
           const r = await api('/login', { body: { username: form.username.value, password: form.password.value } });
           me = r.user;
+          offline.init(me);
           renderUser();
           location.hash = '#/';
         } catch (x) {
@@ -1087,7 +1105,9 @@ async function route() {
   if (!me && hash !== '#/login') {
     try {
       me = (await api('/me')).user;
-    } catch {
+      offline.init(me);
+    } catch (x) {
+      if (x.offline) $app.replaceChildren(h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Keine Verbindung'), h('p', {}, 'Auf diesem Gerät ist noch kein Heft gespeichert. Bitte einmal mit Verbindung anmelden – danach geht es auch offline.')));
       return;
     }
   }

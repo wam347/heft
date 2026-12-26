@@ -471,6 +471,70 @@ api.get('/sheets/:id/launch', auth.requireTeacher, (req, res) => {
   }
 });
 
+// PDF einer Version: unveränderlich, darf auf dem Gerät bleiben (offline)
+api.get('/versions/:id/file.pdf', auth.requireUser, (req, res) => {
+  const v = db.prepare('SELECT v.*, s.class_id, s.id AS sheet_id FROM versions v JOIN sheets s ON s.id = v.sheet_id WHERE v.id = ?').get(Number(req.params.id));
+  if (!v) return bad(res, 404, 'Nicht gefunden.');
+  const u = req.user;
+  let ok = auth.teachesClass(u, v.class_id);
+  if (!ok) {
+    const c = db.prepare('SELECT id FROM copies WHERE sheet_id = ? AND student_id = ?').get(v.sheet_id, u.id);
+    if (c) ok = !!auth.copyAccess(u, c.id).copy; // Prüfungssperren gelten auch hier
+    if (!ok) {
+      // Gruppenarbeit mit dem Blatt als Hintergrund
+      ok = !!db.prepare(
+        `SELECT 1 FROM boards b WHERE b.version_id = ? AND (b.owner_id = ? OR (b.share_class = 1 OR b.in_area = 1) AND b.class_id IN (SELECT class_id FROM memberships WHERE user_id = ?)
+           OR EXISTS (SELECT 1 FROM board_shares bs WHERE bs.board_id = b.id AND bs.user_id = ?))`
+      ).get(v.id, u.id, u.id, u.id);
+    }
+  }
+  if (!ok) return bad(res, 404, 'Nicht gefunden.');
+  const file = v.pdf_file ? path.join(cfg.PDF_DIR, v.pdf_file) : null;
+  if (!file || !fs.existsSync(file) || !/\.pdf$/i.test(v.pdf_file)) return bad(res, 404, 'Kein PDF zu diesem Blatt.');
+  if (exams.isExamSheet(v.sheet_id)) res.set('X-Heft-No-Cache', '1');
+  else res.set('Cache-Control', 'private, max-age=31536000, immutable');
+  res.sendFile(file);
+});
+
+// Was soll ein Gerät für den Offline-Betrieb vorhalten? Aktuelle und offene Blätter der eigenen Klassen.
+api.get('/offline/list', auth.requireUser, (req, res) => {
+  const u = req.user;
+  const urls = new Set(['/api/me', '/api/classes', '/api/home']);
+  const classes =
+    u.role === 'admin'
+      ? db.prepare('SELECT id FROM classes').all()
+      : db.prepare('SELECT class_id AS id FROM memberships WHERE user_id = ?').all(u.id);
+  for (const c of classes) urls.add(`/api/classes/${c.id}/notebook`);
+  const addCopy = (c) => {
+    urls.add(`/api/copies/${c.id}`);
+    if (c.pdf_file && /\.pdf$/i.test(c.pdf_file)) urls.add(`/api/versions/${c.version_id}/file.pdf`);
+    if (c.html) urls.add(`/api/copies/${c.id}/sheet.html`);
+    for (const kind of ['student', 'teacher']) {
+      const d = readLayer(c.id, kind).data;
+      for (const p of d.pages || []) for (const im of p.images || []) if (/^[a-f0-9]{32}\.(jpg|png)$/.test(im.src || '')) urls.add(`/api/images/${im.src}`);
+    }
+  };
+  const base = `SELECT c.id, c.version_id, v.pdf_file, json_extract(v.meta_json, '$.html') AS html FROM copies c
+    JOIN sheets s ON s.id = c.sheet_id JOIN sections sec ON sec.id = s.section_id LEFT JOIN versions v ON v.id = c.version_id
+    WHERE s.removed = 0 AND s.kind IN ('pdf', 'blank') AND sec.area IN ('bibliothek', 'eigene')`;
+  let rows;
+  if (u.role === 'student') {
+    rows = db
+      .prepare(`${base} AND c.student_id = ? AND (c.status IN ('offen','begonnen') OR c.created_at > datetime('now','-28 days')
+        OR EXISTS (SELECT 1 FROM layers l WHERE l.copy_id = c.id AND l.updated_at > datetime('now','-28 days')))
+        ORDER BY c.id DESC LIMIT 200`)
+      .all(u.id);
+  } else {
+    const ids = classes.filter((c) => auth.teachesClass(u, c.id)).map((c) => c.id);
+    rows = ids.length
+      ? db.prepare(`${base} AND s.class_id IN (${ids.map(() => '?').join(',')}) AND c.status = 'abgegeben' AND c.submitted_at > datetime('now','-28 days')
+          ORDER BY c.submitted_at DESC LIMIT 300`).all(...ids)
+      : [];
+  }
+  for (const r of rows) addCopy(r);
+  res.json({ urls: [...urls] });
+});
+
 // Lösungsblatt zum Drucken (nur Lehrkräfte)
 api.get('/sheets/:id/solution.pdf', auth.requireTeacher, async (req, res) => {
   const sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(Number(req.params.id));
@@ -516,6 +580,7 @@ api.get('/copies/:id/sheet.html', auth.requireUser, (req, res) => {
   const evaluated = submitted && copy.results_json != null && !(role === 'student' && exams.hideResults(copy));
   const showResults = role === 'teacher' || evaluated;
   const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(copy.student_id);
+  if (exams.isExamSheet(sheet.id)) res.set('X-Heft-No-Cache', '1');
   sendHtml(
     res,
     renderHtmlSheet(src, {
@@ -556,8 +621,8 @@ api.put('/copies/:id/html-state', auth.requireUser, (req, res) => {
   if (b.ink) data.htmlInk = b.ink;
   const ts = now();
   db.prepare(
-    `INSERT INTO layers (copy_id, kind, data, updated_at, updated_by) VALUES (?, 'student', ?, ?, ?)
-     ON CONFLICT (copy_id, kind) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by`
+    `INSERT INTO layers (copy_id, kind, data, updated_at, updated_by, rev) VALUES (?, 'student', ?, ?, ?, 1)
+     ON CONFLICT (copy_id, kind) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by, rev = layers.rev + 1`
   ).run(copy.id, JSON.stringify(data), ts, req.user.id);
   let status = copy.status;
   if (status === 'offen') {
@@ -590,8 +655,8 @@ function copyOr404(req, res) {
 }
 
 function readLayer(copyId, kind) {
-  const row = db.prepare('SELECT data, updated_at FROM layers WHERE copy_id = ? AND kind = ?').get(copyId, kind);
-  return row ? { data: JSON.parse(row.data), updatedAt: row.updated_at } : { data: { pages: [] }, updatedAt: null };
+  const row = db.prepare('SELECT data, updated_at, rev FROM layers WHERE copy_id = ? AND kind = ?').get(copyId, kind);
+  return row ? { data: JSON.parse(row.data), updatedAt: row.updated_at, rev: row.rev } : { data: { pages: [] }, updatedAt: null, rev: 0 };
 }
 
 api.get('/copies/:id', auth.requireUser, (req, res) => {
@@ -604,6 +669,8 @@ api.get('/copies/:id', auth.requireUser, (req, res) => {
   const fields = version ? JSON.parse(version.fields_json || '[]') : [];
   const evaluated = ['abgegeben', 'korrigiert'].includes(copy.status) && copy.results_json != null && sheet.kind === 'pdf' && !(role === 'student' && exams.hideResults(copy));
   const isExam = exams.isExamSheet(sheet.id);
+  // Prüfungen nie auf dem Gerät speichern (nur online)
+  if (isExam) res.set('X-Heft-No-Cache', '1');
   const pages = version
     ? JSON.parse(version.pages_json)
     : Array.from({ length: Math.max(1, studentLayer.data.pages?.length || 1) }, () => ({ w: 595.28, h: 841.89 }));
@@ -619,7 +686,7 @@ api.get('/copies/:id', auth.requireUser, (req, res) => {
     sheet: { id: sheet.id, title: sheet.title, kind: sheet.kind, template: sheet.template },
     studentName: student.display_name,
     pages,
-    pdfUrl: sheet.kind === 'pdf' && version && version.pdf_file ? `/api/copies/${copy.id}/file.pdf` : null,
+    pdfUrl: sheet.kind === 'pdf' && version && version.pdf_file ? `/api/versions/${version.id}/file.pdf` : null,
     layers: { student: studentLayer, teacher: readLayer(copy.id, 'teacher') },
     // Lösungen sehen Schüler erst nach der Abgabe
     fields: version ? (role === 'teacher' || evaluated ? fields : publicFields(fields)) : [],
@@ -694,6 +761,8 @@ api.get('/copies/:id/file.pdf', auth.requireUser, (req, res) => {
 function validLayer(data) {
   if (!data || typeof data !== 'object' || !Array.isArray(data.pages)) return false;
   if (data.answers != null && (typeof data.answers !== 'object' || Array.isArray(data.answers))) return false;
+  // Bilder nur als hochgeladene Datei (offline eingefügte lädt das Gerät vorher hoch)
+  for (const p of data.pages) for (const im of p?.images || []) if (typeof im?.src !== 'string' || im.src.startsWith('data:')) return false;
   return data.pages.length <= 200;
 }
 
@@ -707,16 +776,23 @@ api.put('/copies/:id/layer/:kind', auth.requireUser, (req, res) => {
   }
   if (!validLayer(req.body?.data)) return bad(res, 400, 'Ungültige Daten.');
   const ts = now();
+  // Abgleich: Wurde die Ebene inzwischen woanders gespeichert (anderes Gerät, offline), führt der Browser zusammen
+  const cur = db.prepare('SELECT data, rev FROM layers WHERE copy_id = ? AND kind = ?').get(copy.id, kind);
+  const baseRev = req.body?.baseRev;
+  if (baseRev != null && cur && Number(baseRev) !== cur.rev) {
+    return res.status(409).json({ error: 'Inzwischen woanders geändert.', conflict: true, data: JSON.parse(cur.data), rev: cur.rev });
+  }
+  const rev = (cur?.rev || 0) + 1;
   db.prepare(
-    `INSERT INTO layers (copy_id, kind, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (copy_id, kind) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by`
-  ).run(copy.id, kind, JSON.stringify(req.body.data), ts, req.user.id);
+    `INSERT INTO layers (copy_id, kind, data, updated_at, updated_by, rev) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (copy_id, kind) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by, rev = excluded.rev`
+  ).run(copy.id, kind, JSON.stringify(req.body.data), ts, req.user.id, rev);
   let status = copy.status;
   if (kind === 'student' && status === 'offen') {
     setStatus(copy.id, 'offen', 'begonnen', req.user.id);
     status = 'begonnen';
   }
-  res.json({ ok: true, updatedAt: ts, status });
+  res.json({ ok: true, updatedAt: ts, status, rev });
 });
 
 api.post('/copies/:id/submit', auth.requireUser, (req, res) => {

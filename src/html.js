@@ -240,14 +240,33 @@ function renderHtmlSheet(buf, opts = {}) {
     return {answers:answers, extra:extra, ink:ink};
   }
   var timer=null, saving=false, pending=false;
+  var LS='heft-html:'+C.save;
   function save(keep){
     if(!C.save||!C.editable) return Promise.resolve();
     if(saving){pending=true;return Promise.resolve();}
     saving=true; st.textContent='speichert …';
-    return fetch(C.save,{method:'PUT',credentials:'same-origin',keepalive:!!keep,headers:{'content-type':'application/json'},body:JSON.stringify(state())})
-      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.error||r.status); st.textContent='✓ im Heft gespeichert'; var d=document.getElementById('dirty'); if(d) d.textContent=''; }); })
+    var body=JSON.stringify(state());
+    return fetch(C.save,{method:'PUT',credentials:'same-origin',keepalive:!!keep,headers:{'content-type':'application/json'},body:body})
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.error||r.status); try{localStorage.removeItem(LS);}catch(e){} st.textContent='✓ im Heft gespeichert'; var d=document.getElementById('dirty'); if(d) d.textContent=''; }); },
+        function(){ try{localStorage.setItem(LS,body);}catch(e){} st.textContent='✓ auf dem Gerät gespeichert – wird übertragen, sobald Verbindung besteht'; })
       .catch(function(e){ st.textContent='⚠ nicht gespeichert: '+e.message; })
       .then(function(){ saving=false; if(pending){pending=false;save();} });
+  }
+  // Offline gespeicherten Stand wiederherstellen und übertragen
+  if(C.editable&&C.save){
+    try{
+      var old=JSON.parse(localStorage.getItem(LS)||'null');
+      if(old){
+        fields.forEach(function(el){
+          var id=el.getAttribute('data-hf'), v=id?(old.answers||{})[id]:(old.extra||{})[el.getAttribute('data-hx')];
+          if(v===undefined) return;
+          if(el.type==='checkbox'||el.type==='radio') el.checked=!!v; else el.value=v;
+        });
+        setTimeout(function(){ save(); },500);
+      }
+    }catch(e){}
+    window.addEventListener('online',function(){ save(); });
+    setInterval(function(){ try{ if(localStorage.getItem(LS)) save(); }catch(e){} },30000);
   }
   function later(){ if(!C.editable) return; clearTimeout(timer); timer=setTimeout(save,800); }
   if(C.editable){
@@ -266,7 +285,7 @@ function renderHtmlSheet(buf, opts = {}) {
     save().then(function(){ return fetch(C.submit,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:'{}'}); })
       .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.error||r.status); return j; }); })
       .then(function(j){ if(j.score!=null&&j.maxScore) alert('Abgegeben: '+String(j.score).replace('.',',')+' von '+j.maxScore+' Punkten.'); else alert('Abgegeben.'); location.reload(); })
-      .catch(function(e){ alert('Abgeben ging nicht: '+e.message); });
+      .catch(function(e){ alert(/fetch|network|load failed/i.test(e.message)?'Keine Verbindung – Abgeben geht im Browserfenster nur online. Deine Eingaben sind auf dem Gerät gespeichert.':'Abgeben ging nicht: '+e.message); });
   });
   if(C.back) btn('Zum Heft','',function(){ if(window.opener){ try{window.opener.focus();}catch(e){} window.close(); } else location.href=C.back; });
 })();

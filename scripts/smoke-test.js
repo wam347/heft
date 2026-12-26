@@ -476,6 +476,30 @@ const step = (t) => console.log('✓', t);
     step('Links im PDF: im Export anklickbar (Internet und Sprung innerhalb des Blatts)');
   }
 
+  // ---------- Offline: Abgleich über Revisionen, Versions-PDF, Vorab-Liste ----------
+  {
+    const it = (await olena(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).find((i) => i.title === 'Linkliste');
+    const c0 = await olena(`/api/copies/${it.copyId}`);
+    const rev0 = c0.layers.student.rev;
+    const layerA = { pages: [{ strokes: [{ id: 'gA', c: '#000', w: 1, pts: [1, 1, 2, 2] }], texts: [], images: [] }], answers: {} };
+    const ok1 = await olena(`/api/copies/${it.copyId}/layer/student`, { method: 'PUT', body: { data: layerA, baseRev: rev0 } });
+    assert.equal(ok1.rev, rev0 + 1);
+    // zweites Gerät mit altem Stand
+    const conflict = await olena(`/api/copies/${it.copyId}/layer/student`, { method: 'PUT', body: { data: { pages: [] }, baseRev: rev0 } });
+    assert.equal(conflict.code, 409);
+    assert.ok(conflict.conflict && conflict.data.pages[0].strokes[0].id === 'gA' && conflict.rev === rev0 + 1);
+    assert.equal((await olena(`/api/copies/${it.copyId}/layer/student`, { method: 'PUT', body: { data: { pages: [{ strokes: [], texts: [], images: [{ id: 'i', src: 'data:image/png;base64,AAAA', x: 0, y: 0, w: 1, h: 1 }] }] }, baseRev: rev0 + 1 } })).code, 400);
+    assert.ok(/^\/api\/versions\/\d+\/file\.pdf$/.test(c0.pdfUrl), 'PDF über die Version');
+    const vp = await olena(c0.pdfUrl, { raw: true });
+    assert.equal(vp.status, 200);
+    assert.equal(vp.buf.slice(0, 4).toString(), '%PDF');
+    const list = await olena('/api/offline/list');
+    assert.ok(list.urls.includes(`/api/copies/${it.copyId}`) && list.urls.includes(c0.pdfUrl) && list.urls.includes('/api/home'));
+    const tl = await teacher('/api/offline/list');
+    assert.ok(tl.urls.includes(`/api/classes/${cls.id}/notebook`));
+    step('Offline-Abgleich: Revisionen mit Konflikt (409 + Serverstand), Versions-PDF, Vorab-Liste');
+  }
+
   // ---------- Startseite: Termine, ToDos, Links, Pinnwand, Abgabetermine, Cockpit ----------
   {
     const inDays = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);

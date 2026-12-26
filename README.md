@@ -165,6 +165,19 @@ eigenen Textfeld; steht sie zusammen mit anderem Text in einem Feld, bleibt der 
 Findet der Abgleich keine Lösungsfelder, steht im Protokoll (Reiter *Material*), welche Textfarben in der Datei
 vorkommen. Eine andere Lösungsfarbe lässt sich mit `LOESUNGSFARBE` festlegen. Ein Beispiel liegt in `beispiel-material/TAI11/01_LF2 Betriebssysteme/`.
 
+### Offline arbeiten
+
+Das Heft läuft als App mit Service Worker. Einmal mit Verbindung angemeldet, hält jedes Gerät die Blätter der eigenen
+Klassen der letzten 4 Wochen, alle offenen Blätter und alles Geöffnete vor (Lehrkräfte: Abgaben der letzten 4 Wochen).
+Offline geht: Blätter öffnen, schreiben, tippen, Fotos einfügen, abgeben (wird gesendet, sobald wieder Verbindung besteht;
+die Auswertung kommt dann), korrigieren. Oben rechts zeigt „● offline · n warten“ den Stand.
+
+Wurde ein Blatt auf zwei Geräten bearbeitet, führt das Heft beide Stände zusammen (Striche, Texte und Bilder beider
+Geräte; Gelöschtes bleibt gelöscht; bei demselben Antwortfeld gilt die neuere Eingabe). Prüfungen werden nie auf dem
+Gerät gespeichert und laufen nur online. Nur online: Abgleich mit dem Material-Repo, gemeinsame Seiten, Termine/ToDos
+anlegen, Abgeben im 🌐-Browserfenster. Auf dem iPad das Heft über „Zum Home-Bildschirm“ als App anlegen, dann behält
+iOS die Daten.
+
 ### Links, Geodreieck, Lineal, Zirkel
 
 Links im PDF (auch aus PowerPoint/Word) sind im Heft dezent blau unterlegt. Antippen mit dem Finger öffnet sie (Internet

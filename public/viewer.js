@@ -2,6 +2,9 @@
 // Koordinaten aller Einträge sind PDF-Punkte, Ursprung oben links auf der Seite.
 // Die Notizfläche liegt rechts der Seite (x > Seitenbreite) und wächst nach rechts mit.
 
+import * as offline from './offline.js';
+import { mergeLayer } from './merge.js';
+
 const DEFAULT_NOTES = 240; // Startbreite der Notizfläche in Punkten
 const GROW_STEP = 300;
 const GRID = 14.17; // 5 mm
@@ -227,7 +230,28 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
   }
 
   let status = data.status;
-  const editable = () => !!board || role === 'teacher' || ['offen', 'begonnen'].includes(status);
+  // Abgleich (offline / mehrere Geräte): Stand des Servers, von dem dieses Gerät ausgeht
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  let base = board ? null : clone(data.layers[active].data || { pages: [] });
+  let baseRev = board ? null : data.layers[active].rev ?? null;
+  let submitWaiting = false;
+  let pendingOnOpen = false;
+  if (!board) {
+    const pend = await offline.getPending(copyId, active);
+    if (pend) {
+      pendingOnOpen = true;
+      // Auf diesem Gerät liegt ein neuerer, noch nicht übertragener Stand
+      layers[active] = normalizeLayer(mergeLayer(pend.base, pend.data, data.layers[active].data), Math.max(data.pages.length, pend.data.pages?.length || 0));
+      base = pend.base;
+      baseRev = pend.baseRev;
+      if (pend.submit) {
+        submitWaiting = true;
+        status = 'abgegeben';
+      }
+    }
+  }
+  const releaseOffline = board ? () => {} : offline.viewerOpened(copyId, active);
+  const editable = () => !submitWaiting && (!!board || role === 'teacher' || ['offen', 'begonnen'].includes(status));
 
   // Selbstkontrolle
   const fields = data.fields || [];
@@ -278,6 +302,8 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
     saveTimer = setTimeout(save, board ? 350 : 1000);
   }
 
+  const uploadOfflineImages = (layer) => offline.uploadImages(layer);
+
   async function save() {
     clearTimeout(saveTimer);
     if (!dirty || saving) return;
@@ -290,7 +316,46 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
         setSaveState(`Gespeichert ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`);
         return;
       }
-      const r = await api(`/copies/${copyId}/layer/${active}`, { method: 'PUT', body: { data: layers[active] } });
+      const sent = clone(layers[active]);
+      let r;
+      let uploaded = new Map();
+      try {
+        uploaded = await uploadOfflineImages(sent);
+        r = await offline.pushLayer(copyId, active, sent, base, baseRev);
+      } catch (e) {
+        if (!offline.isNetworkError(e)) throw e;
+        // Keine Verbindung: auf dem Gerät ablegen, später übertragen
+        await offline.putPending({ copyId, kind: active, data: layers[active], base, baseRev });
+        dirty = true;
+        setSaveState('Auf dem Gerät gespeichert – wird übertragen, sobald Verbindung besteht');
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(() => { retryTimer = null; save(); }, 15000);
+        return;
+      }
+      // Offline eingefügte Bilder sind jetzt hochgeladen: Verweise übernehmen
+      if (uploaded.size) {
+        for (const p of layers[active].pages) for (const im of p.images || []) if (uploaded.has(im.src)) im.src = uploaded.get(im.src);
+      }
+      base = clone(r.data);
+      baseRev = r.rev;
+      if (r.merged) {
+        // Ein anderes Gerät hat inzwischen gespeichert: zusammenführen und neu zeichnen
+        const before = JSON.stringify(layers[active]);
+        layers[active] = normalizeLayer(mergeLayer(sent, layers[active], r.data), Math.max(pages.length, r.data.pages?.length || 0));
+        if (isBlank && layers[active].pages.length > pages.length) {
+          while (pages.length < layers[active].pages.length) pages.push({ w: 595.28, h: 841.89 });
+          normalizeLayer(layers.student, pages.length);
+          normalizeLayer(layers.teacher, pages.length);
+          await buildPages();
+        } else {
+          pageEls.forEach((_, k) => { redrawInk(k); renderTexts(k); renderImages(k); renderFields(k); });
+        }
+        if (JSON.stringify(sent) !== before) dirty = true;
+        toast('Mit dem Stand eines anderen Geräts zusammengeführt.');
+      } else if (uploaded.size) {
+        pageEls.forEach((_, k) => renderImages(k));
+      }
+      await offline.dropPending(copyId, active).catch(() => {});
       if (r.status && r.status !== status) {
         status = r.status;
         renderToolbar();
@@ -674,7 +739,9 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
         h('button', { onclick: acceptUpdate }, 'Neue Version übernehmen'),
         h('span', { class: 'muted small' }, 'Deine Einträge bleiben erhalten.')));
     }
-    if (role === 'student' && !editable()) {
+    if (submitWaiting) {
+      out.push(h('div', { class: 'banner' }, 'Abgegeben – die Abgabe wird gesendet, sobald das Gerät wieder Verbindung hat. Danach kommt die Auswertung.'));
+    } else if (role === 'student' && !editable()) {
       out.push(h('div', { class: 'banner info' },
         status === 'korrigiert'
           ? `Korrigiert am ${fmt(data.correctedAt) || ''}. Die Korrektur steht in Rot auf deinem Blatt.`
@@ -692,6 +759,19 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
   async function submit() {
     if (!confirm(data.exam ? 'Prüfung abgeben? Danach kannst du nichts mehr ändern.' : 'Blatt abgeben? Danach kannst du nichts mehr ändern, bis die Lehrkraft es zurückgibt.')) return;
     await save();
+    if (await offline.getPending(copyId, active)) {
+      // Noch nicht übertragen (offline): Abgabe merken und mit dem nächsten Abgleich senden
+      await offline.putPending({ copyId, kind: active, data: layers[active], base, baseRev, submit: true });
+      submitWaiting = true;
+      status = 'abgegeben';
+      dirty = false;
+      clearTimeout(retryTimer);
+      renderToolbar();
+      renderBanners();
+      pageEls.forEach((_, k) => renderFields(k));
+      toast('Abgabe gespeichert – sie wird gesendet, sobald Verbindung besteht. Die Auswertung kommt danach.');
+      return;
+    }
     try {
       const r = await api(`/copies/${copyId}/submit`, { body: {} });
       if (r.exam) {
@@ -1048,7 +1128,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
     for (const kind of ['student', 'teacher']) {
       for (const im of layers[kind].pages[i].images) {
         box.append(h('img', {
-          src: `/api/images/${im.src}`,
+          src: /^data:image\//.test(im.src) ? im.src : `/api/images/${im.src}`,
           alt: '',
           draggable: 'false',
           style: `left:${im.x * scale}px;top:${im.y * scale}px;width:${im.w * scale}px;height:${im.h * scale}px`,
@@ -1079,9 +1159,17 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
     setSaveState('Bild wird hochgeladen …');
     try {
       const { blob, w, h: ih } = await prepareImage(file);
-      const res = await fetch('/api/images', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob, credentials: 'same-origin' });
-      const r = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(r.error || `Fehler ${res.status}`);
+      let r;
+      try {
+        const res = await fetch('/api/images', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob, credentials: 'same-origin' });
+        r = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(r.error || `Fehler ${res.status}`);
+      } catch (err) {
+        if (!offline.isNetworkError(err)) throw err;
+        // Offline: Bild vorerst im Blatt behalten, hochgeladen wird es mit dem nächsten Abgleich
+        const dataUrl = await new Promise((res2) => { const fr = new FileReader(); fr.onload = () => res2(fr.result); fr.readAsDataURL(blob); });
+        r = { id: dataUrl };
+      }
       const { page, cx, cy } = visibleSpot();
       const pw = pages[page].w, ph = pages[page].h;
       // Startgröße: höchstens 60 % der Seitenbreite bzw. 45 % der Höhe, nie größer als das Original
@@ -1211,6 +1299,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
         input.checked = !!answersRef()[f.id];
         input.addEventListener('change', () => {
           answersRef()[f.id] = input.checked;
+          (layers.student.answersAt ||= {})[f.id] = Date.now();
           scheduleSave();
         });
       } else {
@@ -1227,6 +1316,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
         input.value = answersRef()[f.id] ?? '';
         input.addEventListener('input', () => {
           answersRef()[f.id] = input.value;
+          (layers.student.answersAt ||= {})[f.id] = Date.now();
           scheduleSave();
         });
       }
@@ -1883,7 +1973,17 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
     }, { passive: true });
   }
 
+  // Noch nicht übertragener Stand: sobald möglich senden; wieder online: sofort speichern
+  if (pendingOnOpen && !submitWaiting) {
+    setSaveState('Auf dem Gerät gespeichert – wird übertragen, sobald Verbindung besteht');
+    scheduleSave();
+  }
+  const onOnline = () => { if (dirty) { clearTimeout(retryTimer); retryTimer = null; save(); } };
+  window.addEventListener('online', onOnline);
+
   let teardown = async () => {
+    releaseOffline();
+    window.removeEventListener('online', onOnline);
     window.removeEventListener('beforeunload', beforeUnload);
     window.removeEventListener('keydown', onKey);
     window.removeEventListener('paste', onPaste);
