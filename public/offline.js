@@ -145,11 +145,62 @@ export async function pushLayer(copyId, kind, data, base, baseRev) {
 }
 
 // Wartende Stände übertragen (außer Blätter, die gerade im Viewer offen sind)
+// ---------- Aktionen der Startseite (Termine, ToDos, Links, Pinnwand) ----------
+const ACTION_PATHS = /^\/(todos|termine|links|pins)(\/[\w-]+)?$|^\/todos\/clear-done$/;
+export const canQueue = (path) => ACTION_PATHS.test(path);
+let tmpCounter = 0;
+export async function pendingActions() {
+  return (await allPending()).filter((e) => e.type === 'action').sort((a, b) => a.seq - b.seq);
+}
+// Aktion merken. Ändern/Löschen eines offline angelegten Eintrags ändert direkt die wartende Anlage.
+export async function queueAction({ method = 'POST', path, body = {} }) {
+  const m = /^\/(todos|termine|links|pins)\/(tmp-[\w-]+)$/.exec(path);
+  if (m) {
+    const create = (await pendingActions()).find((e) => e.tempId === m[2]);
+    if (create) {
+      if (method === 'DELETE') await tx('readwrite', (st) => st.delete(create.key));
+      else {
+        create.body = { ...create.body, ...body };
+        await tx('readwrite', (st) => st.put(create));
+      }
+      notify();
+      return { id: m[2], queued: true };
+    }
+  }
+  const seq = Date.now() * 1000 + (tmpCounter++ % 1000);
+  const tempId = method === 'POST' && !/clear-done$/.test(path) ? `tmp-${seq.toString(36)}` : null;
+  const e = { key: `${userId}:act:${seq}`, userId, type: 'action', seq, method, path, body, tempId, at: Date.now() };
+  await tx('readwrite', (st) => st.put(e));
+  notify();
+  return { id: tempId, queued: true };
+}
+async function flushActions() {
+  let done = 0;
+  for (const e of await pendingActions()) {
+    let r;
+    try {
+      r = await send(`/api${e.path}`, e.body, e.method);
+    } catch (err) {
+      if (isNetworkError(err)) return done;
+      throw err;
+    }
+    // Erledigt – auch wenn der Server ablehnt (z. B. Eintrag inzwischen gelöscht), damit nichts hängen bleibt
+    if (r.status >= 500) return done;
+    if (r.status !== 200) console.warn('Offline-Aktion abgelehnt', e.path, r.data.error);
+    await tx('readwrite', (st) => st.delete(e.key));
+    done++;
+  }
+  return done;
+}
+
 export async function flush() {
   if (flushing || !userId) return;
   flushing = true;
   try {
+    const synced = await flushActions().catch(() => 0);
+    if (synced) window.dispatchEvent(new CustomEvent('heft-synced', { detail: { actions: synced } }));
     for (const e of await allPending()) {
+      if (e.type === 'action') continue;
       if (openCopies.has(`${e.copyId}:${e.kind}`)) continue;
       try {
         await uploadImages(e.data);

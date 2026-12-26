@@ -169,22 +169,59 @@ function box(icon, title, { action, children = [], add } = {}) {
     add || null);
 }
 
+// Noch nicht übertragene Einträge (offline angelegt, geändert, gelöscht) in die Startseite einrechnen
+function applyPendingActions(d, actions) {
+  const today = d.today;
+  const cls = (id) => d.classes.find((c) => String(c.id) === String(id));
+  const normUrl = (u) => (/^[a-z][a-z0-9+.-]*:/i.test(u) ? u : `https://${u}`);
+  for (const a of actions) {
+    const b = a.body || {};
+    const id = (a.path.split('/')[2] || '');
+    const wait = true;
+    if (a.path === '/todos' && a.method === 'POST') d.todos.unshift({ id: a.tempId, text: b.text, done: !!b.done, wait });
+    else if (a.path === '/todos/clear-done') d.todos = d.todos.filter((t) => !t.done);
+    else if (a.path.startsWith('/todos/') && a.method === 'PATCH') d.todos.forEach((t) => { if (String(t.id) === id) Object.assign(t, b, { wait }); });
+    else if (a.path.startsWith('/todos/') && a.method === 'DELETE') d.todos = d.todos.filter((t) => String(t.id) !== id);
+    else if (a.path === '/termine' && a.method === 'POST') {
+      if (b.date >= today) d.termine.push({ id: a.tempId, title: b.title, date: b.date, time: b.time, classId: b.classId || null, className: cls(b.classId)?.name, own: !b.classId, kind: 'termin', canDelete: true, wait });
+    } else if (a.path.startsWith('/termine/') && a.method === 'DELETE') d.termine = d.termine.filter((t) => !(t.kind === 'termin' && String(t.id) === id));
+    else if (a.path === '/links' && a.method === 'POST') {
+      const url = normUrl(String(b.url || '').trim());
+      let title = b.title;
+      try { title = title || new URL(url).hostname; } catch {}
+      d.links.push({ id: a.tempId, title, url, classId: b.classId || null, className: cls(b.classId)?.name, own: !b.classId, canDelete: true, wait });
+    } else if (a.path.startsWith('/links/') && a.method === 'DELETE') d.links = d.links.filter((l) => String(l.id) !== id);
+    else if (a.path === '/pins' && a.method === 'POST') d.pins.unshift({ id: a.tempId, text: b.text, classId: b.classId, className: cls(b.classId)?.name, author: me.displayName, at: null, canDelete: true, wait });
+    else if (a.path.startsWith('/pins/') && a.method === 'DELETE') d.pins = d.pins.filter((p) => String(p.id) !== id);
+  }
+  d.termine.sort((x, y) => (x.date + (x.time || '')).localeCompare(y.date + (y.time || '')));
+}
+
 async function viewHome() {
   crumbs();
   const [d, classes] = await Promise.all([api('/home'), api('/classes')]);
+  applyPendingActions(d, await offline.pendingActions());
+  // Nach dem Übertragen offline angelegter Einträge neu laden
+  if (!window.__heftSyncHook) {
+    window.__heftSyncHook = true;
+    window.addEventListener('heft-synced', () => { if (/^#\/?$/.test(location.hash || '#/')) viewHome().catch(() => {}); });
+  }
   const isTeacher = me.role !== 'student';
   const reload = () => viewHome().catch((x) => toast(x.message, true));
   const manageable = d.classes.filter((c) => c.canManage);
   const classSelect = (name, withOwn = true) => h('select', { name, 'aria-label': 'Für wen' },
     withOwn ? h('option', { value: '' }, 'nur für mich') : null,
     manageable.map((c) => h('option', { value: c.id }, `Klasse ${c.name}`)));
-  const act = async (fn) => {
+  // Online sofort; ohne Verbindung auf dem Gerät merken und später übertragen
+  const act = async (path, opts = {}) => {
     try {
-      await fn();
-      reload();
+      await api(path, opts);
     } catch (x) {
-      toast(x.message, true);
+      if (!x.offline || !offline.canQueue(path)) return toast(x.message, true);
+      await offline.queueAction({ method: opts.method || 'POST', path, body: opts.body || {} });
+      toast('Ohne Verbindung gespeichert – wird übertragen, sobald das Gerät wieder online ist.');
     }
+    reload();
   };
 
   // Kopfband
@@ -277,7 +314,7 @@ async function viewHome() {
   // Termine
   const tForm = h('form', { class: 'add', onsubmit: (e) => {
     e.preventDefault();
-    act(() => api('/termine', { body: { title: tForm.t.value, date: tForm.d.value, time: tForm.z.value || null, classId: tForm.k?.value || null } }));
+    act('/termine', { body: { title: tForm.t.value, date: tForm.d.value, time: tForm.z.value || null, classId: tForm.k?.value || null } });
   } },
   h('input', { name: 't', placeholder: 'Neuer Termin', required: true, maxlength: 120 }),
   h('input', { name: 'd', type: 'date', required: true, value: d.today, 'aria-label': 'Datum' }),
@@ -292,13 +329,13 @@ async function viewHome() {
         const dateCls = t.kind === 'abgabe' ? 'abgabe' : t.own ? 'own' : '';
         const meta = t.kind === 'abgabe'
           ? [t.className, 'Abgabe', t.total != null ? `${t.doneCount}/${t.total} abgegeben` : t.done ? 'erledigt ✓' : dueText(t.date)]
-          : [t.time ? `${t.time} Uhr` : null, t.own ? 'eigener Termin' : t.className, dueText(t.date)];
+          : [t.time ? `${t.time} Uhr` : null, t.own ? 'eigener Termin' : t.className, dueText(t.date), t.wait ? '⟳ wartet auf Verbindung' : null];
         return h('li', { class: t.done ? 'done' : '' },
           h('div', { class: `date ${dateCls}${soon ? ' soon' : ''}` }, WOCHENTAG[day.getDay()], h('b', {}, day.getDate()), MONAT[day.getMonth()]),
           h('div', { class: 'main' },
             t.kind === 'abgabe' ? h('a', { href: t.copyId ? `#/blatt/${t.copyId}` : `#/klasse/${t.classId}/status` }, t.title) : h('span', { style: 'font-weight:600' }, t.title),
             h('div', { class: 'meta' }, meta.filter(Boolean).join(' · '))),
-          t.canDelete ? h('button', { class: 'x', title: 'Termin löschen', 'aria-label': 'Termin löschen', onclick: () => confirm(`„${t.title}“ löschen?`) && act(() => api(`/termine/${t.id}`, { method: 'DELETE' })) }, '×') : null);
+          t.canDelete ? h('button', { class: 'x', title: 'Termin löschen', 'aria-label': 'Termin löschen', onclick: () => confirm(`„${t.title}“ löschen?`) && act(`/termine/${t.id}`, { method: 'DELETE' }) }, '×') : null);
       }))
       : h('p', { class: 'empty' }, 'Keine Termine in nächster Zeit.')],
     add: tForm,
@@ -307,17 +344,18 @@ async function viewHome() {
   // ToDos
   const todoForm = h('form', { class: 'add', onsubmit: (e) => {
     e.preventDefault();
-    act(() => api('/todos', { body: { text: todoForm.t.value } }));
+    act('/todos', { body: { text: todoForm.t.value } });
   } }, h('input', { name: 't', placeholder: 'Neues ToDo …', required: true, maxlength: 200 }), h('button', { class: 'primary' }, '+'));
   const doneCount = d.todos.filter((t) => t.done).length;
   const todos = box('☑', 'Meine ToDos', {
-    action: doneCount ? h('button', { onclick: () => act(() => api('/todos/clear-done', { body: {} })) }, 'Erledigte entfernen') : null,
+    action: doneCount ? h('button', { onclick: () => act('/todos/clear-done', { body: {} }) }, 'Erledigte entfernen') : null,
     children: [d.todos.length
       ? h('ul', { class: 'rows' }, d.todos.map((t) => h('li', { class: t.done ? 'done' : '' },
         h('button', { class: 'check' + (t.done ? ' on' : ''), 'aria-label': t.done ? 'Als offen markieren' : 'Als erledigt markieren', 'aria-pressed': t.done ? 'true' : 'false',
-          onclick: () => act(() => api(`/todos/${t.id}`, { method: 'PATCH', body: { done: !t.done } })) }, t.done ? '✓' : ''),
-        h('div', { class: 'main' }, t.text, t.copyId ? h('div', { class: 'meta' }, '↳ ', h('a', { href: `#/blatt/${t.copyId}`, style: 'font-weight:400' }, t.copyTitle)) : null),
-        h('button', { class: 'x', 'aria-label': 'ToDo löschen', title: 'Löschen', onclick: () => act(() => api(`/todos/${t.id}`, { method: 'DELETE' })) }, '×'))))
+          onclick: () => act(`/todos/${t.id}`, { method: 'PATCH', body: { done: !t.done } }) }, t.done ? '✓' : ''),
+        h('div', { class: 'main' }, t.text, t.copyId ? h('div', { class: 'meta' }, '↳ ', h('a', { href: `#/blatt/${t.copyId}`, style: 'font-weight:400' }, t.copyTitle)) : null,
+          t.wait ? h('div', { class: 'meta' }, '⟳ wartet auf Verbindung') : null),
+        h('button', { class: 'x', 'aria-label': 'ToDo löschen', title: 'Löschen', onclick: () => act(`/todos/${t.id}`, { method: 'DELETE' }) }, '×'))))
       : h('p', { class: 'empty' }, 'Nichts zu tun – oder trag dir etwas ein.')],
     add: todoForm,
   });
@@ -325,7 +363,7 @@ async function viewHome() {
   // Links
   const linkForm = h('form', { class: 'add', onsubmit: (e) => {
     e.preventDefault();
-    act(() => api('/links', { body: { title: linkForm.n.value, url: linkForm.u.value, classId: linkForm.k?.value || null } }));
+    act('/links', { body: { title: linkForm.n.value, url: linkForm.u.value, classId: linkForm.k?.value || null } });
   } },
   h('input', { name: 'n', placeholder: 'Name', maxlength: 60 }),
   h('input', { name: 'u', placeholder: 'https://…', required: true, inputmode: 'url' }),
@@ -336,9 +374,9 @@ async function viewHome() {
       ? h('div', { class: 'linkgrid' }, d.links.map((l) => h('div', { style: 'position:relative' },
         h('a', { class: 'lk', href: l.url, target: '_blank', rel: 'noopener' },
           h('img', { src: favicon(l.url), alt: '', loading: 'lazy', onerror: (e) => e.target.remove() }),
-          h('span', { class: 't' }, l.title, h('span', { class: 'c' }, l.own ? 'eigener Link' : l.className))),
+          h('span', { class: 't' }, l.title, h('span', { class: 'c' }, l.wait ? '⟳ wartet' : l.own ? 'eigener Link' : l.className))),
         l.canDelete ? h('button', { class: 'x', style: 'position:absolute;top:0;right:0;border:0;background:none;color:var(--jbs-dunkelgrau);padding:.1rem .35rem;min-width:0', 'aria-label': `Link ${l.title} löschen`,
-          onclick: () => confirm(`Link „${l.title}“ löschen?`) && act(() => api(`/links/${l.id}`, { method: 'DELETE' })) }, '×') : null)))
+          onclick: () => confirm(`Link „${l.title}“ löschen?`) && act(`/links/${l.id}`, { method: 'DELETE' }) }, '×') : null)))
       : h('p', { class: 'empty' }, 'Noch keine Links.')],
     add: linkForm,
   });
@@ -348,7 +386,7 @@ async function viewHome() {
   if (manageable.length) {
     pinForm = h('form', { class: 'add', onsubmit: (e) => {
       e.preventDefault();
-      act(() => api('/pins', { body: { text: pinForm.t.value, classId: pinForm.k.value } }));
+      act('/pins', { body: { text: pinForm.t.value, classId: pinForm.k.value } });
     } },
     h('input', { name: 't', placeholder: 'Nachricht an die Klasse, z. B. „Morgen Raum U20“', required: true, maxlength: 500, style: 'flex-basis:100%' }),
     classSelect('k', false),
@@ -358,9 +396,9 @@ async function viewHome() {
     ? box('📌', 'Pinnwand', {
       children: [d.pins.length
         ? d.pins.map((p) => h('div', { class: 'pin' }, h('p', {}, p.text),
-          h('div', { class: 'meta' }, `${p.className} · ${p.author || ''} · ${fmt(p.at)}`,
+          h('div', { class: 'meta' }, `${p.className} · ${p.author || ''} · ${p.wait ? '⟳ wartet auf Verbindung' : fmt(p.at)}`,
             p.canDelete ? h('button', { class: 'x', style: 'border:0;background:none;color:var(--jbs-dunkelgrau);padding:0 .2rem;min-width:0', 'aria-label': 'Nachricht entfernen',
-              onclick: () => act(() => api(`/pins/${p.id}`, { method: 'DELETE' })) }, '×') : null)))
+              onclick: () => act(`/pins/${p.id}`, { method: 'DELETE' }) }, '×') : null)))
         : h('p', { class: 'empty' }, 'Noch keine Nachrichten.')],
       add: pinForm,
     })

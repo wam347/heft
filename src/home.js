@@ -235,7 +235,7 @@ function register(api) {
       const c = auth.copyAccess(req.user, copyId).copy;
       if (!c) copyId = null;
     }
-    const id = db.prepare('INSERT INTO todos (user_id, text, copy_id) VALUES (?, ?, ?)').run(req.user.id, text, copyId).lastInsertRowid;
+    const id = db.prepare('INSERT INTO todos (user_id, text, copy_id, done) VALUES (?, ?, ?, ?)').run(req.user.id, text, copyId, req.body?.done ? 1 : 0).lastInsertRowid;
     res.json({ id });
   });
   api.patch('/todos/:id', auth.requireUser, (req, res) => {

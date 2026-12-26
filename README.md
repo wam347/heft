@@ -174,8 +174,8 @@ die Auswertung kommt dann), korrigieren. Oben rechts zeigt „● offline · n w
 
 Wurde ein Blatt auf zwei Geräten bearbeitet, führt das Heft beide Stände zusammen (Striche, Texte und Bilder beider
 Geräte; Gelöschtes bleibt gelöscht; bei demselben Antwortfeld gilt die neuere Eingabe). Prüfungen werden nie auf dem
-Gerät gespeichert und laufen nur online. Nur online: Abgleich mit dem Material-Repo, gemeinsame Seiten, Termine/ToDos
-anlegen, Abgeben im 🌐-Browserfenster. Auf dem iPad das Heft über „Zum Home-Bildschirm“ als App anlegen, dann behält
+Gerät gespeichert und laufen nur online. Termine, ToDos, Links und Pinnwand-Nachrichten lassen sich offline anlegen, abhaken und löschen; sie werden beim
+nächsten Kontakt übertragen. Nur online: Abgleich mit dem Material-Repo, gemeinsame Seiten, Abgeben im 🌐-Browserfenster. Auf dem iPad das Heft über „Zum Home-Bildschirm“ als App anlegen, dann behält
 iOS die Daten.
 
 ### Links, Geodreieck, Lineal, Zirkel
