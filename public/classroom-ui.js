@@ -25,7 +25,8 @@ export function stopClassroom() {
   document.getElementById('timer-badge')?.remove();
 }
 
-const left = (t, offset = 0) => (t.pausedLeft != null ? t.pausedLeft : Math.max(0, t.endsAt - (Date.now() + offset)));
+// Restzeit; bei Schülern mit Zeitzuschlag (extraMs) entsprechend länger
+const left = (t, offset = 0) => (t.pausedLeft != null ? t.pausedLeft + (t.extraMs || 0) : Math.max(0, t.endsAt + (t.extraMs || 0) - (Date.now() + offset)));
 const fmtTime = (ms) => {
   const s = Math.ceil(ms / 1000);
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
@@ -36,7 +37,7 @@ let badgeTimer = null;
 function renderOverlays(ctx) {
   const { h, api, toast, me } = ctx;
   // Timer-Plakette (unten links), auf allen Seiten
-  const timers = [...state.entries()].filter(([, s]) => s.timer);
+  const timers = [...state.entries()].filter(([, s]) => s.timer && !s.timer.submitted);
   let badge = document.getElementById('timer-badge');
   if (!timers.length) {
     badge?.remove();
@@ -52,6 +53,7 @@ function renderOverlays(ctx) {
         const ms = left(s.timer, s.offset);
         return h('div', { class: 'tb' + (ms <= 60000 ? ' soon' : '') + (ms === 0 ? ' over' : '') },
           h('span', {}, '⏱'), h('b', {}, ms === 0 ? 'Zeit ist um' : fmtTime(ms)), s.timer.label ? h('span', { class: 'lbl' }, s.timer.label) : null,
+          s.timer.extraMs ? h('span', { class: 'lbl' }, 'mit Zeitzuschlag') : null,
           s.timer.pausedLeft != null ? h('span', { class: 'lbl' }, '(angehalten)') : null);
       }));
     };
@@ -144,10 +146,10 @@ export async function toolsView(cls, ctx) {
     const t = s().timer;
     const label = h('input', { placeholder: 'Wofür? z. B. Einzelarbeit Aufgabe 2', maxlength: 80 });
     const custom = h('input', { type: 'number', min: 1, max: 360, value: 10, style: 'width:5rem', 'aria-label': 'Minuten' });
-    const collect = h('input', { type: 'checkbox' });
+    const collect = h('select', {}, h('option', { value: '' }, 'Bei 0: nur „Zeit ist um“ – ich sammle selbst ein'), h('option', { value: '1' }, 'Bei 0 automatisch einsammeln – Zeitzuschläge laufen weiter'));
     const start = async (min) => {
       try {
-        const r = await api(`/classes/${cls.id}/timer`, { body: { seconds: Math.round(min * 60), label: label.value, collect: collect.checked } });
+        const r = await api(`/classes/${cls.id}/timer`, { body: { seconds: Math.round(min * 60), label: label.value, collect: collect.value === '1' } });
         state.set(cls.id, { ...s(), timer: r.timer, offset: r.timer.now - Date.now() });
         renderTimer();
       } catch (x) { toast(x.message, true); }
@@ -183,12 +185,13 @@ export async function toolsView(cls, ctx) {
         h('button', { onclick: () => act('plus', { seconds: 60 }) }, '+1 min'),
         h('button', { onclick: () => act('plus', { seconds: 300 }) }, '+5 min'),
         h('button', { class: 'danger', onclick: () => act('stop') }, '■ Stopp'),
-        t.collect ? h('span', { class: 'badge due-today' }, 'Prüfung wird bei 0 eingesammelt') : null)
+        t.collect ? h('span', { class: 'badge due-today' }, 'Prüfung wird bei 0 eingesammelt (Zeitzuschläge laufen weiter)') : t.exam ? h('span', { class: 'badge' }, 'Prüfung: du sammelst selbst ein') : null,
+        t.exam ? h('a', { class: 'small', style: 'flex-basis:100%', href: `#/klasse/${cls.id}` }, '📝 Zur Prüfung: Restzeit je Schüler, +5 min, einzeln oder alle einsammeln →') : null)
         : h('div', {},
           label,
           h('div', { class: 'row', style: 'margin-top:.5rem' }, [3, 5, 10, 15, 20, 30, 45].map((m) => h('button', { onclick: () => start(m) }, `${m} min`)),
             h('span', {}, custom, ' min'), h('button', { class: 'primary', onclick: () => start(Number(custom.value) || 10) }, 'Start')),
-          examRunning ? h('label', { class: 'chk', style: 'margin-top:.5rem' }, collect, 'Laufende Prüfung einsammeln, wenn die Zeit um ist') : null,
+          examRunning ? h('div', { style: 'margin-top:.5rem' }, h('div', { class: 'small' }, '📝 Es läuft eine Prüfung:'), collect, h('div', { class: 'muted small' }, 'Zeitzuschläge (Nachteilsausgleich) stellst du unter „Mitglieder“ ein; die Schüler sehen ihre eigene, längere Restzeit.')) : null,
           h('p', { class: 'muted small' }, 'Die Schüler sehen die Restzeit unten links auf ihrem Gerät.')));
   };
 

@@ -306,8 +306,15 @@ sofort „✋ Olena · TAI11 · Dateisysteme“, im Live-Blick steht die Kachel 
 Reiter **Unterricht** in jeder Klasse (Lehrkräfte):
 
 - **Timer:** 3–45 Minuten oder eigene Zeit, mit Beschriftung. „🖥 Beamer“ zeigt ihn groß im Vollbild (letzte Minute gelb,
-  danach „Zeit ist um“). Die Schüler sehen die Restzeit unten links auf ihrem Gerät. Anhalten, +1/+5 min, Stopp. Läuft eine
-  Prüfung, kann der Timer sie bei 0 automatisch einsammeln.
+  danach „Zeit ist um“). Die Schüler sehen die Restzeit unten links auf ihrem Gerät. Anhalten, +1/+5 min, Stopp.
+  Läuft eine Prüfung, wird bei 0 standardmäßig **nichts** eingesammelt („Zeit ist um“ – du entscheidest). Wahlweise
+  „automatisch einsammeln“: dann gibt bei 0 ab, wer keinen Zeitzuschlag hat; wer einen hat, schreibt bis zu seinem eigenen Ende.
+
+**Zeitzuschlag (Nachteilsausgleich):** unter **Mitglieder** je Schüler in Prozent der Bearbeitungszeit und/oder festen Minuten
+(gilt für alle Prüfungen der Klasse mit Timer). Die Schüler sehen ihre eigene, längere Restzeit. In der laufenden Prüfung
+zeigt „👥 Schüler & Zeit“ die Restzeit je Schüler, gibt einzelnen „+5 min“ (nur für diese Prüfung) und sammelt einzeln ein.
+„■ Einsammeln“ fragt: alle ohne Zeitzuschlag oder alle. Die Prüfung ist erst eingesammelt (und das Heft wieder frei),
+wenn alle abgegeben haben.
 - **Blitzumfrage:** Daumen (👍 🤷 👎), Ampel, eigene Antworten (2–6) oder „ein Wort“ (Wortwolke). Die Frage erscheint sofort
   auf allen Schülergeräten, geantwortet wird anonym. Ergebnis live, auf Wunsch am Beamer und für die Schüler.
 - **Zufällig aufrufen:** niemand kommt doppelt dran, bis alle einmal dran waren; Anwesenheit abhaken. Auch am Beamer.

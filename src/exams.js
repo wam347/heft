@@ -24,6 +24,31 @@ try {
   /* gibt es schon */
 }
 
+// Zeitzuschlag (Nachteilsausgleich) je Schüler und Klasse, dazu Extra-Minuten für eine einzelne Prüfung
+db.exec(`
+CREATE TABLE IF NOT EXISTS time_extra (
+  class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  percent INTEGER NOT NULL DEFAULT 0,
+  minutes INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (class_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS exam_extra (
+  sheet_id INTEGER NOT NULL REFERENCES sheets(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  minutes INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (sheet_id, user_id)
+);
+`);
+function extraOf(classId, sheetId, userId) {
+  const t = db.prepare('SELECT percent, minutes FROM time_extra WHERE class_id = ? AND user_id = ?').get(classId, userId) || { percent: 0, minutes: 0 };
+  const a = sheetId ? db.prepare('SELECT minutes FROM exam_extra WHERE sheet_id = ? AND user_id = ?').get(sheetId, userId)?.minutes || 0 : 0;
+  return { percent: t.percent, minutes: t.minutes, adhoc: a };
+}
+// Zusätzliche Zeit in ms bei einer Bearbeitungszeit von totalSec
+const extraMs = (e, totalSec) => Math.round(totalSec * 1000 * (e.percent / 100)) + (e.minutes + e.adhoc) * 60000;
+const hasExtra = (e) => e.percent > 0 || e.minutes > 0 || e.adhoc > 0;
+
 const isHidden = (sheetId) => !!db.prepare('SELECT hidden FROM exams WHERE sheet_id = ?').get(sheetId)?.hidden;
 
 const now = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
@@ -64,11 +89,12 @@ function hideResults(copy) {
 }
 
 let collect = () => 0;
-// Laufende Prüfung einer Klasse einsammeln (z. B. wenn der Timer abläuft)
-function collectRunning(classId, userId) {
+// Laufende Prüfung einer Klasse einsammeln (z. B. wenn der Timer abläuft).
+// opts.ohneZuschlag: nur wer keinen Zeitzuschlag hat; opts.students: nur diese Schüler
+function collectRunning(classId, userId, opts = {}) {
   const id = runningExam(classId);
   if (!id || examState(id) !== 'laeuft') return 0;
-  return collect(db.prepare('SELECT * FROM sheets WHERE id = ?').get(id), userId);
+  return collect(db.prepare('SELECT * FROM sheets WHERE id = ?').get(id), userId, opts);
 }
 
 function register(api, { evaluate, readLayer, setStatus, distributeSheet, exportCopy }) {
@@ -91,7 +117,7 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
     const e = db.prepare('SELECT * FROM exams WHERE sheet_id = ?').get(sheet.id) || { state: 'bereit' };
     const copies = db
       .prepare(
-        `SELECT c.id, c.status, c.score, c.max_score AS maxScore, c.submitted_at AS submittedAt, u.display_name AS name,
+        `SELECT c.id, c.student_id AS studentId, c.status, c.score, c.max_score AS maxScore, c.submitted_at AS submittedAt, u.display_name AS name,
                 (SELECT updated_at FROM layers l WHERE l.copy_id = c.id AND l.kind = 'student') AS lastEdit
          FROM copies c JOIN users u ON u.id = c.student_id WHERE c.sheet_id = ? ORDER BY u.display_name`
       )
@@ -106,7 +132,8 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
       collectedAt: e.collected_at,
       releasedAt: e.released_at,
       otherRunning: (runningExam(sheet.class_id) && runningExam(sheet.class_id) !== sheet.id) || false,
-      copies,
+      timer: require('./classroom').timerFor(sheet.class_id),
+      copies: copies.map((c) => ({ ...c, extra: extraOf(sheet.class_id, sheet.id, c.studentId) })),
     });
   });
 
@@ -130,14 +157,48 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
     const sheet = teacherOf(req, res);
     if (!sheet) return;
     if (examState(sheet.id) !== 'laeuft') return res.status(409).json({ error: 'Die Prüfung läuft nicht.' });
-    const n = collect(sheet, req.user.id);
-    res.json({ ok: true, state: 'eingesammelt', eingesammelt: n });
+    const students = Array.isArray(req.body?.students) ? req.body.students.map(Number) : null;
+    const n = collect(sheet, req.user.id, { students, ohneZuschlag: !!req.body?.ohneZuschlag });
+    res.json({ ok: true, state: examState(sheet.id), eingesammelt: n });
+  });
+
+  // Zeitzuschlag (Nachteilsausgleich) je Schüler: Prozent der Bearbeitungszeit und/oder feste Minuten
+  api.get('/classes/:id/zeitzuschlag', auth.requireTeacher, (req, res) => {
+    const classId = Number(req.params.id);
+    if (!auth.teachesClass(req.user, classId)) return res.status(403).json({ error: 'Kein Zugriff.' });
+    res.json(db.prepare('SELECT user_id AS userId, percent, minutes FROM time_extra WHERE class_id = ?').all(classId));
+  });
+  api.put('/classes/:id/zeitzuschlag', auth.requireTeacher, (req, res) => {
+    const classId = Number(req.params.id);
+    if (!auth.teachesClass(req.user, classId)) return res.status(403).json({ error: 'Kein Zugriff.' });
+    const uid = Number(req.body?.userId);
+    if (!db.prepare("SELECT 1 FROM memberships WHERE class_id = ? AND user_id = ? AND role = 'student'").get(classId, uid)) return res.status(404).json({ error: 'Schüler nicht gefunden.' });
+    const percent = Math.max(0, Math.min(200, Math.round(Number(req.body?.percent) || 0)));
+    const minutes = Math.max(0, Math.min(240, Math.round(Number(req.body?.minutes) || 0)));
+    if (!percent && !minutes) db.prepare('DELETE FROM time_extra WHERE class_id = ? AND user_id = ?').run(classId, uid);
+    else db.prepare('INSERT INTO time_extra (class_id, user_id, percent, minutes) VALUES (?, ?, ?, ?) ON CONFLICT (class_id, user_id) DO UPDATE SET percent = excluded.percent, minutes = excluded.minutes').run(classId, uid, percent, minutes);
+    require('./classroom').changed(classId);
+    res.json({ ok: true, percent, minutes });
+  });
+
+  // Extra-Minuten für einzelne Schüler in dieser Prüfung (z. B. wer später kam)
+  api.post('/exams/:id/extra', auth.requireTeacher, (req, res) => {
+    const sheet = teacherOf(req, res);
+    if (!sheet) return;
+    const uid = Number(req.body?.studentId);
+    const add = Math.round(Number(req.body?.minutes) || 0);
+    if (!uid || !add || Math.abs(add) > 240) return res.status(400).json({ error: 'Minuten angeben.' });
+    db.prepare('INSERT INTO exam_extra (sheet_id, user_id, minutes) VALUES (?, ?, ?) ON CONFLICT (sheet_id, user_id) DO UPDATE SET minutes = MAX(0, exam_extra.minutes + ?)').run(sheet.id, uid, Math.max(0, add), add);
+    require('./classroom').changed(sheet.class_id);
+    res.json({ ok: true, extra: extraOf(sheet.class_id, sheet.id, uid) });
   });
 
   // auch für den Unterrichts-Timer (läuft ab → einsammeln)
-  collect = (sheet, userId) => {
+  collect = (sheet, userId, opts = {}) => {
     let n = 0;
-    const copies = db.prepare("SELECT * FROM copies WHERE sheet_id = ? AND status IN ('offen', 'begonnen')").all(sheet.id);
+    let copies = db.prepare("SELECT * FROM copies WHERE sheet_id = ? AND status IN ('offen', 'begonnen')").all(sheet.id);
+    if (opts.students) copies = copies.filter((c) => opts.students.includes(c.student_id));
+    if (opts.ohneZuschlag) copies = copies.filter((c) => !hasExtra(extraOf(sheet.class_id, sheet.id, c.student_id)));
     for (const c of copies) {
       const v = db.prepare('SELECT fields_json FROM versions WHERE id = ?').get(c.version_id);
       const fields = JSON.parse(v?.fields_json || '[]');
@@ -148,8 +209,13 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
       setStatus(c.id, c.status, 'abgegeben', userId);
       n++;
     }
-    db.prepare("UPDATE exams SET state = 'eingesammelt', collected_at = ? WHERE sheet_id = ?").run(now(), sheet.id);
-    db.prepare('UPDATE classes SET exam_sheet_id = NULL WHERE id = ? AND exam_sheet_id = ?').run(sheet.class_id, sheet.id);
+    // Erst wenn alle abgegeben haben, ist die Prüfung eingesammelt (vorher laufen Zeitzuschläge weiter)
+    const open = db.prepare("SELECT COUNT(*) n FROM copies WHERE sheet_id = ? AND status IN ('offen', 'begonnen')").get(sheet.id).n;
+    if (!open) {
+      db.prepare("UPDATE exams SET state = 'eingesammelt', collected_at = ? WHERE sheet_id = ?").run(now(), sheet.id);
+      db.prepare('UPDATE classes SET exam_sheet_id = NULL WHERE id = ? AND exam_sheet_id = ?').run(sheet.class_id, sheet.id);
+    }
+    require('./classroom').changed(sheet.class_id);
     return n;
   };
 
@@ -206,4 +272,4 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
   });
 }
 
-module.exports = { register, collectRunning, isExamFolder, isHidden, examState, runningExam, isExamSheet, studentBlock, hideResults };
+module.exports = { register, collectRunning, extraOf, extraMs, hasExtra, isExamFolder, isHidden, examState, runningExam, isExamSheet, studentBlock, hideResults };

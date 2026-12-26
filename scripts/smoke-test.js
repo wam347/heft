@@ -966,6 +966,42 @@ const step = (t) => console.log('✓', t);
   assert.equal((await teacher('/api/sync/purge', { body: {} })).code, 403, 'nur Admin');
   step('Entfernte Blätter: ausgeblendet, endgültig löschen (Admin)');
 
+  // ---------- Prüfung mit Timer und Zeitzuschlag ----------
+  {
+    fs.copyFileSync(path.join(material, 'TAI11', '01_LF2 Betriebssysteme', '01_Dateisysteme.pdf'), path.join(pdir, '02_Kurztest Zeit.pdf'));
+    await teacher('/api/sync', { body: {} });
+    const ex2 = (await teacher(`/api/classes/${cls.id}/notebook`)).sections.find((x) => x.area === 'pruefung').items.find((i) => i.title === 'Kurztest Zeit');
+    const mehmetId = (await mehmet('/api/me')).user.id;
+    const olenaId = (await olena('/api/me')).user.id;
+    assert.equal((await teacher(`/api/classes/${cls.id}/zeitzuschlag`, { method: 'PUT', body: { userId: mehmetId, percent: 100 } })).percent, 100);
+    assert.equal((await olena(`/api/classes/${cls.id}/zeitzuschlag`, { method: 'PUT', body: { userId: olenaId, percent: 50 } })).code, 403);
+    await teacher(`/api/exams/${ex2.id}/start`, { body: {} });
+    // ohne Timer: nur wer keinen Zuschlag hat
+    const ozId = st.created[2];
+    const c1 = await teacher(`/api/exams/${ex2.id}/collect`, { body: { students: [olenaId] } });
+    assert.equal(c1.eingesammelt, 1);
+    assert.equal(c1.state, 'laeuft', 'Prüfung läuft für die anderen weiter');
+    await teacher(`/api/exams/${ex2.id}/extra`, { body: { studentId: mehmetId, minutes: 5 } });
+    let ed = await teacher(`/api/exams/${ex2.id}`);
+    assert.deepEqual(ed.copies.find((c) => c.studentId === mehmetId).extra, { percent: 100, minutes: 0, adhoc: 5 });
+    await teacher(`/api/exams/${ex2.id}/extra`, { body: { studentId: mehmetId, minutes: -5 } });
+    // Timer 5 s, automatisch einsammeln: Özge bei 0, Mehmet (100 %) nach 10 s
+    await teacher(`/api/classes/${cls.id}/timer`, { body: { seconds: 5, collect: true } });
+    assert.ok((await mehmet(`/api/classes/${cls.id}/timer`)).timer, 'Schüler sieht den Timer');
+    await new Promise((r) => setTimeout(r, 7500));
+    ed = await teacher(`/api/exams/${ex2.id}`);
+    assert.equal(ed.state, 'laeuft');
+    assert.equal(ed.copies.find((c) => c.name === 'Özge Şahin').status, 'abgegeben', 'ohne Zuschlag bei 0 eingesammelt');
+    assert.notEqual(ed.copies.find((c) => c.studentId === mehmetId).status, 'abgegeben', 'mit Zuschlag schreibt weiter');
+    await new Promise((r) => setTimeout(r, 5000));
+    ed = await teacher(`/api/exams/${ex2.id}`);
+    assert.equal(ed.state, 'eingesammelt', 'nach Ablauf des Zuschlags alles eingesammelt');
+    await teacher(`/api/classes/${cls.id}/zeitzuschlag`, { method: 'PUT', body: { userId: mehmetId, percent: 0 } });
+    await teacher(`/api/classes/${cls.id}/timer/stop`, { body: {} });
+    assert.ok(ozId);
+    step('Prüfung mit Timer: einzeln einsammeln, Zeitzuschlag (Nachteilsausgleich), Extra-Minuten, automatisch erst nach Ablauf');
+  }
+
   // ---------- Schuljahreswechsel (zum Schluss, verändert die Klasse) ----------
   {
     const sy = await teacher('/api/schuljahr');

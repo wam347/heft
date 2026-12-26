@@ -1179,7 +1179,11 @@ function examTeacherItem(it, cls, refresh) {
   };
   const buttons = [];
   if (st === 'bereit' && it.kind === 'pdf') buttons.push(h('button', { class: 'primary', onclick: () => act('start', 'Prüfung gestartet.', `„${it.title}“ jetzt für ${cls.name} starten? Die Schüler sehen dann nur noch die Prüfung.`) }, '▶ Starten'));
-  if (st === 'laeuft') buttons.push(h('button', { class: 'danger', onclick: () => act('collect', 'Eingesammelt. Das Heft ist wieder frei.', 'Jetzt einsammeln? Wer noch nicht abgegeben hat, gibt automatisch ab.') }, '■ Einsammeln'));
+  const panel = h('div', { class: 'exampanel', hidden: true });
+  if (st === 'laeuft') {
+    buttons.push(h('button', { onclick: () => { panel.hidden = !panel.hidden; if (!panel.hidden) examPanel(it, cls, panel, refresh); } }, '👥 Schüler & Zeit'));
+    buttons.push(h('button', { class: 'danger', onclick: () => collectDialog(it, refresh) }, '■ Einsammeln'));
+  }
   if (st === 'eingesammelt') buttons.push(h('button', { onclick: () => act('release', 'Freigegeben: Schüler sehen ihre korrigierte Prüfung.', 'Korrektur für die Schüler freigeben?') }, '👁 Freigeben'));
   if (st === 'freigegeben') buttons.push(h('button', { onclick: () => act('release', 'Freigabe zurückgenommen.', null, { back: true }) }, 'Freigabe zurücknehmen'));
   if (st === 'eingesammelt' || st === 'freigegeben') {
@@ -1195,7 +1199,76 @@ function examTeacherItem(it, cls, refresh) {
       h('div', { class: 'muted small' }, progress)),
     h('span', { class: `badge exam-${st}` }, EXAM_LABEL[st]),
     it.examHidden ? h('span', { class: 'badge', title: 'Schüler sehen diese Prüfung nicht mehr' }, 'ausgeblendet') : null,
-    h('span', { class: 'row', style: 'gap:.4rem' }, buttons));
+    h('span', { class: 'row', style: 'gap:.4rem' }, buttons),
+    panel);
+}
+
+// Einsammeln: alle oder nur wer keinen Zeitzuschlag hat
+async function collectDialog(it, refresh) {
+  let e;
+  try { e = await api(`/exams/${it.id}`); } catch (x) { return toast(x.message, true); }
+  const open = e.copies.filter((c) => ['offen', 'begonnen'].includes(c.status));
+  const withExtra = open.filter((c) => c.extra.percent || c.extra.minutes || c.extra.adhoc);
+  const run = async (body, msg) => {
+    try {
+      const r = await api(`/exams/${it.id}/collect`, { body });
+      toast(r.state === 'eingesammelt' ? 'Eingesammelt. Das Heft ist wieder frei.' : msg.replace('{n}', r.eingesammelt));
+      box.remove();
+      refresh();
+    } catch (x) { toast(x.message, true); }
+  };
+  const box = h('div', { class: 'modal-back', onclick: (ev) => ev.target === box && box.remove() });
+  box.append(h('div', { class: 'modal', style: 'max-width:480px' },
+    h('h2', { style: 'margin-top:0' }, 'Prüfung einsammeln'),
+    h('p', {}, `${open.length} von ${e.copies.length} haben noch nicht abgegeben.`),
+    withExtra.length ? h('p', { class: 'muted small' }, `Mit Zeitzuschlag: ${withExtra.map((c) => c.name).join(', ')}`) : null,
+    h('div', { style: 'display:flex;flex-direction:column;gap:.5rem;margin-top:.8rem' },
+      withExtra.length ? h('button', { class: 'primary', onclick: () => run({ ohneZuschlag: true }, '{n} eingesammelt – wer Zeitzuschlag hat, schreibt weiter.') }, `Alle ohne Zeitzuschlag einsammeln (${open.length - withExtra.length})`) : null,
+      h('button', { class: withExtra.length ? 'danger' : 'primary danger', onclick: () => run({}, '{n} eingesammelt.') }, `Alle einsammeln (${open.length})`),
+      h('button', { onclick: () => box.remove() }, 'Abbrechen – noch weiterschreiben lassen'))));
+  document.body.append(box);
+}
+
+// Schüler einer laufenden Prüfung: Restzeit (mit Zeitzuschlag), Extra-Minuten, einzeln einsammeln
+async function examPanel(it, cls, panel, refresh) {
+  let e;
+  try { e = await api(`/exams/${it.id}`); } catch (x) { panel.textContent = x.message; return; }
+  const t = e.timer;
+  const offset = t ? t.now - Date.now() : 0;
+  const ms = (c) => {
+    if (!t) return null;
+    const extra = Math.round(t.total * 1000 * (c.extra.percent / 100)) + (c.extra.minutes + c.extra.adhoc) * 60000;
+    return t.pausedLeft != null ? t.pausedLeft + extra : Math.max(0, t.endsAt + extra - (Date.now() + offset));
+  };
+  const fmtMs = (v) => { const s = Math.ceil(v / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const rows = e.copies.map((c) => {
+    const open = ['offen', 'begonnen'].includes(c.status);
+    const ex = [c.extra.percent ? `+${c.extra.percent} %` : null, c.extra.minutes ? `+${c.extra.minutes} min` : null, c.extra.adhoc ? `+${c.extra.adhoc} min heute` : null].filter(Boolean).join(' ');
+    const rest = h('span', { class: 'rest', 'data-copy': c.id });
+    return h('tr', {},
+      h('td', {}, c.name), h('td', {}, badge(c.status)), h('td', { class: 'small' }, ex || '–'), h('td', {}, open ? rest : ''),
+      h('td', { class: 'nowrap', style: 'text-align:right' },
+        open ? h('button', { title: 'Nur für diesen Schüler 5 Minuten mehr', onclick: async () => { await api(`/exams/${it.id}/extra`, { body: { studentId: c.studentId, minutes: 5 } }).catch((x) => toast(x.message, true)); examPanel(it, cls, panel, refresh); } }, '+5 min') : null,
+        open ? h('button', { onclick: async () => {
+          if (!confirm(`${c.name} jetzt einsammeln?`)) return;
+          try { const r = await api(`/exams/${it.id}/collect`, { body: { students: [c.studentId] } }); toast('Eingesammelt.'); r.state === 'eingesammelt' ? refresh() : examPanel(it, cls, panel, refresh); } catch (x) { toast(x.message, true); }
+        } }, 'Einsammeln') : null));
+  });
+  panel.replaceChildren(
+    h('p', { class: 'muted small', style: 'margin:.3rem 0' }, t ? (t.collect ? 'Timer läuft – bei 0 wird automatisch eingesammelt, Zeitzuschläge laufen weiter.' : 'Timer läuft – bei 0 wird nichts eingesammelt, du entscheidest selbst.') : 'Kein Timer – Restzeit gibt es mit dem Timer im Reiter „Unterricht“. Zeitzuschläge stellst du unter „Mitglieder“ ein.'),
+    h('table', { class: 'list' }, h('tr', {}, h('th', {}, 'Schüler/in'), h('th', {}, 'Status'), h('th', {}, 'Zeitzuschlag'), h('th', {}, 'Restzeit'), h('th', {}, '')), rows));
+  const tick = () => {
+    if (!panel.isConnected || panel.hidden) return clearInterval(panel._iv);
+    for (const el of panel.querySelectorAll('.rest')) {
+      const c = e.copies.find((x) => String(x.id) === el.dataset.copy);
+      const v = c && ms(c);
+      el.textContent = v == null ? '–' : v === 0 ? 'Zeit um' : fmtMs(v);
+      el.classList.toggle('over', v === 0);
+    }
+  };
+  clearInterval(panel._iv);
+  panel._iv = setInterval(tick, 1000);
+  tick();
 }
 
 function examStudentItem(it) {
@@ -1346,11 +1419,27 @@ async function membersView(cls) {
   }, h('input', { name: 'un', placeholder: 'Benutzername der Lehrkraft', required: true }), h('button', {}, 'Zur Klasse hinzufügen'));
 
   const listBox = h('div');
+  let extras = new Map();
+  try { extras = new Map((await api(`/classes/${cls.id}/zeitzuschlag`)).map((x) => [x.userId, x])); } catch {}
+  const extraCell = (u) => {
+    if (u.role !== 'student') return h('td', {});
+    const x = extras.get(u.id) || { percent: 0, minutes: 0 };
+    const save = async () => {
+      try {
+        const r = await api(`/classes/${cls.id}/zeitzuschlag`, { method: 'PUT', body: { userId: u.id, percent: pc.value, minutes: mi.value } });
+        extras.set(u.id, { userId: u.id, ...r });
+        toast(r.percent || r.minutes ? `Zeitzuschlag für ${u.displayName} gespeichert.` : `Kein Zeitzuschlag mehr für ${u.displayName}.`);
+      } catch (e) { toast(e.message, true); }
+    };
+    const pc = h('input', { type: 'number', min: 0, max: 200, step: 5, value: x.percent || '', placeholder: '0', style: 'width:4rem', 'aria-label': `Zeitzuschlag in Prozent für ${u.displayName}`, onchange: save });
+    const mi = h('input', { type: 'number', min: 0, max: 240, value: x.minutes || '', placeholder: '0', style: 'width:4rem', 'aria-label': `Zeitzuschlag in Minuten für ${u.displayName}`, onchange: save });
+    return h('td', { class: 'nowrap', title: 'Nachteilsausgleich bei Prüfungen: Prozent der Bearbeitungszeit und/oder feste Minuten' }, '+', pc, ' % ', '+', mi, ' min');
+  };
   function renderList(rows) {
     listBox.replaceChildren(h('table', { class: 'list' },
-      h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Benutzername'), h('th', {}, 'Rolle'), h('th', {}, '')),
+      h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Benutzername'), h('th', {}, 'Rolle'), h('th', { title: 'Nachteilsausgleich: gilt bei Prüfungen mit Timer' }, 'Zeitzuschlag'), h('th', {}, '')),
       rows.map((u) => h('tr', {},
-        h('td', {}, u.displayName), h('td', {}, u.username), h('td', {}, u.role === 'teacher' ? 'Lehrkraft' : 'Schüler'),
+        h('td', {}, u.displayName), h('td', {}, u.username), h('td', {}, u.role === 'teacher' ? 'Lehrkraft' : 'Schüler'), extraCell(u),
         h('td', { style: 'text-align:right' },
           u.ldap ? h('span', { class: 'muted small' }, 'LLDAP') : u.role === 'student' ? h('button', { onclick: async () => {
             if (!confirm(`Neues Passwort für ${u.displayName} erzeugen?`)) return;

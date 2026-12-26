@@ -61,17 +61,34 @@ function pollView(p, user) {
   return out;
 }
 
-function timerView(classId) {
+// Zeitzuschlag eines Schülers in ms (nur bei Timern zu einer Prüfung)
+function personalExtra(classId, t, userId) {
+  if (!t.examSheet || !userId) return 0;
+  const ex = require('./exams');
+  return ex.extraMs(ex.extraOf(classId, t.examSheet, userId), t.total);
+}
+
+function timerView(classId, user = null) {
   const t = timers.get(classId);
   if (!t) return null;
-  return { endsAt: t.endsAt, total: t.total, label: t.label, pausedLeft: t.pausedLeft, collect: !!t.collect, now: Date.now() };
+  const v = { endsAt: t.endsAt, total: t.total, label: t.label, pausedLeft: t.pausedLeft, collect: !!t.collect, exam: !!t.examSheet, now: Date.now() };
+  if (user && !auth.teachesClass(user, classId)) {
+    v.extraMs = personalExtra(classId, t, user.id);
+    // eigene Abgabe schon eingesammelt: Timer nicht mehr zeigen
+    if (t.examSheet) {
+      const c = db.prepare('SELECT status FROM copies WHERE sheet_id = ? AND student_id = ?').get(t.examSheet, user.id);
+      if (c && ['abgegeben', 'korrigiert'].includes(c.status)) v.submitted = true;
+    }
+  }
+  return v;
 }
+const timerFor = (classId) => timerView(classId);
 
 function broadcast(classId) {
   for (const l of listeners) {
     if (!l.classes.has(classId)) continue;
     try {
-      l.res.write(`data: ${JSON.stringify({ type: 'class', classId, poll: pollView(currentPoll(classId), l.user), timer: timerView(classId) })}\n\n`);
+      l.res.write(`data: ${JSON.stringify({ type: 'class', classId, poll: pollView(currentPoll(classId), l.user), timer: timerView(classId, l.user) })}\n\n`);
     } catch {}
   }
 }
@@ -82,28 +99,54 @@ function armTimer(classId) {
   clearTimeout(t.handle);
   if (t.pausedLeft != null) return;
   t.handle = setTimeout(() => {
-    const cur = timers.get(classId);
-    if (cur !== t) return;
-    if (t.collect) {
+    if (timers.get(classId) !== t) return;
+    if (t.collect && t.examSheet) {
+      // alle ohne Zeitzuschlag einsammeln; wer Zuschlag hat, schreibt weiter (siehe check)
       try {
-        const n = require('./exams').collectRunning(classId, t.by);
-        if (n) console.log(`[timer] Prüfung in Klasse ${classId} eingesammelt (${n} Blätter)`);
+        const n = require('./exams').collectRunning(classId, t.by, { ohneZuschlag: true });
+        if (n) console.log(`[timer] Klasse ${classId}: ${n} Prüfungsblätter eingesammelt`);
       } catch (e) {
         console.warn('[timer]', e.message);
       }
     }
-    // abgelaufen: noch eine Minute „00:00“ zeigen, dann ausblenden
     t.done = true;
     broadcast(classId);
-    setTimeout(() => {
-      if (timers.get(classId) === t) {
-        timers.delete(classId);
-        broadcast(classId);
-      }
-    }, 60000).unref();
   }, Math.max(0, t.endsAt - Date.now()));
   t.handle.unref?.();
 }
+
+// Alle 2 s: Zeitzuschläge auslaufen lassen (einsammeln, wenn automatisch), abgelaufene Timer ausblenden
+setInterval(() => {
+  const now = Date.now();
+  for (const [classId, t] of timers) {
+    if (t.pausedLeft != null || now < t.endsAt) continue;
+    const ex = require('./exams');
+    let maxEnd = t.endsAt;
+    let running = false;
+    if (t.examSheet && ex.examState(t.examSheet) === 'laeuft') {
+      const open = db.prepare("SELECT student_id FROM copies WHERE sheet_id = ? AND status IN ('offen', 'begonnen')").all(t.examSheet);
+      const due = [];
+      for (const c of open) {
+        const end = t.endsAt + personalExtra(classId, t, c.student_id);
+        maxEnd = Math.max(maxEnd, end);
+        if (end <= now) due.push(c.student_id);
+        else running = true;
+      }
+      if (t.collect && due.length) {
+        try {
+          ex.collectRunning(classId, t.by, { students: due });
+        } catch (e) {
+          console.warn('[timer]', e.message);
+        }
+      } else if (due.length < open.length) running = true;
+    }
+    // ohne laufende Zeitzuschläge: nach einer Minute „Zeit ist um“ ausblenden
+    if (!running && now > maxEnd + 60000) {
+      timers.delete(classId);
+      broadcast(classId);
+    }
+  }
+}, 2000).unref();
 
 function register(api) {
   const teacherClass = (req, res) => {
@@ -120,7 +163,7 @@ function register(api) {
     const l = { res, user: req.user, classes: memberClasses(req.user) };
     listeners.add(l);
     for (const c of l.classes) {
-      const p = currentPoll(c), t = timerView(c);
+      const p = currentPoll(c), t = timerView(c, req.user);
       if (p || t) res.write(`data: ${JSON.stringify({ type: 'class', classId: c, poll: pollView(p, req.user), timer: t })}\n\n`);
     }
     const ping = setInterval(() => {
@@ -211,8 +254,9 @@ function register(api) {
     if (!(sec >= 5 && sec <= 6 * 3600)) return bad(res, 400, 'Zeit zwischen 5 Sekunden und 6 Stunden.');
     const old = timers.get(id);
     if (old) clearTimeout(old.handle);
-    const collect = !!req.body?.collect && !!require('./exams').runningExam(id);
-    timers.set(id, { endsAt: Date.now() + sec * 1000, total: sec, label: String(req.body?.label || '').trim().slice(0, 80), pausedLeft: null, collect, by: req.user.id });
+    const examSheet = require('./exams').runningExam(id);
+    const collect = !!req.body?.collect && !!examSheet;
+    timers.set(id, { endsAt: Date.now() + sec * 1000, total: sec, label: String(req.body?.label || '').trim().slice(0, 80), pausedLeft: null, collect, examSheet, by: req.user.id });
     armTimer(id);
     broadcast(id);
     res.json({ timer: timerView(id) });
@@ -272,4 +316,4 @@ function register(api) {
   });
 }
 
-module.exports = { register };
+module.exports = { register, changed: (classId) => broadcast(classId), timerFor };

@@ -692,3 +692,9 @@ button.ask.on { background: var(--jbs-rot); color: #fff; border-color: var(--jbs
 .lsbar .avg { position: absolute; top: -4px; bottom: -4px; width: 3px; background: var(--jbs-blau); border-radius: 2px; }
 .lsval { text-align: right; font-weight: 700; }
 .pr { grid-template-columns: minmax(5rem, 1fr) minmax(4rem, 1.2fr) 1.6rem 2.8rem; }
+.nowrap { white-space: nowrap; }
+td.nowrap input { padding: .2rem .3rem; }
+.exampanel { flex-basis: 100%; margin-top: .4rem; background: #fafbfd; border: 1px solid var(--line); border-radius: 8px; padding: .4rem .6rem; }
+.exampanel .rest { font-variant-numeric: tabular-nums; font-weight: 600; }
+.exampanel .rest.over { color: var(--jbs-rot); }
+.sheet-list li:has(.exampanel) { flex-wrap: wrap; }
