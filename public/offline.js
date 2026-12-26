@@ -193,7 +193,7 @@ export function onChange(fn) {
 }
 async function notify() {
   const pending = await allPending();
-  const state = { offline: isOffline(), cache: servedFromCache, pending: pending.length, submits: pending.filter((e) => e.submit).length };
+  const state = { offline: isOffline(), cache: servedFromCache, pending: pending.length, submits: pending.filter((e) => e.submit).length, ready: getReadiness() };
   for (const fn of listeners) fn(state);
   const el = document.getElementById('netstate');
   if (!el) return;
@@ -226,18 +226,63 @@ export async function prefetch(force = false) {
     return;
   }
   const cache = await caches.open(DATA_CACHE);
+  readiness.loading = true;
+  readiness.total = list.filter((u) => /^\/api\/copies\/\d+$/.test(u)).length;
+  readiness.done = 0;
+  notify();
   for (const url of list) {
-    if (isOffline()) return;
+    if (isOffline()) { readiness.loading = false; notify(); return; }
     try {
       // Unveränderliche PDFs und Bilder nur einmal laden
-      if (/\/api\/(versions|images)\//.test(url) && (await cache.match(url))) continue;
-      await fetch(url, { credentials: 'same-origin' }); // der Service Worker legt die Antwort ab
+      if (!(/\/api\/(versions|images)\//.test(url) && (await cache.match(url)))) {
+        const res = await fetch(url, { credentials: 'same-origin' });
+        // Direkt ablegen – auch wenn der Service Worker die Seite noch nicht übernommen hat
+        if (res.ok && !res.headers.get('X-Heft-No-Cache') && res.headers.get('X-Heft-Offline') !== '1') {
+          const headers = new Headers(res.headers);
+          headers.set('x-heft-saved', String(Date.now()));
+          await cache.put(url, new Response(await res.blob(), { status: res.status, headers }));
+        }
+      }
+      if (/^\/api\/copies\/\d+$/.test(url)) { readiness.done++; if (readiness.done % 5 === 0) notify(); }
     } catch {
+      readiness.loading = false;
+      notify();
       return;
     }
-    await new Promise((r) => setTimeout(r, 40));
   }
   await prune(cache, new Set(list));
+  readiness.loading = false;
+  readiness.at = Date.now();
+  try { localStorage.setItem(`heft-offline-ready:${userId}`, JSON.stringify({ at: readiness.at, total: readiness.total })); } catch {}
+  await checkShell();
+}
+
+// Sind App und PDF-Anzeige im Service Worker gespeichert?
+const readiness = { loading: false, total: 0, done: 0, at: 0, shell: false };
+export const getReadiness = () => ({ ...readiness });
+async function checkShell() {
+  if (!('serviceWorker' in navigator)) return notify();
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sw = reg.active;
+    if (!sw) return notify();
+    const ready = await new Promise((resolve) => {
+      const t = setTimeout(() => resolve(false), 20000);
+      const onMsg = (ev) => {
+        if (ev.data?.type === 'status') {
+          clearTimeout(t);
+          navigator.serviceWorker.removeEventListener('message', onMsg);
+          resolve(ev.data.ready);
+        }
+      };
+      navigator.serviceWorker.addEventListener('message', onMsg);
+      sw.postMessage('status');
+    });
+    readiness.shell = !!ready && !!navigator.serviceWorker.controller;
+  } catch {
+    readiness.shell = false;
+  }
+  notify();
 }
 
 // Alte Einträge entfernen: nicht mehr in der Liste und seit über 28 Tagen nicht geöffnet
@@ -280,12 +325,19 @@ export async function init(user) {
   if (user) localStorage.setItem('heft-user', String(user.id));
   notify();
   if (!user) return;
+  try {
+    const r = JSON.parse(localStorage.getItem(`heft-offline-ready:${user.id}`) || 'null');
+    if (r) Object.assign(readiness, { at: r.at, total: r.total });
+  } catch {}
+  checkShell();
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   flushSoon();
-  setTimeout(() => prefetch().catch(() => {}), 4000);
+  setTimeout(() => prefetch().catch(() => {}), 1500);
 }
 export async function clearOnLogout() {
   localStorage.removeItem('heft-user');
+  try { localStorage.removeItem(`heft-offline-ready:${userId}`); } catch {}
+  Object.assign(readiness, { at: 0, total: 0, shell: false });
   if ('caches' in window) await caches.delete(DATA_CACHE).catch(() => {});
   userId = null;
   notify();
@@ -303,5 +355,7 @@ setInterval(() => {
 }, 60e3);
 
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('Service Worker', e)));
+  navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('Service Worker', e));
+  // Erst wenn der Service Worker die Seite übernommen hat, geht der Start ohne Netz
+  navigator.serviceWorker.addEventListener('controllerchange', () => checkShell());
 }

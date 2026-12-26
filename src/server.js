@@ -504,7 +504,10 @@ api.get('/offline/list', auth.requireUser, (req, res) => {
     u.role === 'admin'
       ? db.prepare('SELECT id FROM classes').all()
       : db.prepare('SELECT class_id AS id FROM memberships WHERE user_id = ?').all(u.id);
-  for (const c of classes) urls.add(`/api/classes/${c.id}/notebook`);
+  for (const c of classes) {
+    urls.add(`/api/classes/${c.id}/notebook`);
+    urls.add(`/api/classes/${c.id}/boards`);
+  }
   const addCopy = (c) => {
     urls.add(`/api/copies/${c.id}`);
     if (c.pdf_file && /\.pdf$/i.test(c.pdf_file)) urls.add(`/api/versions/${c.version_id}/file.pdf`);

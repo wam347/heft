@@ -1,17 +1,16 @@
 // Service Worker: Heft auch ohne Verbindung öffnen.
 // App-Dateien: erst Netz, sonst Gerät. Daten (Hefte, Blätter, PDFs): erst Netz, sonst der zuletzt gespeicherte Stand.
 // PDFs von Versionen und Bilder ändern sich nie: vom Gerät, falls vorhanden.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL = `heft-shell-${VERSION}`;
 const DATA = 'heft-data-v1';
-const SHELL_FILES = [
-  '/', '/index.html', '/app.js', '/viewer.js', '/merge.js', '/offline.js', '/style.css', '/manifest.webmanifest',
-  '/icons/jbs-mm.svg', '/icons/jbs-mm-kopf.svg', '/icons/icon-192.png', '/icons/favicon-64.png',
-  '/vendor/pdfjs/pdf.min.mjs', '/vendor/pdfjs/pdf.worker.min.mjs',
-];
+// Klein halten, damit der Service Worker schnell aktiv ist (wichtig auf dem iPad)
+const SHELL_FILES = ['/', '/index.html', '/app.js', '/viewer.js', '/merge.js', '/offline.js', '/style.css', '/manifest.webmanifest', '/icons/jbs-mm.svg', '/icons/jbs-mm-kopf.svg'];
+// Groß: PDF-Anzeige – wird nach dem Aktivieren nachgeladen
+const LATER_FILES = ['/vendor/pdfjs/pdf.min.mjs', '/vendor/pdfjs/pdf.worker.min.mjs', '/icons/icon-192.png', '/icons/apple-touch-icon.png', '/icons/favicon-64.png'];
 // Diese Daten dürfen auf dem Gerät bleiben
 const DATA_PATTERNS = [
-  /^\/api\/me$/, /^\/api\/classes$/, /^\/api\/home$/, /^\/api\/classes\/\d+\/notebook$/,
+  /^\/api\/me$/, /^\/api\/classes$/, /^\/api\/home$/, /^\/api\/classes\/\d+\/notebook$/, /^\/api\/classes\/\d+\/boards$/,
   /^\/api\/copies\/\d+$/, /^\/api\/copies\/\d+\/sheet\.html$/, /^\/api\/versions\/\d+\/file\.pdf$/, /^\/api\/images\/[\w.]+$/,
 ];
 const IMMUTABLE = /^\/api\/(versions\/\d+\/file\.pdf|images\/[\w.]+)$/;
@@ -27,7 +26,24 @@ self.addEventListener('activate', (e) => {
     caches.keys()
       .then((keys) => Promise.all(keys.filter((k) => k.startsWith('heft-shell-') && k !== SHELL).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
+      .then(() => caches.open(SHELL))
+      .then((c) => Promise.all(LATER_FILES.map((f) => c.match(f).then((hit) => hit || c.add(f)).catch(() => null))))
   );
+});
+
+// Die Seite fragt: Ist alles für offline da?
+self.addEventListener('message', (e) => {
+  if (e.data === 'status') {
+    e.waitUntil((async () => {
+      const shell = await caches.open(SHELL);
+      const missing = [];
+      for (const f of [...SHELL_FILES, ...LATER_FILES.slice(0, 2)]) if (!(await shell.match(f))) missing.push(f);
+      if (missing.length) await Promise.all(missing.map((f) => shell.add(f).catch(() => null)));
+      const still = [];
+      for (const f of missing) if (!(await shell.match(f))) still.push(f);
+      e.source && e.source.postMessage({ type: 'status', ready: !still.length, missing: still });
+    })());
+  }
 });
 
 async function store(cacheName, req, res) {
@@ -86,12 +102,15 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     try {
       const res = await fetch(req);
-      if (res.ok) e.waitUntil(store(SHELL, req.mode === 'navigate' ? '/index.html' : req, res.clone()));
+      if (res.ok && !res.redirected) e.waitUntil(store(SHELL, req.mode === 'navigate' ? '/index.html' : req, res.clone()));
       return res;
     } catch {
-      const hit = (await caches.match(req, { cacheName: SHELL })) || (req.mode === 'navigate' ? await caches.match('/index.html', { cacheName: SHELL }) : null);
+      let hit = await caches.match(req, { cacheName: SHELL, ignoreSearch: true });
+      if (!hit && (req.mode === 'navigate' || req.destination === 'document')) {
+        hit = (await caches.match('/index.html', { cacheName: SHELL })) || (await caches.match('/', { cacheName: SHELL }));
+      }
       if (hit) return hit;
-      throw new Error('offline');
+      return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="font-family:sans-serif;padding:2rem"><h2>Heft ist offline noch nicht bereit</h2><p>Bitte das Heft einmal mit Verbindung öffnen und warten, bis unten „Offline bereit“ erscheint.</p>', { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     }
   })());
 });

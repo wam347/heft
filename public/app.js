@@ -208,7 +208,23 @@ async function viewHome() {
   for (const e of d.exams) {
     actions.push(h('a', { class: 'pill', href: `#/klasse/${e.classId}`, style: 'background:var(--jbs-rot)' }, '● Prüfung läuft: ', e.title, ` (${e.className})`));
   }
+  // Offline-Bereitschaft (wichtig vor dem Flugmodus / ohne WLAN)
+  const offlineInfo = h('div', { class: 'offline-ready', 'aria-live': 'polite' });
+  const showReady = (st) => {
+    if (!offlineInfo.isConnected && offlineInfo._seen) return false;
+    offlineInfo._seen = offlineInfo._seen || offlineInfo.isConnected;
+    const r = st?.ready || offline.getReadiness();
+    if (!('serviceWorker' in navigator)) offlineInfo.textContent = 'Offline in diesem Browser nicht möglich';
+    else if (st?.offline) offlineInfo.textContent = 'Offline – du arbeitest mit dem Stand auf diesem Gerät';
+    else if (r.loading) offlineInfo.textContent = `⏳ Offline wird vorbereitet … ${r.done}/${r.total} Blätter`;
+    else if (r.shell && r.at) offlineInfo.textContent = `✓ Offline bereit · ${r.total} ${r.total === 1 ? 'Blatt' : 'Blätter'} auf diesem Gerät`;
+    else offlineInfo.textContent = '⏳ Offline noch nicht bereit – Heft bitte kurz geöffnet lassen';
+    return true;
+  };
+  const unsub = offline.onChange((st) => { if (showReady(st) === false) unsub(); });
+  showReady(null);
   const hero = h('div', { class: 'hero' + (!isTeacher && d.exams.length ? ' exam' : '') },
+    offlineInfo,
     h('h1', {}, `${hello}, ${first}`),
     h('div', { class: 'sub' }, `${['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'][now.getDay()]}, ${now.getDate()}. ${MONAT[now.getMonth()]} · `,
       d.classes.filter((c) => !c.staff).map((c) => c.name).join(', ') || 'noch keine Klasse'),
@@ -536,7 +552,8 @@ async function viewClass(id, tab = 'heft') {
   if (tab === 'mitglieder' && nb.teacher) return $app.replaceChildren(...head, await membersView(cls));
   if (tab === 'material' && nb.teacher) return $app.replaceChildren(...head, await materialView(cls));
 
-  const bd = await api(`/classes/${cls.id}/boards`);
+  // Gemeinsame Seiten gibt es nur online – offline die zuletzt bekannte Liste oder keine
+  const bd = await api(`/classes/${cls.id}/boards`).catch((x) => { if (x.offline) return { boards: [], locked: false }; throw x; });
   const body = [];
   const examMode = !nb.teacher && cls.examRunning;
   if (!nb.teacher) watchExam(id, tab, cls.examRunning, nb);

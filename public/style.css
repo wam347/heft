@@ -379,3 +379,7 @@ details.folder > .sheet-list, details.folder > p { margin: .3rem 0 .6rem 1.1rem;
 .netstate:empty { display: none; }
 .netstate.off { background: var(--danger-soft); color: #a80014; }
 .netstate.wait { background: var(--accent-soft); color: var(--jbs-blau); }
+
+.hero .offline-ready { position: absolute; right: 1.2rem; top: .9rem; z-index: 1; font-size: .82rem; background: rgba(255,255,255,.18); border-radius: 99px; padding: .2rem .7rem; }
+.hero .offline-ready:empty { display: none; }
+@media (max-width: 700px) { .hero .offline-ready { position: static; display: inline-block; margin-bottom: .5rem; } }
