@@ -627,3 +627,68 @@ button.ask.on { background: var(--jbs-rot); color: #fff; border-color: var(--jbs
 .hero::before { border-color: rgba(255,255,255,.12); z-index: 0; }
 .hero::after { background: rgba(142,151,199,.22); z-index: 0; }
 .hero-main, .hero-side { z-index: 1; }
+
+/* ---------- Unterricht: Timer, Umfrage, Zufall, Gruppen ---------- */
+.toolgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; align-items: start; }
+.tools .box input:not([type=checkbox]), .tools .box select { padding: .4rem .55rem; }
+.tdisp { font-size: 2.8rem; font-weight: 700; color: var(--jbs-blau); text-align: center; margin: .2rem 0 .6rem; font-variant-numeric: tabular-nums; }
+.pq { font-weight: 600; margin: .2rem 0 .5rem; }
+.pres { display: flex; flex-direction: column; gap: .35rem; }
+.pr { display: grid; grid-template-columns: minmax(6rem, 12rem) 1fr 2rem 3rem; align-items: center; gap: .5rem; }
+.pbar { height: 14px; background: #eef0f3; border-radius: 99px; overflow: hidden; }
+.pbar i { display: block; height: 100%; background: var(--jbs-blau); transition: width .4s; }
+.pwords { display: flex; flex-wrap: wrap; gap: .3rem .8rem; align-items: baseline; color: var(--jbs-blau); font-weight: 600; }
+.randname { font-size: 2rem; font-weight: 700; text-align: center; padding: .8rem; margin: .3rem 0 .6rem; border-radius: 12px; background: #f4f7fb; color: var(--ink); min-height: 3.4rem; }
+.randname.win { background: var(--jbs-blau); color: #fff; animation: pop .35s; }
+@keyframes pop { 50% { transform: scale(1.06); } }
+.attend { display: flex; flex-wrap: wrap; gap: .1rem .8rem; margin-top: .4rem; }
+.groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .5rem; margin: .7rem 0; }
+.grp { background: #f4f7fb; border-radius: 8px; padding: .5rem .6rem; font-size: .9rem; }
+.grp b { display: block; color: var(--jbs-blau); margin-bottom: .2rem; }
+.gmake { border-top: 1px dashed var(--line); padding-top: .6rem; }
+/* Beamer */
+.beamer { position: fixed; inset: 0; z-index: 80; background: #0d2a5c; color: #fff; display: flex; align-items: center; justify-content: center; padding: 3vh 4vw; outline: none; }
+.beamer .bclose { position: absolute; top: 1rem; right: 1rem; background: rgba(255,255,255,.15); color: #fff; border: 0; font-size: 1.5rem; border-radius: 50%; width: 2.6rem; height: 2.6rem; }
+.btimer { text-align: center; width: 100%; }
+.btimer .blabel { font-size: 4vh; opacity: .9; margin-bottom: 2vh; }
+.btimer .bclock { font-size: 28vh; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.btimer.soon .bclock { color: #ffd166; }
+.btimer.over .bclock { color: #ff6b6b; font-size: 16vh; }
+.btimer .bprog { height: 2vh; background: rgba(255,255,255,.15); border-radius: 99px; overflow: hidden; margin: 4vh auto 0; width: 70%; }
+.btimer .bprog i { display: block; height: 100%; background: #fff; transition: width .5s linear; }
+.bpoll { width: 100%; max-width: 1200px; }
+.bpoll .bq { font-size: 5vh; font-weight: 700; margin-bottom: 4vh; }
+.bpoll .bvoted { font-size: 2.6vh; opacity: .8; margin-top: 3vh; }
+.pres.big .pr { grid-template-columns: minmax(12rem, 30vw) 1fr 4rem 5rem; font-size: 3.2vh; gap: 1.5vw; margin: 1vh 0; }
+.pres.big .pbar { height: 4vh; background: rgba(255,255,255,.15); }
+.pres.big .pbar i { background: #fff; }
+.pres.big .muted { color: rgba(255,255,255,.8); }
+.pwords.big { color: #fff; justify-content: center; gap: 1vh 3vw; }
+.brand .randname { font-size: 14vh; background: transparent; color: #fff; }
+.bgroups { display: grid; grid-template-columns: repeat(auto-fit, minmax(22vw, 1fr)); gap: 2vh 2vw; width: 100%; font-size: 3vh; }
+.bgroups .bg { background: rgba(255,255,255,.1); border-radius: 12px; padding: 2vh 1.5vw; }
+.bgroups .bg b { display: block; font-size: 3.6vh; margin-bottom: 1vh; }
+/* Schülergerät: Umfrage und Timer */
+#poll-overlay { position: fixed; inset: 0; z-index: 70; background: rgba(20,30,50,.45); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+.pollcard { background: #fff; border-radius: 16px; padding: 1.2rem 1.3rem; width: min(520px, 96vw); display: flex; flex-direction: column; gap: .8rem; box-shadow: 0 12px 40px rgba(0,0,0,.3); }
+.pollcard .pq { font-size: 1.2rem; }
+.popts { display: flex; flex-direction: column; gap: .5rem; }
+.popts button { padding: .8rem; font-size: 1.1rem; text-align: left; border-radius: 10px; }
+.popts button:hover { background: var(--accent-soft); border-color: var(--jbs-blau); }
+.pollcard .x { border: 0; background: none; color: var(--jbs-blau); }
+#timer-badge { position: fixed; left: 1rem; bottom: 1rem; z-index: 46; display: flex; flex-direction: column; gap: .3rem; }
+#timer-badge .tb { display: flex; align-items: center; gap: .4rem; background: var(--jbs-blau); color: #fff; border-radius: 99px; padding: .35rem .8rem; box-shadow: 0 4px 12px rgba(0,0,0,.2); font-variant-numeric: tabular-nums; }
+#timer-badge .tb.soon { background: #c77700; }
+#timer-badge .tb.over { background: var(--jbs-rot); }
+#timer-badge .lbl { font-size: .8rem; opacity: .9; }
+/* Lernstand */
+.lstable td { text-align: center; min-width: 90px; }
+.lstable td .small { font-size: .75rem; color: #444; }
+.lsbars { display: flex; flex-direction: column; gap: .7rem; max-width: 760px; }
+.lsrow { display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr 5.5rem; gap: .8rem; align-items: center; }
+.lslf { font-weight: 600; }
+.lsbar { position: relative; height: 18px; background: #eef0f3; border-radius: 99px; }
+.lsbar i { display: block; height: 100%; border-radius: 99px; }
+.lsbar .avg { position: absolute; top: -4px; bottom: -4px; width: 3px; background: var(--jbs-blau); border-radius: 2px; }
+.lsval { text-align: right; font-weight: 700; }
+.pr { grid-template-columns: minmax(5rem, 1fr) minmax(4rem, 1.2fr) 1.6rem 2.8rem; }

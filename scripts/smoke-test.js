@@ -328,6 +328,63 @@ const step = (t) => console.log('✓', t);
       assert.ok(!(await olena('/api/search?q=vorteile gpt')).results.some((r) => r.title === 'Scan Hausaufgabe'), 'private Seite nur für Özge');
       step('Gescannte Seite: Text erkannt (Tesseract), in der Suche zu finden');
     } else step('Gescannte Seite: hochgeladen (Tesseract fehlt hier, Texterkennung übersprungen)');
+
+    // ---------- Blitzumfrage, Timer, Gruppen ----------
+    assert.equal((await olena(`/api/classes/${cls.id}/poll`, { body: { question: 'x' } })).code, 403);
+    assert.equal((await teacher(`/api/classes/${cls.id}/poll`, { body: { kind: 'auswahl', question: 'Welche Maske?', options: ['/24'] } })).code, 400);
+    const pl = await teacher(`/api/classes/${cls.id}/poll`, { body: { kind: 'auswahl', question: 'Welche Maske für 50 Hosts?', options: ['/24', '/26', '/27'] } });
+    assert.ok(pl.id);
+    const ps = (await olena(`/api/classes/${cls.id}/poll`)).poll;
+    assert.equal(ps.myVote, null);
+    assert.equal(ps.counts, undefined, 'Ergebnis für Schüler erst nach Freigabe');
+    await olena(`/api/polls/${pl.id}/vote`, { body: { answer: 1 } });
+    await mehmet(`/api/polls/${pl.id}/vote`, { body: { answer: 1 } });
+    await oezge(`/api/polls/${pl.id}/vote`, { body: { answer: 2 } });
+    await oezge(`/api/polls/${pl.id}/vote`, { body: { answer: 0 } });
+    assert.equal((await olena(`/api/polls/${pl.id}/vote`, { body: { answer: 7 } })).code, 400);
+    assert.equal((await teacher(`/api/polls/${pl.id}/vote`, { body: { answer: 0 } })).code, 403);
+    const pt = (await teacher(`/api/classes/${cls.id}/poll`)).poll;
+    assert.deepEqual(pt.counts, [1, 2, 0], 'eine Stimme je Schüler, änderbar');
+    assert.equal(pt.voted, 3);
+    await teacher(`/api/polls/${pl.id}/show`, { body: {} });
+    assert.deepEqual((await olena(`/api/classes/${cls.id}/poll`)).poll.counts, [1, 2, 0]);
+    await teacher(`/api/polls/${pl.id}/close`, { body: {} });
+    assert.equal((await mehmet(`/api/polls/${pl.id}/vote`, { body: { answer: 0 } })).code, 409);
+    const pw = await teacher(`/api/classes/${cls.id}/poll`, { body: { kind: 'wort', question: 'Ein Wort zu DHCP?' } });
+    await olena(`/api/polls/${pw.id}/vote`, { body: { answer: 'Automatisch' } });
+    await mehmet(`/api/polls/${pw.id}/vote`, { body: { answer: 'automatisch ' } });
+    await oezge(`/api/polls/${pw.id}/vote`, { body: { answer: 'Server' } });
+    assert.deepEqual((await teacher(`/api/classes/${cls.id}/poll`)).poll.words[0], { w: 'automatisch', n: 2 });
+    await teacher(`/api/polls/${pw.id}/close`, { body: { hide: true } });
+    // Timer
+    assert.equal((await teacher(`/api/classes/${cls.id}/timer`, { body: { seconds: 2 } })).code, 400);
+    const tm = await teacher(`/api/classes/${cls.id}/timer`, { body: { seconds: 600, label: 'Einzelarbeit' } });
+    assert.equal(tm.timer.total, 600);
+    assert.equal((await olena(`/api/classes/${cls.id}/timer`)).timer.label, 'Einzelarbeit');
+    assert.equal((await olena(`/api/classes/${cls.id}/timer/stop`, { body: {} })).code, 403);
+    const tp = await teacher(`/api/classes/${cls.id}/timer/pause`, { body: {} });
+    assert.ok(tp.timer.pausedLeft > 590000);
+    assert.ok((await teacher(`/api/classes/${cls.id}/timer/plus`, { body: { seconds: 60 } })).timer.pausedLeft > 650000);
+    assert.equal((await teacher(`/api/classes/${cls.id}/timer/weiter`, { body: {} })).timer.pausedLeft, null);
+    await teacher(`/api/classes/${cls.id}/timer/stop`, { body: {} });
+    assert.equal((await olena(`/api/classes/${cls.id}/timer`)).timer, null);
+    // Gruppenseiten
+    const gr = await teacher(`/api/classes/${cls.id}/gruppen`, { body: { title: 'Subnetting', groups: [{ name: 'Gruppe 1', members: [(await olena('/api/me')).user.id, (await mehmet('/api/me')).user.id] }, { name: 'Gruppe 2', members: [(await oezge('/api/me')).user.id] }] } });
+    assert.equal(gr.boards.length, 2);
+    assert.equal((await olena(`/api/boards/${gr.boards[0]}`)).can, 'edit');
+    assert.equal((await oezge(`/api/boards/${gr.boards[0]}`)).code, 403, 'andere Gruppe nicht');
+    assert.ok((await oezge(`/api/classes/${cls.id}/boards`)).boards.some((b) => b.id === gr.boards[1]));
+    step('Blitzumfrage (Auswahl, Wortwolke, anonym), Timer (anhalten, verlängern), Gruppenseiten');
+
+    // ---------- Lernstand ----------
+    const lsT = await teacher(`/api/classes/${cls.id}/lernstand`);
+    assert.ok(lsT.lernfelder.includes('LF2 Betriebssysteme'));
+    const lsO = lsT.students.find((x) => x.name === 'Olena Kovalenko').lf['LF2 Betriebssysteme'];
+    assert.ok(lsO.total >= 1 && lsO.done >= 1 && 'points' in lsO, JSON.stringify(lsO));
+    const lsS = await olena(`/api/classes/${cls.id}/lernstand`);
+    assert.equal(lsS.students.length, 1, 'Schüler sieht nur sich');
+    assert.ok(lsS.avg['LF2 Betriebssysteme']);
+    step('Lernstand je Lernfeld (Punkte, Abgaben, Lernkarten; Schüler nur sich und den Durchschnitt)');
   }
 
   // ---------- Selbstkontrolle ----------
@@ -908,6 +965,35 @@ const step = (t) => console.log('✓', t);
   assert.equal((await admin('/api/sync/removed')).items.length, 0);
   assert.equal((await teacher('/api/sync/purge', { body: {} })).code, 403, 'nur Admin');
   step('Entfernte Blätter: ausgeblendet, endgültig löschen (Admin)');
+
+  // ---------- Schuljahreswechsel (zum Schluss, verändert die Klasse) ----------
+  {
+    const sy = await teacher('/api/schuljahr');
+    const t11 = sy.active.find((c) => c.name === 'TAI11');
+    assert.equal(t11.suggestName, 'TAI12');
+    assert.equal((await olena(`/api/classes/${cls.id}/hochstufen`, { body: { name: 'TAI12' } })).code, 403);
+    // Lernstand jetzt mit Punkten (Selbstkontrolle 6/8, Webapp)
+    const lsP = (await teacher(`/api/classes/${cls.id}/lernstand`)).students.find((x) => x.name === 'Olena Kovalenko').lf['LF2 Betriebssysteme'];
+    assert.ok(lsP.points > 0 && lsP.max >= 8, JSON.stringify(lsP));
+    const up = await teacher(`/api/classes/${cls.id}/hochstufen`, { body: { name: 'TAI12', schoolYear: '2027/28' } });
+    assert.ok(up.newClassId && /^TAI11 \(/.test(up.archivedAs), up.archivedAs);
+    const oldNb = await olena(`/api/classes/${cls.id}/notebook`);
+    assert.equal(oldNb.class.archived, true);
+    const anyCopy = oldNb.sections.flatMap((x) => x.items).find((i) => i.copyId && i.kind === 'pdf');
+    assert.equal((await olena(`/api/copies/${anyCopy.copyId}`)).archived, true);
+    assert.equal((await olena(`/api/copies/${anyCopy.copyId}/layer/student`, { method: 'PUT', body: { data: { pages: [] } } })).code, 409, 'Archiv: nur lesen');
+    assert.equal((await olena(`/api/classes/${cls.id}/boards`, { body: { title: 'x' } })).code, 409);
+    const nh = await olena('/api/home');
+    assert.ok(nh.classes.some((c) => c.name === 'TAI12') && !nh.classes.some((c) => c.id === cls.id));
+    assert.ok(nh.archived.some((c) => c.id === cls.id));
+    assert.ok((await teacher(`/api/classes/${up.newClassId}/members`))._data.some((m) => m.username === st.created[0].username));
+    // der Name TAI11 ist wieder frei (nächster Jahrgang)
+    assert.ok((await teacher('/api/classes', { body: { name: 'TAI11' } })).id);
+    const zip = await teacher(`/api/classes/${cls.id}/hefte.zip`, { raw: true });
+    assert.equal(zip.status, 200);
+    assert.equal(Object.keys((await require('jszip').loadAsync(zip.buf)).files).length, 3, 'je Schüler ein Heft');
+    step('Schuljahreswechsel: TAI11 → TAI12, alte Klasse im Archiv (nur lesen), Name frei, alle Hefte als ZIP');
+  }
 
   console.log(`\nAlle Tests bestanden. Export-Dateien: ${tmp}`);
   server.kill();

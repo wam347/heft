@@ -186,5 +186,9 @@ CREATE TABLE IF NOT EXISTS board_items (
 CREATE INDEX IF NOT EXISTS board_items_rev ON board_items (board_id, rev);
 `);
 addColumn('classes', 'sharing_locked', 'INTEGER NOT NULL DEFAULT 0');
+// Schuljahreswechsel: alte Klassen bleiben als Archiv (nur lesen)
+addColumn('classes', 'archived', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('classes', 'archived_at', 'TEXT');
+addColumn('classes', 'archived_name', 'TEXT');
 
 module.exports = db;

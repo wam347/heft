@@ -1,0 +1,275 @@
+// Unterrichts-Werkzeuge: Blitzumfrage, Timer (Beamer, Schülergeräte, Prüfung einsammeln) und Gruppenseiten.
+// Live-Meldungen an alle Geräte der Klasse über Server-Sent Events.
+const db = require('./db');
+const auth = require('./auth');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS polls (
+  id INTEGER PRIMARY KEY,
+  class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  teacher_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  question TEXT NOT NULL,
+  kind TEXT NOT NULL,              -- daumen | ampel | auswahl | wort
+  options TEXT NOT NULL DEFAULT '[]',
+  open INTEGER NOT NULL DEFAULT 1,
+  show_results INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  closed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS poll_votes (
+  poll_id INTEGER NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  answer TEXT NOT NULL,
+  at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (poll_id, user_id)
+);
+`);
+
+const bad = (res, code, msg) => res.status(code).json({ error: msg });
+const KIND_OPTIONS = { daumen: ['👍 Ja / verstanden', '🤷 Teilweise', '👎 Nein / nicht verstanden'], ampel: ['🟢 Alles klar', '🟡 Geht so', '🔴 Hilfe'] };
+const listeners = new Set(); // { res, user, classes: Set }
+const timers = new Map(); // classId -> { endsAt, total, label, pausedLeft, collect, by, handle }
+
+const memberClasses = (user) =>
+  new Set((user.role === 'admin' ? db.prepare('SELECT id class_id FROM classes').all() : db.prepare('SELECT class_id FROM memberships WHERE user_id = ?').all(user.id)).map((r) => r.class_id));
+const students = (classId) => db.prepare("SELECT COUNT(*) n FROM memberships WHERE class_id = ? AND role = 'student'").get(classId).n;
+const normWord = (s) => String(s).trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 40);
+
+function currentPoll(classId) {
+  return db.prepare('SELECT * FROM polls WHERE class_id = ? AND (open = 1 OR closed_at > datetime(\'now\', \'-30 minutes\')) ORDER BY id DESC LIMIT 1').get(classId) || null;
+}
+
+function pollView(p, user) {
+  if (!p) return null;
+  const teacher = auth.teachesClass(user, p.class_id);
+  const votes = db.prepare('SELECT user_id, answer FROM poll_votes WHERE poll_id = ?').all(p.id);
+  const options = JSON.parse(p.options);
+  const mine = votes.find((v) => v.user_id === user.id)?.answer ?? null;
+  const out = { id: p.id, classId: p.class_id, question: p.question, kind: p.kind, options, open: !!p.open, showResults: !!p.show_results, myVote: mine, voted: votes.length, total: students(p.class_id) };
+  if (teacher || p.show_results) {
+    if (p.kind === 'wort') {
+      const m = new Map();
+      for (const v of votes) {
+        const k = normWord(v.answer);
+        if (k) m.set(k, (m.get(k) || 0) + 1);
+      }
+      out.words = [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 60).map(([w, n]) => ({ w, n }));
+    } else {
+      out.counts = options.map((_, i) => votes.filter((v) => v.answer === String(i)).length);
+    }
+  }
+  return out;
+}
+
+function timerView(classId) {
+  const t = timers.get(classId);
+  if (!t) return null;
+  return { endsAt: t.endsAt, total: t.total, label: t.label, pausedLeft: t.pausedLeft, collect: !!t.collect, now: Date.now() };
+}
+
+function broadcast(classId) {
+  for (const l of listeners) {
+    if (!l.classes.has(classId)) continue;
+    try {
+      l.res.write(`data: ${JSON.stringify({ type: 'class', classId, poll: pollView(currentPoll(classId), l.user), timer: timerView(classId) })}\n\n`);
+    } catch {}
+  }
+}
+
+function armTimer(classId) {
+  const t = timers.get(classId);
+  if (!t) return;
+  clearTimeout(t.handle);
+  if (t.pausedLeft != null) return;
+  t.handle = setTimeout(() => {
+    const cur = timers.get(classId);
+    if (cur !== t) return;
+    if (t.collect) {
+      try {
+        const n = require('./exams').collectRunning(classId, t.by);
+        if (n) console.log(`[timer] Prüfung in Klasse ${classId} eingesammelt (${n} Blätter)`);
+      } catch (e) {
+        console.warn('[timer]', e.message);
+      }
+    }
+    // abgelaufen: noch eine Minute „00:00“ zeigen, dann ausblenden
+    t.done = true;
+    broadcast(classId);
+    setTimeout(() => {
+      if (timers.get(classId) === t) {
+        timers.delete(classId);
+        broadcast(classId);
+      }
+    }, 60000).unref();
+  }, Math.max(0, t.endsAt - Date.now()));
+  t.handle.unref?.();
+}
+
+function register(api) {
+  const teacherClass = (req, res) => {
+    const id = Number(req.params.id);
+    if (!auth.teachesClass(req.user, id)) {
+      bad(res, 403, 'Nur Lehrkräfte der Klasse.');
+      return null;
+    }
+    return id;
+  };
+
+  api.get('/classroom/events', auth.requireUser, (req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    const l = { res, user: req.user, classes: memberClasses(req.user) };
+    listeners.add(l);
+    for (const c of l.classes) {
+      const p = currentPoll(c), t = timerView(c);
+      if (p || t) res.write(`data: ${JSON.stringify({ type: 'class', classId: c, poll: pollView(p, req.user), timer: t })}\n\n`);
+    }
+    const ping = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {}
+    }, 25000);
+    req.on('close', () => {
+      clearInterval(ping);
+      listeners.delete(l);
+    });
+  });
+
+  // ---------- Blitzumfrage ----------
+  api.get('/classes/:id/poll', auth.requireUser, (req, res) => {
+    const id = Number(req.params.id);
+    if (!auth.memberOfClass(req.user, id)) return bad(res, 403, 'Kein Zugriff.');
+    res.json({ poll: pollView(currentPoll(id), req.user) });
+  });
+  api.post('/classes/:id/poll', auth.requireUser, (req, res) => {
+    const id = teacherClass(req, res);
+    if (!id) return;
+    const kind = ['daumen', 'ampel', 'auswahl', 'wort'].includes(req.body?.kind) ? req.body.kind : 'daumen';
+    const question = String(req.body?.question || '').trim().slice(0, 300) || (kind === 'wort' ? 'Ein Wort dazu?' : 'Alles verstanden?');
+    let options = KIND_OPTIONS[kind] || [];
+    if (kind === 'auswahl') {
+      options = (Array.isArray(req.body?.options) ? req.body.options : []).map((o) => String(o).trim().slice(0, 80)).filter(Boolean).slice(0, 6);
+      if (options.length < 2) return bad(res, 400, 'Mindestens zwei Antworten angeben.');
+    }
+    db.prepare("UPDATE polls SET open = 0, closed_at = datetime('now') WHERE class_id = ? AND open = 1").run(id);
+    const pid = db.prepare('INSERT INTO polls (class_id, teacher_id, question, kind, options) VALUES (?, ?, ?, ?, ?)').run(id, req.user.id, question, kind, JSON.stringify(options)).lastInsertRowid;
+    broadcast(id);
+    res.json({ id: pid, poll: pollView(currentPoll(id), req.user) });
+  });
+  api.post('/polls/:pid/vote', auth.requireUser, (req, res) => {
+    const p = db.prepare('SELECT * FROM polls WHERE id = ?').get(Number(req.params.pid));
+    if (!p || !auth.memberOfClass(req.user, p.class_id)) return bad(res, 404, 'Umfrage nicht gefunden.');
+    if (!p.open) return bad(res, 409, 'Die Umfrage ist schon beendet.');
+    if (auth.teachesClass(req.user, p.class_id)) return bad(res, 403, 'Lehrkräfte stimmen nicht ab.');
+    let answer = req.body?.answer;
+    if (p.kind === 'wort') {
+      answer = String(answer || '').trim().slice(0, 40);
+      if (!answer) return bad(res, 400, 'Bitte ein Wort eingeben.');
+    } else {
+      const n = JSON.parse(p.options).length;
+      answer = Number(answer);
+      if (!Number.isInteger(answer) || answer < 0 || answer >= n) return bad(res, 400, 'Ungültige Antwort.');
+      answer = String(answer);
+    }
+    db.prepare('INSERT INTO poll_votes (poll_id, user_id, answer) VALUES (?, ?, ?) ON CONFLICT (poll_id, user_id) DO UPDATE SET answer = excluded.answer, at = datetime(\'now\')').run(p.id, req.user.id, answer);
+    broadcast(p.class_id);
+    res.json({ ok: true, poll: pollView(p, req.user) });
+  });
+  const teacherPoll = (req, res) => {
+    const p = db.prepare('SELECT * FROM polls WHERE id = ?').get(Number(req.params.pid));
+    if (!p || !auth.teachesClass(req.user, p.class_id)) {
+      bad(res, 404, 'Umfrage nicht gefunden.');
+      return null;
+    }
+    return p;
+  };
+  api.post('/polls/:pid/show', auth.requireUser, (req, res) => {
+    const p = teacherPoll(req, res);
+    if (!p) return;
+    db.prepare('UPDATE polls SET show_results = ? WHERE id = ?').run(req.body?.show === false ? 0 : 1, p.id);
+    broadcast(p.class_id);
+    res.json({ ok: true });
+  });
+  api.post('/polls/:pid/close', auth.requireUser, (req, res) => {
+    const p = teacherPoll(req, res);
+    if (!p) return;
+    db.prepare("UPDATE polls SET open = 0, closed_at = datetime('now') WHERE id = ?").run(p.id);
+    if (req.body?.hide) db.prepare("UPDATE polls SET closed_at = datetime('now', '-1 hour') WHERE id = ?").run(p.id);
+    broadcast(p.class_id);
+    res.json({ ok: true });
+  });
+
+  // ---------- Timer ----------
+  api.get('/classes/:id/timer', auth.requireUser, (req, res) => {
+    const id = Number(req.params.id);
+    if (!auth.memberOfClass(req.user, id)) return bad(res, 403, 'Kein Zugriff.');
+    res.json({ timer: timerView(id) });
+  });
+  api.post('/classes/:id/timer', auth.requireUser, (req, res) => {
+    const id = teacherClass(req, res);
+    if (!id) return;
+    const sec = Math.round(Number(req.body?.seconds));
+    if (!(sec >= 5 && sec <= 6 * 3600)) return bad(res, 400, 'Zeit zwischen 5 Sekunden und 6 Stunden.');
+    const old = timers.get(id);
+    if (old) clearTimeout(old.handle);
+    const collect = !!req.body?.collect && !!require('./exams').runningExam(id);
+    timers.set(id, { endsAt: Date.now() + sec * 1000, total: sec, label: String(req.body?.label || '').trim().slice(0, 80), pausedLeft: null, collect, by: req.user.id });
+    armTimer(id);
+    broadcast(id);
+    res.json({ timer: timerView(id) });
+  });
+  api.post('/classes/:id/timer/:action', auth.requireUser, (req, res) => {
+    const id = teacherClass(req, res);
+    if (!id) return;
+    const t = timers.get(id);
+    if (!t) return bad(res, 404, 'Kein Timer.');
+    const a = req.params.action;
+    if (a === 'pause' && t.pausedLeft == null) {
+      t.pausedLeft = Math.max(0, t.endsAt - Date.now());
+      clearTimeout(t.handle);
+    } else if (a === 'weiter' && t.pausedLeft != null) {
+      t.endsAt = Date.now() + t.pausedLeft;
+      t.pausedLeft = null;
+      armTimer(id);
+    } else if (a === 'plus') {
+      const add = Math.max(10, Math.min(3600, Number(req.body?.seconds) || 60)) * 1000;
+      if (t.pausedLeft != null) t.pausedLeft += add;
+      else t.endsAt += add;
+      t.total += add / 1000;
+      t.done = false;
+      armTimer(id);
+    } else if (a === 'stop') {
+      clearTimeout(t.handle);
+      timers.delete(id);
+    } else return bad(res, 400, 'Unbekannte Aktion.');
+    broadcast(id);
+    res.json({ timer: timerView(id) });
+  });
+
+  // ---------- Gruppenseiten ----------
+  api.post('/classes/:id/gruppen', auth.requireUser, (req, res) => {
+    const id = teacherClass(req, res);
+    if (!id) return;
+    const groups = Array.isArray(req.body?.groups) ? req.body.groups.slice(0, 40) : [];
+    if (!groups.length) return bad(res, 400, 'Keine Gruppen.');
+    const studentIds = new Set(db.prepare("SELECT user_id FROM memberships WHERE class_id = ? AND role = 'student'").all(id).map((r) => r.user_id));
+    let versionId = null;
+    if (req.body?.sheetId) {
+      const s = db.prepare('SELECT current_version_id FROM sheets WHERE id = ? AND class_id = ?').get(Number(req.body.sheetId), id);
+      versionId = s?.current_version_id || null;
+    }
+    const title = String(req.body?.title || 'Gruppenarbeit').trim().slice(0, 60) || 'Gruppenarbeit';
+    const ids = [];
+    db.transaction(() => {
+      groups.forEach((g, i) => {
+        const members = (Array.isArray(g.members) ? g.members : []).map(Number).filter((u) => studentIds.has(u));
+        const name = String(g.name || `Gruppe ${i + 1}`).slice(0, 30);
+        const bid = db.prepare('INSERT INTO boards (class_id, owner_id, title, template, version_id, in_area) VALUES (?, ?, ?, ?, ?, 0)').run(id, req.user.id, `${title} – ${name}`, 'kariert', versionId).lastInsertRowid;
+        for (const u of members) db.prepare('INSERT OR IGNORE INTO board_shares (board_id, user_id) VALUES (?, ?)').run(bid, u);
+        ids.push(bid);
+      });
+    })();
+    res.json({ boards: ids });
+  });
+}
+
+module.exports = { register };

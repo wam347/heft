@@ -194,8 +194,8 @@ function memberOfClass(user, classId) {
 function copyAccess(user, copyId) {
   const copy = db
     .prepare(
-      `SELECT c.*, s.class_id, s.kind AS sheet_kind, s.owner_id
-       FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE c.id = ?`
+      `SELECT c.*, s.class_id, s.kind AS sheet_kind, s.owner_id, cl.archived
+       FROM copies c JOIN sheets s ON s.id = c.sheet_id JOIN classes cl ON cl.id = s.class_id WHERE c.id = ?`
     )
     .get(copyId);
   if (!copy) return { copy: null, role: null };

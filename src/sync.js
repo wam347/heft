@@ -406,7 +406,8 @@ async function syncAll() {
       log('warn', `Material-Ordner ${cfg.MATERIAL_DIR} fehlt.`);
       return summary;
     }
-    const classes = db.prepare('SELECT * FROM classes').all();
+    // Archivierte Klassen bekommen kein Material mehr
+    const classes = db.prepare('SELECT * FROM classes WHERE archived = 0').all();
     const byName = new Map(classes.map((c) => [c.name.toLowerCase(), c]));
     const seen = new Set();
     const fresh = new Map(); // Klasse → neue Blätter (für Benachrichtigungen)
@@ -473,7 +474,7 @@ async function syncAll() {
     require('./search').indexPending().catch(() => {});
 
     // Aus dem Repo entfernte Blätter ausblenden (Schülerkopien bleiben erhalten).
-    const stale = db.prepare("SELECT id, path FROM sheets WHERE kind != 'blank' AND removed = 0 AND path IS NOT NULL").all();
+    const stale = db.prepare("SELECT id, path FROM sheets WHERE kind != 'blank' AND removed = 0 AND path IS NOT NULL AND class_id NOT IN (SELECT id FROM classes WHERE archived = 1)").all();
     for (const s of stale) {
       if (!seen.has(s.path)) {
         db.prepare('UPDATE sheets SET removed = 1 WHERE id = ?').run(s.id);

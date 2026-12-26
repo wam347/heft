@@ -77,8 +77,8 @@ function normUrl(u) {
 function classesOf(user) {
   const rows =
     user.role === 'admin'
-      ? db.prepare("SELECT id, name, 'teacher' AS role FROM classes ORDER BY name").all()
-      : db.prepare('SELECT c.id, c.name, m.role FROM classes c JOIN memberships m ON m.class_id = c.id WHERE m.user_id = ? ORDER BY c.name').all(user.id);
+      ? db.prepare("SELECT id, name, archived, 'teacher' AS role FROM classes ORDER BY name").all()
+      : db.prepare('SELECT c.id, c.name, c.archived, m.role FROM classes c JOIN memberships m ON m.class_id = c.id WHERE m.user_id = ? ORDER BY c.name').all(user.id);
   return rows.map((c) => ({ ...c, staff: staff.isStaffName(c.name) }));
 }
 
@@ -93,12 +93,13 @@ function canManage(user, classId) {
 const inList = (ids) => (ids.length ? ids.map(() => '?').join(',') : 'NULL');
 
 function homeData(user) {
-  const classes = classesOf(user);
+  const all = classesOf(user);
+  const classes = all.filter((c) => !c.archived);
   const ids = classes.map((c) => c.id);
   const studentIds = classes.filter((c) => c.role === 'student' && user.role === 'student').map((c) => c.id);
   const teachIds = classes.filter((c) => auth.teachesClass(user, c.id) && !c.staff).map((c) => c.id);
   const t = today();
-  const out = { today: t, classes: [], termine: [], todos: [], links: [], pins: [], last: null, cockpit: null, exams: [] };
+  const out = { today: t, classes: [], termine: [], todos: [], links: [], pins: [], last: null, cockpit: null, exams: [], archived: all.filter((c) => c.archived).map((c) => ({ id: c.id, name: c.name })) };
 
   // Klassen mit Fortschritt (Schüler) bzw. Zahlen (Lehrkräfte)
   for (const c of classes) {

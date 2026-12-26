@@ -30,7 +30,14 @@ const examRunning = (classId) => !!db.prepare('SELECT exam_sheet_id FROM classes
  * Was darf der Benutzer mit der Seite?
  * @returns {{board, can: 'edit'|null, role: 'owner'|'member'|'teacher'|null}}
  */
+// Archivierte Klassen: Schüler sehen ihre Seiten noch, ändern sie aber nicht mehr
 function access(user, boardId) {
+  const r = accessInner(user, boardId);
+  if (r.board && r.can === 'edit' && r.role !== 'teacher' && require('./schoolyear').isArchived(r.board.class_id)) return { ...r, can: 'view' };
+  return r;
+}
+
+function accessInner(user, boardId) {
   const board = db.prepare('SELECT * FROM boards WHERE id = ?').get(boardId);
   if (!board) return { board: null, can: null };
   if (auth.teachesClass(user, board.class_id)) return { board, can: 'edit', role: 'teacher' };
@@ -157,6 +164,7 @@ function register(api) {
     const teacher = auth.teachesClass(req.user, classId);
     const inArea = !!req.body?.inArea;
     if (!teacher && examRunning(classId)) return res.status(403).json({ error: 'Während der Prüfung ist das übrige Heft gesperrt.' });
+    if (require('./schoolyear').isArchived(classId)) return res.status(409).json({ error: 'Die Klasse ist im Archiv – nur lesen.' });
     if (inArea && !teacher && classLocked(classId)) return res.status(403).json({ error: 'Die Lehrkraft hat den Zusammenarbeitsbereich gerade gesperrt.' });
     if (!inArea && teacher) return res.status(400).json({ error: 'Lehrkräfte legen Seiten im Zusammenarbeitsbereich an.' });
     const template = ['kariert', 'liniert', 'blanko', 'punktiert', 'millimeter', 'cornell', 'isometrisch'].includes(req.body?.template) ? req.body.template : 'kariert';

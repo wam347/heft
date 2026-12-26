@@ -366,7 +366,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
     }
     if (items.length || sec.area === 'eigene') result.push({ id: sec.id, title: sec.title, area: sec.area, folder: sec.folder, items });
   }
-  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, sharingLocked: !!cls.sharing_locked, examRunning: running || null }, teacher, sections: result });
+  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, sharingLocked: !!cls.sharing_locked, examRunning: running || null, archived: !!cls.archived }, teacher, sections: result });
 });
 
 // Leere Seite (kariert/liniert/blanko) im eigenen Heft anlegen.
@@ -620,6 +620,7 @@ api.put('/copies/:id/html-state', auth.requireUser, (req, res) => {
   if (!copy) return;
   if (role !== 'student') return bad(res, 403, 'Nur der Schüler speichert hier.');
   if (['abgegeben', 'korrigiert'].includes(copy.status)) return bad(res, 409, 'Das Blatt ist abgegeben und gesperrt.');
+  if (copy.archived) return bad(res, 409, 'Das Heft ist im Archiv – nur lesen.');
   const b = req.body || {};
   const isObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
   if (!isObj(b.answers) || (b.extra != null && !isObj(b.extra)) || (b.ink != null && !isObj(b.ink))) return bad(res, 400, 'Ungültige Daten.');
@@ -687,6 +688,7 @@ api.get('/copies/:id', auth.requireUser, (req, res) => {
   res.json({
     id: copy.id,
     classId: copy.class_id,
+    archived: !!copy.archived,
     role,
     status: copy.status,
     startedAt: copy.started_at,
@@ -784,6 +786,7 @@ api.put('/copies/:id/layer/:kind', auth.requireUser, (req, res) => {
   if (kind === 'student' && ['abgegeben', 'korrigiert'].includes(copy.status)) {
     return bad(res, 409, 'Das Blatt ist abgegeben und gesperrt.');
   }
+  if (kind === 'student' && copy.archived) return bad(res, 409, 'Das Heft ist im Archiv – nur lesen.');
   if (!validLayer(req.body?.data)) return bad(res, 400, 'Ungültige Daten.');
   const ts = now();
   // Abgleich: Wurde die Ebene inzwischen woanders gespeichert (anderes Gerät, offline), führt der Browser zusammen
@@ -809,6 +812,7 @@ api.post('/copies/:id/submit', auth.requireUser, (req, res) => {
   const { copy, role } = copyOr404(req, res);
   if (!copy) return;
   if (role !== 'student') return bad(res, 403, 'Nur der Schüler kann abgeben.');
+  if (copy.archived) return bad(res, 409, 'Das Heft ist im Archiv – nur lesen.');
   if (copy.sheet_kind === 'blank') return bad(res, 400, 'Eigene Seiten werden nicht abgegeben.');
   if (copy.sheet_kind === 'webapp') return bad(res, 400, 'Webapps melden ihr Ergebnis selbst.');
   if (!['offen', 'begonnen'].includes(copy.status)) return bad(res, 409, 'Schon abgegeben.');
@@ -964,6 +968,9 @@ require('./cards').register(api);
 require('./present').register(api);
 require('./live').register(api);
 require('./ocr').register(api);
+require('./classroom').register(api);
+require('./progress').register(api);
+require('./schoolyear').register(api);
 require('./push').register(api);
 require('./backup').register(api, auth);
 

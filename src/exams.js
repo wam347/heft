@@ -63,6 +63,14 @@ function hideResults(copy) {
   return isExamSheet(copy.sheet_id) && examState(copy.sheet_id) !== 'freigegeben';
 }
 
+let collect = () => 0;
+// Laufende Prüfung einer Klasse einsammeln (z. B. wenn der Timer abläuft)
+function collectRunning(classId, userId) {
+  const id = runningExam(classId);
+  if (!id || examState(id) !== 'laeuft') return 0;
+  return collect(db.prepare('SELECT * FROM sheets WHERE id = ?').get(id), userId);
+}
+
 function register(api, { evaluate, readLayer, setStatus, distributeSheet, exportCopy }) {
   const teacherOf = (req, res) => {
     const sheet = db
@@ -122,6 +130,12 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
     const sheet = teacherOf(req, res);
     if (!sheet) return;
     if (examState(sheet.id) !== 'laeuft') return res.status(409).json({ error: 'Die Prüfung läuft nicht.' });
+    const n = collect(sheet, req.user.id);
+    res.json({ ok: true, state: 'eingesammelt', eingesammelt: n });
+  });
+
+  // auch für den Unterrichts-Timer (läuft ab → einsammeln)
+  collect = (sheet, userId) => {
     let n = 0;
     const copies = db.prepare("SELECT * FROM copies WHERE sheet_id = ? AND status IN ('offen', 'begonnen')").all(sheet.id);
     for (const c of copies) {
@@ -131,13 +145,13 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
         const r = evaluate(fields, readLayer(c.id, 'student').data.answers || {});
         db.prepare('UPDATE copies SET score = ?, max_score = ?, results_json = ?, result_at = ? WHERE id = ?').run(r.score, r.max, JSON.stringify(r.results), now(), c.id);
       }
-      setStatus(c.id, c.status, 'abgegeben', req.user.id);
+      setStatus(c.id, c.status, 'abgegeben', userId);
       n++;
     }
     db.prepare("UPDATE exams SET state = 'eingesammelt', collected_at = ? WHERE sheet_id = ?").run(now(), sheet.id);
     db.prepare('UPDATE classes SET exam_sheet_id = NULL WHERE id = ? AND exam_sheet_id = ?').run(sheet.class_id, sheet.id);
-    res.json({ ok: true, state: 'eingesammelt', eingesammelt: n });
-  });
+    return n;
+  };
 
   api.post('/exams/:id/release', auth.requireTeacher, (req, res) => {
     const sheet = teacherOf(req, res);
@@ -192,4 +206,4 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
   });
 }
 
-module.exports = { register, isExamFolder, isHidden, examState, runningExam, isExamSheet, studentBlock, hideResults };
+module.exports = { register, collectRunning, isExamFolder, isHidden, examState, runningExam, isExamSheet, studentBlock, hideResults };

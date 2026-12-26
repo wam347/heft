@@ -261,7 +261,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     }
   }
   const releaseOffline = board ? () => {} : offline.viewerOpened(copyId, active);
-  const editable = () => !submitWaiting && ((!!board && board.can !== 'view') || (!board && (role === 'teacher' || ['offen', 'begonnen'].includes(status))));
+  const editable = () => !submitWaiting && !(data.archived && role === 'student') && ((!!board && board.can !== 'view') || (!board && (role === 'teacher' || ['offen', 'begonnen'].includes(status))));
   // Präsentieren (Lehrkraft) bzw. Folgen (Schüler)
   let question = null; // offene Frage des Schülers (Frage-Knopf)
   async function toggleQuestion() {

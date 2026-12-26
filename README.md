@@ -301,6 +301,34 @@ mit der Korrektur-Ebene. Schüler tippen im Blatt auf **✋ Frage** (optional mi
 sofort „✋ Olena · TAI11 · Dateisysteme“, im Live-Blick steht die Kachel vorne und rot, auf der Startseite im Cockpit.
 „erledigt“ nimmt die Frage zurück, der Schüler bekommt einen Hinweis.
 
+### Unterricht: Timer, Blitzumfrage, Zufall, Gruppen
+
+Reiter **Unterricht** in jeder Klasse (Lehrkräfte):
+
+- **Timer:** 3–45 Minuten oder eigene Zeit, mit Beschriftung. „🖥 Beamer“ zeigt ihn groß im Vollbild (letzte Minute gelb,
+  danach „Zeit ist um“). Die Schüler sehen die Restzeit unten links auf ihrem Gerät. Anhalten, +1/+5 min, Stopp. Läuft eine
+  Prüfung, kann der Timer sie bei 0 automatisch einsammeln.
+- **Blitzumfrage:** Daumen (👍 🤷 👎), Ampel, eigene Antworten (2–6) oder „ein Wort“ (Wortwolke). Die Frage erscheint sofort
+  auf allen Schülergeräten, geantwortet wird anonym. Ergebnis live, auf Wunsch am Beamer und für die Schüler.
+- **Zufällig aufrufen:** niemand kommt doppelt dran, bis alle einmal dran waren; Anwesenheit abhaken. Auch am Beamer.
+- **Gruppen auslosen:** nach Gruppengröße oder Anzahl, am Beamer zeigen, auf Knopfdruck je Gruppe eine gemeinsame Seite
+  anlegen (leer oder mit einem Arbeitsblatt), die nur die Gruppe und die Lehrkräfte sehen.
+
+### Lernstand
+
+Reiter **Lernstand**: je Schüler und Lernfeld (oberste Ordnerebene) der Anteil der erreichten Punkte aus Selbstkontrolle,
+Webapps und Prüfungen, dazu Abgaben und gelernte Lernkarten, farbig wie eine Ampel, mit Klassendurchschnitt. Schüler
+sehen dort ihren eigenen Stand als Balken mit dem Durchschnitt der Klasse.
+
+### Schuljahreswechsel
+
+**Konto → Schuljahreswechsel** (Lehrkräfte): je Klasse „hochstufen“ (z. B. IT10A → IT11A, neues Schuljahr) oder „Ausbildung
+beendet – archivieren“. Hochstufen legt die neue Klasse mit denselben Schülern und Lehrkräften an; sie bekommt das Material
+aus dem passenden Ordner. Die alte Klasse wird zum Archiv („IT10A (2026/27)“): Schüler sehen ihr Heft weiter, aber nur zum
+Lesen; auf der Startseite steht es unter „📦 Archiv“. Der alte Name ist danach frei für den nächsten Jahrgang – deshalb von
+oben nach unten vorgehen (erst die Abschlussklassen). Im Archiv: **⤓ Alle Hefte als ZIP** (je Schüler eine PDF) und
+„Wieder aktivieren“.
+
 ### HTML-Arbeitsblätter (mit Claude erstellt)
 
 Eine `.html`-Datei mit A4-Seiten (`<section class="page">`) wird wie ein PDF-Blatt eingelesen. Gotenberg (Chromium)

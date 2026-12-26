@@ -5,6 +5,7 @@ import * as pushc from './push.js';
 import { decksView, viewCards, editDeck } from './cards-ui.js';
 import { viewLive } from './live-ui.js';
 import { weatherBox, webSearch } from './weather.js';
+import { watchClassroom, stopClassroom, toolsView, progressView, schoolYearView } from './classroom-ui.js';
 import { openScanner, uploadScan, fitOnPage } from './scan.js';
 
 const $app = document.getElementById('app');
@@ -98,6 +99,7 @@ function renderUser() {
         await pushc.disable(api).catch(() => {});
         presentSource?.close();
         presentSource = null;
+        stopClassroom();
         questionSource?.close();
         questionSource = null;
         questionItems = [];
@@ -659,6 +661,7 @@ async function viewHome() {
               c.toCorrect ? h('span', { class: 'badge abgegeben' }, `${c.toCorrect} zu korrigieren`) : null));
         }))
         : h('p', { class: 'empty' }, isTeacher ? 'Noch keine Klassen. Lege unten die erste an.' : 'Du bist noch in keiner Klasse.'),
+      d.archived?.length ? h('p', { class: 'muted small', style: 'margin:.7rem 0 0' }, '📦 Archiv: ', ...d.archived.flatMap((c, i) => [i ? ' · ' : '', h('a', { href: `#/klasse/${c.id}` }, c.name)])) : null,
     ],
   });
 
@@ -924,7 +927,8 @@ function credTable(rows) {
 
 function classTabs(cls, active, teacher) {
   const tabs = [['heft', teacher ? 'Notizbuch' : 'Mein Heft']];
-  tabs.push(['karten', 'Lernkarten']);
+  tabs.push(['karten', 'Lernkarten'], ['lernstand', 'Lernstand']);
+  if (teacher && !cls.archived) tabs.splice(1, 0, ['unterricht', 'Unterricht']);
   if (teacher) tabs.push(['status', 'Statusmatrix'], ['mitglieder', 'Mitglieder'], ['material', 'Material']);
   return h('nav', { class: 'tabs' }, tabs.map(([k, l]) => h('a', { href: `#/klasse/${cls.id}/${k}`, class: k === active ? 'active' : '' }, l)));
 }
@@ -965,8 +969,11 @@ async function viewClass(id, tab = 'heft') {
   const cls = nb.class;
   crumbs({ label: cls.name, href: `#/klasse/${cls.id}` });
   const head = [h('h1', {}, cls.name, cls.schoolYear ? h('span', { class: 'muted', style: 'font-weight:400' }, ` · ${cls.schoolYear}`) : null), classTabs(cls, tab, nb.teacher)];
+  if (cls.archived) head.push(h('div', { class: 'banner info', style: 'margin-bottom:1rem;border-radius:6px' }, '📦 Archiv – dieses Heft ist aus einem früheren Schuljahr und nur noch zum Lesen.'));
 
   if (tab === 'status' && nb.teacher) return $app.replaceChildren(...head, await matrixView(cls));
+  if (tab === 'unterricht' && nb.teacher) return $app.replaceChildren(...head, await toolsView(cls, { h, api, toast }));
+  if (tab === 'lernstand' && !cls.examRunning) return $app.replaceChildren(...head, await progressView(cls, { h, api }));
   if (tab === 'karten' && !cls.examRunning) return $app.replaceChildren(...head, await decksView(cls, { api, h, toast }));
   if (tab === 'mitglieder' && nb.teacher) return $app.replaceChildren(...head, await membersView(cls));
   if (tab === 'material' && nb.teacher) return $app.replaceChildren(...head, await materialView(cls));
@@ -1542,7 +1549,11 @@ async function viewSettings() {
   h('label', {}, 'Neues Passwort (mind. 8 Zeichen)'), h('input', { name: 'n', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }),
   h('label', {}, 'Neues Passwort wiederholen'), h('input', { name: 'w', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }),
   h('div', { style: 'margin-top:1rem' }, h('button', { class: 'primary' }, 'Ändern')), msg);
-  $app.replaceChildren(h('div', { class: 'settings' }, f, pushCard(), me.role === 'admin' ? backupCard() : ''));
+  $app.replaceChildren(h('div', { class: 'settings' }, f, pushCard(),
+    me.role !== 'student' ? h('section', { class: 'card', style: 'max-width:420px' }, h('h2', { style: 'margin-top:0;font-size:1.1rem' }, '📅 Schuljahreswechsel'),
+      h('p', { class: 'small muted' }, 'Klassen hochstufen (z. B. IT10A → IT11A), alte Hefte archivieren, alle Hefte einer Klasse als ZIP.'),
+      h('a', { class: 'btn', href: '#/schuljahr' }, 'Zum Schuljahreswechsel')) : '',
+    me.role === 'admin' ? backupCard() : ''));
 }
 
 // Benachrichtigungen (je Gerät einschalten, Arten für das ganze Konto)
@@ -1631,7 +1642,10 @@ async function route() {
     }
   }
   renderUser();
-  if (me) watchPresentations();
+  if (me) {
+    watchPresentations();
+    watchClassroom({ h, api, toast, me });
+  }
   const parts = hash.slice(2).split('/');
   try {
     if (parts[0] === 'login') return viewLogin();
@@ -1656,6 +1670,7 @@ async function route() {
     }
     if (parts[0] === 'karten') return parts[2] === 'bearbeiten' ? await editDeck(parts[1], { api, h, toast, crumbs, $app }) : await viewCards(parts[1], { api, h, toast, crumbs, $app });
     if (parts[0] === 'einstellungen') return await viewSettings();
+    if (parts[0] === 'schuljahr') return await schoolYearView({ h, api, toast, crumbs, $app });
     if (parts[0] === 'suche') return await viewSearch(decodeURIComponent(parts.slice(1).join('/') || ''));
     return await viewHome();
   } catch (x) {
