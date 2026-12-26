@@ -5,6 +5,7 @@
 import * as offline from './offline.js';
 import { feedbackPanel } from './feedback-ui.js';
 import { mergeLayer } from './merge.js';
+import { recognizeShape, snapLine } from './shapes.js';
 
 const DEFAULT_NOTES = 240; // Startbreite der Notizfläche in Punkten
 const GROW_STEP = 300;
@@ -94,7 +95,7 @@ function normalizeLayer(layer, n) {
   return l;
 }
 
-function tracePath(ctx, pts, scale) {
+function tracePath(ctx, pts, scale, poly = false) {
   const n = pts.length / 2;
   ctx.beginPath();
   if (n === 1) {
@@ -103,6 +104,11 @@ function tracePath(ctx, pts, scale) {
     return;
   }
   ctx.moveTo(pts[0] * scale, pts[1] * scale);
+  if (poly) {
+    // erkannte Form: gerade Kanten, spitze Ecken
+    for (let i = 1; i < n; i++) ctx.lineTo(pts[i * 2] * scale, pts[i * 2 + 1] * scale);
+    return;
+  }
   for (let i = 1; i < n - 1; i++) {
     const x = pts[i * 2], y = pts[i * 2 + 1];
     const mx = (x + pts[i * 2 + 2]) / 2, my = (y + pts[i * 2 + 3]) / 2;
@@ -118,7 +124,7 @@ function drawStroke(ctx, s, scale) {
   ctx.lineWidth = Math.max(0.5, s.w * scale);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  tracePath(ctx, s.pts, scale);
+  tracePath(ctx, s.pts, scale, s.k === 'poly');
   ctx.stroke();
   ctx.restore();
 }
@@ -265,6 +271,11 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
   };
 
   let tool = 'pen';
+  // Formerkennung an/aus (gemerkt je Gerät)
+  let shapesOn = true;
+  try {
+    shapesOn = localStorage.getItem('heft.formen') !== '0';
+  } catch {}
   let color = palette[0];
   let penWidth = 1.6;
   let scale = 1;
@@ -542,6 +553,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
   function undo() {
     if (!undoStack.length || !editable()) return;
     selection = null;
+    renderSelMenu();
     layers[active] = normalizeLayer(JSON.parse(undoStack.pop()), pages.length);
     buildPages();
     scheduleSave();
@@ -636,12 +648,34 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       groups.push(h('div', { class: 'group' },
         palette.map((c) => h('button', {
           class: 'swatch' + (c === color ? ' on' : ''), style: `background:${c}`, title: 'Farbe',
-          onclick: () => { color = c; if (tool === 'eraser' || tool === 'hand') tool = 'pen'; renderToolbar(); },
+          onclick: () => {
+            color = c;
+            if (selection) {
+              // Auswahl umfärben
+              pushUndo();
+              for (const st of selection.strokes) if ((st.a ?? 1) >= 1) st.c = c;
+              for (const t of selection.texts) t.c = c;
+              redrawInk(selection.page);
+              renderTexts(selection.page);
+              drawSelection();
+              scheduleSave();
+              return renderToolbar();
+            }
+            if (tool === 'eraser' || tool === 'hand') tool = 'pen';
+            renderToolbar();
+          },
         })),
         h('select', { title: 'Strichstärke', onchange: (e) => (penWidth = Number(e.target.value)) },
           [[1, 'dünn'], [1.6, 'normal'], [3, 'dick']].map(([v, l]) => h('option', { value: v, selected: v === penWidth }, l))),
+        h('button', { class: shapesOn ? 'on' : '', title: shapesOn ? 'Formerkennung an: nach dem Zeichnen kurz halten → gerade Linie, Kreis, Rechteck … (tippen zum Ausschalten)' : 'Formerkennung aus (tippen zum Einschalten)',
+          onclick: () => {
+            shapesOn = !shapesOn;
+            try { localStorage.setItem('heft.formen', shapesOn ? '1' : '0'); } catch {}
+            toast(shapesOn ? 'Formerkennung an: nach dem Zeichnen kurz halten.' : 'Formerkennung aus.');
+            renderToolbar();
+          } }, '◯△'),
         h('button', { title: 'Rückgängig (Strg+Z)', onclick: undo }, '↶'),
-        selection ? h('button', { title: 'Markierte Schrift löschen (Entf)', onclick: deleteSelection }, '🗑️ Auswahl') : null));
+        readClip() ? h('button', { title: 'Kopiertes einfügen (Strg+V)', onclick: pasteClip }, '⎀ Einfügen') : null));
       const instrBtn = (type, label, title) => h('button', { class: instr?.type === type ? 'on' : '', title, onclick: () => placeInstrument(type) }, label);
       groups.push(h('div', { class: 'group' },
         instrBtn('geo', '📐', 'Geodreieck – Finger oder Maus: verschieben, zwei Finger oder Mausrad: drehen. Mit dem Stift an der Kante entlang wird der Strich gerade.'),
@@ -1219,7 +1253,14 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     const t = e.target;
     const typing = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
     const item = [...(e.clipboardData?.items || [])].find((it) => it.kind === 'file' && it.type.startsWith('image/'));
-    if (!item) return;
+    if (!item) {
+      // eigene Ablage (Kopieren im Heft)
+      if (!typing && readClip()) {
+        e.preventDefault();
+        pasteClip();
+      }
+      return;
+    }
     if (typing && e.clipboardData.getData('text')) return;
     e.preventDefault();
     insertImage(item.getAsFile());
@@ -1400,12 +1441,162 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     return { x1: x1 - 6, y1: y1 - 6, x2: x2 + 6, y2: y2 + 6 };
   }
 
-  // Einzelnes Bild markiert: Anfasser unten rechts zum Vergrößern/Verkleinern
+  // Anfasser unten rechts: vergrößern/verkleinern (Seitenverhältnis bleibt)
   function resizeHandle() {
-    if (!selection || selection.strokes.length || selection.texts.length || (selection.images || []).length !== 1) return null;
+    if (!selection) return null;
     const b = selectionBox();
     const r = 9 / scale + 4;
     return { x: b.x2, y: b.y2, r };
+  }
+  // Anfasser oben in der Mitte: drehen (nur Striche)
+  function rotateHandle() {
+    if (!selection || !selection.strokes.length || selection.texts.length || (selection.images || []).length) return null;
+    const b = selectionBox();
+    return { x: (b.x1 + b.x2) / 2, y: b.y1 - 22 / scale, r: 9 / scale + 4 };
+  }
+  // Zustand bei Beginn von Vergrößern/Drehen (immer vom Ausgangszustand aus rechnen)
+  function selSnapshot() {
+    return {
+      box: selectionBox(),
+      strokes: selection.strokes.map((st) => ({ pts: st.pts.slice(), w: st.w })),
+      texts: selection.texts.map((t) => ({ x: t.x, y: t.y, s: t.s || 12 })),
+      images: (selection.images || []).map((im) => ({ x: im.x, y: im.y, w: im.w, h: im.h })),
+    };
+  }
+  function applyScale(snap, f) {
+    const ax = snap.box.x1 + 6, ay = snap.box.y1 + 6;
+    const sc = (v, a) => Math.round((a + (v - a) * f) * 10) / 10;
+    selection.strokes.forEach((st, k) => {
+      const o = snap.strokes[k];
+      st.pts = o.pts.map((v, j) => sc(v, j % 2 ? ay : ax));
+      st.w = Math.max(0.4, Math.round(o.w * Math.sqrt(f) * 100) / 100);
+    });
+    selection.texts.forEach((t, k) => {
+      const o = snap.texts[k];
+      t.x = sc(o.x, ax);
+      t.y = sc(o.y, ay);
+      t.s = Math.max(6, Math.min(96, Math.round(o.s * f * 10) / 10));
+    });
+    (selection.images || []).forEach((im, k) => {
+      const o = snap.images[k];
+      im.x = sc(o.x, ax);
+      im.y = sc(o.y, ay);
+      im.w = Math.max(12, Math.round(o.w * f * 10) / 10);
+      im.h = Math.max(12, Math.round(o.h * f * 10) / 10);
+    });
+  }
+  function applyRotation(snap, a) {
+    const cx = (snap.box.x1 + snap.box.x2) / 2, cy = (snap.box.y1 + snap.box.y2) / 2;
+    const c = Math.cos(a), sn = Math.sin(a);
+    selection.strokes.forEach((st, k) => {
+      const o = snap.strokes[k].pts;
+      const out = new Array(o.length);
+      for (let j = 0; j < o.length; j += 2) {
+        const dx = o[j] - cx, dy = o[j + 1] - cy;
+        out[j] = Math.round((cx + dx * c - dy * sn) * 10) / 10;
+        out[j + 1] = Math.round((cy + dx * sn + dy * c) * 10) / 10;
+      }
+      st.pts = out;
+    });
+  }
+
+  // ---------- Auswahl: Kopieren, Ausschneiden, Duplizieren, Einfügen ----------
+  const CLIP_KEY = 'heft-ablage';
+  const clipItems = () => ({
+    strokes: clone(selection.strokes),
+    texts: clone(selection.texts),
+    images: clone(selection.images || []),
+  });
+  function readClip() {
+    try {
+      return JSON.parse(localStorage.getItem(CLIP_KEY) || 'null');
+    } catch {
+      return null;
+    }
+  }
+  function copySelection(quiet = false) {
+    if (!selection) return;
+    try {
+      localStorage.setItem(CLIP_KEY, JSON.stringify({ ...clipItems(), page: selection.page, from: copyId }));
+    } catch {
+      return toast('Kopieren ging nicht (Speicher voll?).', true);
+    }
+    if (!quiet) toast('Kopiert – auf jeder Seite und in jedem Blatt mit „Einfügen“ einsetzen.');
+    renderToolbar();
+  }
+  function cutSelection() {
+    copySelection(true);
+    deleteSelection();
+    toast('Ausgeschnitten – mit „Einfügen“ wieder einsetzen.');
+  }
+  // Objekte als neue Kopien auf eine Seite legen und markieren
+  function placeItems(items, page, dx, dy) {
+    if (!editable()) return;
+    pushUndo();
+    clearSelection();
+    const pg = layers[active].pages[page];
+    const mv = (v, d) => Math.round((v + d) * 10) / 10;
+    const strokes = (items.strokes || []).map((st) => ({ ...st, id: rid(), pts: st.pts.map((v, j) => mv(v, j % 2 ? dy : dx)) }));
+    const texts = (items.texts || []).map((t) => ({ ...t, id: rid(), x: mv(t.x, dx), y: mv(t.y, dy) }));
+    const images = (items.images || []).map((im) => ({ ...im, id: rid(), x: mv(im.x, dx), y: mv(im.y, dy) }));
+    pg.strokes.push(...strokes);
+    pg.texts.push(...texts);
+    pg.images.push(...images);
+    tool = 'lasso';
+    selection = { page, strokes, texts, images };
+    redrawInk(page);
+    renderTexts(page);
+    renderImages(page);
+    maybeGrow(page, selectionBox().x2);
+    drawSelection();
+    renderToolbar();
+    scheduleSave();
+  }
+  function duplicateSelection() {
+    if (!selection) return;
+    placeItems(clipItems(), selection.page, 14, 14);
+  }
+  function pasteClip() {
+    const c = readClip();
+    if (!c || !editable()) return false;
+    const spot = visibleSpot();
+    const page = spot.page;
+    // gleiche Stelle wie das Original; auf derselben Seite leicht versetzt, damit man die Kopie sieht
+    let dx = 0, dy = 0;
+    if (c.from === copyId && c.page === page) dx = dy = 14;
+    else {
+      // liegt die Stelle nicht im sichtbaren Bereich: in die Mitte des Sichtbaren
+      const tmpSel = selection;
+      selection = { page, strokes: c.strokes || [], texts: c.texts || [], images: c.images || [] };
+      const b = selectionBox();
+      selection = tmpSel;
+      const view = $pages.getBoundingClientRect();
+      const r = pageEls[page].wrap.getBoundingClientRect();
+      const top = (Math.max(r.top, view.top) - r.top) / scale, bottom = (Math.min(r.bottom, view.bottom) - r.top) / scale;
+      if (b.y1 < top || b.y2 > bottom || b.x2 > pages[page].w + notesWidth(page)) {
+        dx = spot.cx - (b.x1 + b.x2) / 2;
+        dy = spot.cy - (b.y1 + b.y2) / 2;
+      }
+    }
+    placeItems(c, page, dx, dy);
+    return true;
+  }
+  // Kleines Menü über der Auswahl
+  function renderSelMenu() {
+    for (const el of pageEls) el?.wrap.querySelector('.selmenu')?.remove();
+    if (!selection || !editable() || !pageEls[selection.page]) return;
+    const b = selectionBox();
+    const btn = (label, title, fn) => h('button', { title, onpointerdown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); fn(); } }, label);
+    // über der Auswahl (oberhalb des Dreh-Anfassers), sonst darunter
+    let top = b.y1 * scale - 46 - (rotateHandle() ? 30 : 0);
+    if (top < 0) top = b.y2 * scale + 14;
+    const menu = h('div', { class: 'selmenu', style: `left:${Math.max(0, b.x1 * scale)}px;top:${top}px` },
+      btn('Kopieren', 'Kopieren (Strg+C)', () => copySelection()),
+      btn('Ausschneiden', 'Ausschneiden (Strg+X)', cutSelection),
+      btn('Duplizieren', 'Duplizieren (Strg+D)', duplicateSelection),
+      typeof saveSticker === 'function' ? btn('★ Sticker', 'Als eigenen Sticker speichern', () => saveSticker()) : null,
+      btn('🗑', 'Löschen (Entf)', deleteSelection));
+    pageEls[selection.page].wrap.append(menu);
   }
 
   function drawSelection() {
@@ -1420,25 +1611,45 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     ctx.setLineDash([6, 4]);
     ctx.fillRect(b.x1 * scale, b.y1 * scale, (b.x2 - b.x1) * scale, (b.y2 - b.y1) * scale);
     ctx.strokeRect(b.x1 * scale, b.y1 * scale, (b.x2 - b.x1) * scale, (b.y2 - b.y1) * scale);
-    const hd = resizeHandle();
-    if (hd) {
+    const dot = (hd, fill) => {
       ctx.setLineDash([]);
-      ctx.fillStyle = '#004494';
+      ctx.fillStyle = fill;
       ctx.beginPath();
       ctx.arc(hd.x * scale, hd.y * scale, 8, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 2;
       ctx.stroke();
+    };
+    const hd = resizeHandle();
+    if (hd) dot(hd, '#004494');
+    const rh = rotateHandle();
+    if (rh) {
+      ctx.setLineDash([]);
+      ctx.strokeStyle = '#004494';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(rh.x * scale, b.y1 * scale);
+      ctx.lineTo(rh.x * scale, rh.y * scale);
+      ctx.stroke();
+      dot(rh, '#D10019');
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('↻', rh.x * scale, rh.y * scale + 0.5);
     }
     ctx.restore();
+    if (!selMenuHidden) renderSelMenu();
   }
+  let selMenuHidden = false;
 
   function clearSelection() {
     if (!selection) return;
     const el = pageEls[selection.page];
     if (el) el.live.getContext('2d').clearRect(0, 0, 1e5, 1e5);
     selection = null;
+    renderSelMenu();
     renderToolbar();
   }
 
@@ -1480,6 +1691,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     let last = null;
     let scrollStart = null;
     let lassoPts = [];
+    let xform = null; // Ausgangszustand beim Vergrößern/Drehen
 
     const pos = (e) => {
       const r = canvas.getBoundingClientRect();
@@ -1596,10 +1808,24 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       }
       if (tool === 'lasso') {
         canvas.setPointerCapture(e.pointerId);
+        const rh = selection && selection.page === i ? rotateHandle() : null;
+        if (rh && Math.hypot(x - rh.x, y - rh.y) <= rh.r + 6 / scale) {
+          pushUndo();
+          mode = 'rotate';
+          xform = selSnapshot();
+          const b = xform.box;
+          xform.a0 = Math.atan2(y - (b.y1 + b.y2) / 2, x - (b.x1 + b.x2) / 2);
+          selMenuHidden = true;
+          renderSelMenu();
+          return;
+        }
         const hd = selection && selection.page === i ? resizeHandle() : null;
         if (hd && Math.hypot(x - hd.x, y - hd.y) <= hd.r + 6 / scale) {
           pushUndo();
           mode = 'resize';
+          xform = selSnapshot();
+          selMenuHidden = true;
+          renderSelMenu();
           return;
         }
         if (selection && selection.page === i) {
@@ -1608,6 +1834,8 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
             pushUndo();
             mode = 'move';
             last = [x, y];
+            selMenuHidden = true;
+            renderSelMenu();
             return;
           }
         }
@@ -1641,8 +1869,33 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       const style = tool === 'marker' ? MARKER : { c: color, w: penWidth, a: 1 };
       stroke = { id: rid(), c: style.c, w: style.w, a: style.a, pts: [Math.round(x * 10) / 10, Math.round(y * 10) / 10] };
       last = [x, y];
+      armHold(x, y);
       drawLive();
     });
+
+    // Formerkennung: beim Zeichnen kurz still halten
+    let hold = null;
+    function armHold(x, y) {
+      clearTimeout(hold?.timer);
+      hold = { x, y, timer: setTimeout(shapeIt, 550) };
+    }
+    function shapeIt() {
+      if (mode !== 'draw' || !stroke || stroke.shape || !shapesOn) return;
+      const r = recognizeShape(stroke.pts, { lineOnly: tool === 'marker' });
+      if (!r) return;
+      stroke.pts = r.pts;
+      if (r.k) stroke.k = r.k;
+      stroke.shape = r.type;
+      drawLive();
+      // kurzer Hinweis, dass die Form erkannt wurde
+      const ctx = pageEls[i].live.getContext('2d');
+      ctx.save();
+      ctx.font = '600 12px Calibri, Arial, sans-serif';
+      ctx.fillStyle = '#004494';
+      const lbl = { line: 'Linie', rect: 'Rechteck', triangle: 'Dreieck', polygon: 'Vieleck', circle: 'Kreis', ellipse: 'Ellipse', polyline: 'Linienzug' }[r.type];
+      ctx.fillText(`✓ ${lbl}`, r.pts[r.pts.length - 2] * scale + 10, r.pts[r.pts.length - 1] * scale - 10);
+      ctx.restore();
+    }
 
     canvas.addEventListener('pointermove', (e) => {
       if (!mode && e.pointerType === 'mouse' && !e.buttons) {
@@ -1780,14 +2033,37 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         return;
       }
       if (mode === 'resize') {
-        const [x] = pos(e);
-        const im = selection.images[0];
-        const ratio = im.h / im.w;
-        const nw = Math.max(24, Math.round((x - im.x) * 10) / 10);
-        im.w = nw;
-        im.h = Math.round(nw * ratio * 10) / 10;
-        renderImages(i);
+        const [x, y] = pos(e);
+        const b = xform.box;
+        const w0 = b.x2 - b.x1 - 12, h0 = b.y2 - b.y1 - 12;
+        const f = Math.max(0.15, Math.min(8, Math.max((x - b.x1 - 6) / (w0 || 1), (y - b.y1 - 6) / (h0 || 1))));
+        applyScale(xform, f);
+        redrawInk(i);
+        if (selection.texts.length) renderTexts(i);
+        if ((selection.images || []).length) renderImages(i);
         drawSelection();
+        return;
+      }
+      if (mode === 'rotate') {
+        const [x, y] = pos(e);
+        const b = xform.box;
+        let a = Math.atan2(y - (b.y1 + b.y2) / 2, x - (b.x1 + b.x2) / 2) - xform.a0;
+        // in 15°-Schritten einrasten, wenn nah dran
+        const d = (a * 180) / Math.PI;
+        const sn = Math.round(d / 15) * 15;
+        if (Math.abs(d - sn) < 3) a = (sn * Math.PI) / 180;
+        applyRotation(xform, a);
+        redrawInk(i);
+        drawSelection();
+        return;
+      }
+      if (mode === 'draw' && stroke.shape) {
+        // erkannte Linie: Endpunkt folgt dem Stift (rastet bei 0°, 45°, 90° ein); andere Formen bleiben stehen
+        if (stroke.shape === 'line') {
+          const [x, y] = pos(e);
+          stroke.pts = snapLine(stroke.pts[0], stroke.pts[1], x, y);
+          drawLive();
+        }
         return;
       }
       const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
@@ -1800,6 +2076,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         if (Math.hypot(x - last[0], y - last[1]) < 0.6) continue;
         stroke.pts.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10);
         last = [x, y];
+        if (mode === 'draw' && hold && Math.hypot(x - hold.x, y - hold.y) > 2.5 / scale + 1) armHold(x, y);
       }
       if (mode === 'draw') drawLive();
     });
@@ -1843,7 +2120,10 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         pendingFocus = null;
         if (document.activeElement !== ta) ta.focus({ preventScroll: true });
       }
+      clearTimeout(hold?.timer);
+      hold = null;
       if (mode === 'draw' && stroke) {
+        delete stroke.shape;
         layers[active].pages[i].strokes.push(stroke);
         let maxX = 0;
         for (let k = 0; k < stroke.pts.length; k += 2) maxX = Math.max(maxX, stroke.pts[k]);
@@ -1879,7 +2159,9 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
           renderToolbar();
         }
         lassoPts = [];
-      } else if (mode === 'move' || mode === 'resize') {
+      } else if (mode === 'move' || mode === 'resize' || mode === 'rotate') {
+        xform = null;
+        selMenuHidden = false;
         maybeGrow(i, selectionBox().x2);
         drawSelection();
         scheduleSave();
@@ -1938,6 +2220,13 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       return;
     }
     if (e.key === 'Escape') clearSelection();
+    const typing = e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement;
+    if ((e.ctrlKey || e.metaKey) && !typing && selection) {
+      const k = e.key.toLowerCase();
+      if (k === 'c') { e.preventDefault(); copySelection(); return; }
+      if (k === 'x') { e.preventDefault(); cutSelection(); return; }
+      if (k === 'd') { e.preventDefault(); duplicateSelection(); return; }
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !(e.target instanceof HTMLTextAreaElement)) {
       e.preventDefault();
       undo();

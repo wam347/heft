@@ -20,12 +20,14 @@ function hexToRgb(hex) {
   return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
 }
 
-function strokeToSvgPath(pts) {
+function strokeToSvgPath(pts, poly = false) {
   if (!pts || pts.length < 2) return null;
   const p = [];
   for (let i = 0; i < pts.length; i += 2) p.push([pts[i], pts[i + 1]]);
   if (p.length === 1) return `M ${p[0][0]} ${p[0][1]} L ${p[0][0] + 0.1} ${p[0][1] + 0.1}`;
   let d = `M ${p[0][0]} ${p[0][1]}`;
+  // erkannte Formen: gerade Kanten
+  if (poly) return d + p.slice(1).map(([x, y]) => ` L ${x} ${y}`).join('');
   for (let i = 1; i < p.length - 1; i++) {
     const mx = (p[i][0] + p[i + 1][0]) / 2;
     const my = (p[i][1] + p[i + 1][1]) / 2;
@@ -102,7 +104,7 @@ function drawLayer(page, pl, pageH, font, imgs) {
     if (e) page.drawImage(e, { x: im.x, y: pageH - im.y - im.h, width: im.w, height: im.h });
   }
   for (const s of pl.strokes || []) {
-    const d = strokeToSvgPath(s.pts);
+    const d = strokeToSvgPath(s.pts, s.k === 'poly');
     if (!d) continue;
     page.drawSvgPath(d, {
       x: 0,

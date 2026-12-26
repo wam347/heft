@@ -452,3 +452,8 @@ label.chk input { width: auto; margin: 0; }
 .results .hits .mine { flex: none; color: var(--jbs-rot); }
 button.linkish { border: 0; background: none; color: var(--jbs-blau); padding: .2rem .4rem; min-width: 0; font-size: .85rem; }
 .page.flash, .flash { outline: 3px solid var(--jbs-rot); outline-offset: 2px; transition: outline-color 1s; }
+
+/* ---------- Auswahl-Menü (Lasso) ---------- */
+.selmenu { position: absolute; z-index: 8; display: flex; gap: 2px; background: #3E3D40; border-radius: 9px; padding: 3px; box-shadow: 0 3px 10px rgba(0,0,0,.25); white-space: nowrap; }
+.selmenu button { background: transparent; color: #fff; border: 0; font-size: .85rem; padding: .35rem .6rem; min-width: 0; border-radius: 6px; }
+.selmenu button:hover { background: rgba(255,255,255,.15); }
