@@ -373,7 +373,7 @@ api.post('/classes/:id/blank', auth.requireUser, (req, res) => {
   if (!cls) return;
   const member = db.prepare("SELECT 1 FROM memberships WHERE class_id = ? AND user_id = ? AND role = 'student'").get(cls.id, req.user.id);
   if (!member) return bad(res, 403, 'Nur Schüler haben ein eigenes Heft.');
-  const template = ['kariert', 'liniert', 'blanko'].includes(req.body?.template) ? req.body.template : 'kariert';
+  const template = ['kariert', 'liniert', 'blanko', 'punktiert', 'millimeter', 'cornell', 'isometrisch'].includes(req.body?.template) ? req.body.template : 'kariert';
   const title = String(req.body?.title || '').trim().slice(0, 80) || `Notizen ${new Date().toLocaleDateString('de-DE')}`;
   let sec = db.prepare("SELECT * FROM sections WHERE class_id = ? AND folder = '__eigene__'").get(cls.id);
   if (!sec) {

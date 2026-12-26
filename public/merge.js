@@ -43,12 +43,21 @@ export function mergeLayer(base, mine, theirs) {
   for (const k of B.keys()) if (!M.has(k)) result.delete(k); // auf diesem Gerät gelöscht
 
   const nPages = Math.max(mine.pages?.length || 0, theirs.pages?.length || 0, 1);
-  const pages = Array.from({ length: nPages }, (_, i) => ({
-    strokes: [],
-    texts: [],
-    images: [],
-    nw: Math.max(Number(mine.pages?.[i]?.nw) || 0, Number(theirs.pages?.[i]?.nw) || 0),
-  }));
+  // Seiteneigenschaften (Vorlage, Lesezeichen): hier geändert → meins, sonst der Serverstand
+  const prop = (i, k) => (same(mine.pages?.[i]?.[k], base.pages?.[i]?.[k]) ? theirs.pages?.[i]?.[k] : mine.pages?.[i]?.[k]);
+  const pages = Array.from({ length: nPages }, (_, i) => {
+    const p = {
+      strokes: [],
+      texts: [],
+      images: [],
+      nw: Math.max(Number(mine.pages?.[i]?.nw) || 0, Number(theirs.pages?.[i]?.nw) || 0),
+    };
+    for (const k of ['tpl', 'bm']) {
+      const v = prop(i, k);
+      if (v) p[k] = v;
+    }
+    return p;
+  });
   for (const it of result.values()) {
     const p = pages[Math.min(it.page, nPages - 1)];
     p[it.field].push(it.obj);

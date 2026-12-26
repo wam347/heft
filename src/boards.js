@@ -81,7 +81,11 @@ function layerOf(board) {
     if (it.kind === 's') p.strokes.push({ ...data, id: it.id });
     else if (it.kind === 't') p.texts.push({ ...data, id: it.id });
     else if (it.kind === 'i') p.images.push({ ...data, id: it.id });
-    else if (it.kind === 'm') p.nw = Number(data.nw) || 0;
+    else if (it.kind === 'm') {
+      p.nw = Number(data.nw) || 0;
+      if (data.tpl) p.tpl = data.tpl;
+      if (data.bm) p.bm = 1;
+    }
   }
   return { pages };
 }
@@ -152,7 +156,7 @@ function register(api) {
     if (!teacher && examRunning(classId)) return res.status(403).json({ error: 'Während der Prüfung ist das übrige Heft gesperrt.' });
     if (inArea && !teacher && classLocked(classId)) return res.status(403).json({ error: 'Die Lehrkraft hat den Zusammenarbeitsbereich gerade gesperrt.' });
     if (!inArea && teacher) return res.status(400).json({ error: 'Lehrkräfte legen Seiten im Zusammenarbeitsbereich an.' });
-    const template = ['kariert', 'liniert', 'blanko'].includes(req.body?.template) ? req.body.template : 'kariert';
+    const template = ['kariert', 'liniert', 'blanko', 'punktiert', 'millimeter', 'cornell', 'isometrisch'].includes(req.body?.template) ? req.body.template : 'kariert';
     let versionId = null;
     let title = String(req.body?.title || '').trim().slice(0, 80);
     // Arbeitsblatt aus der Bibliothek als Gruppenarbeitsseite (nur Lehrkräfte)

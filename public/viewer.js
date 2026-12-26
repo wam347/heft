@@ -409,7 +409,12 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         if (!im.id) im.id = rid();
         m.set(im.id, { page: i, kind: 'i', json: JSON.stringify(im) });
       }
-      if (p.nw) m.set(`nw:${i}`, { page: i, kind: 'm', json: JSON.stringify({ nw: p.nw }) });
+      if (p.nw || p.tpl || p.bm) {
+        const md = { nw: p.nw || 0 };
+        if (p.tpl) md.tpl = p.tpl;
+        if (p.bm) md.bm = 1;
+        m.set(`nw:${i}`, { page: i, kind: 'm', json: JSON.stringify(md) });
+      }
     });
     return m;
   }
@@ -421,7 +426,8 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     const cur = itemsOf(layers.student);
     const ops = [];
     for (const [id, it] of cur) {
-      if (synced.get(id)?.json !== it.json) ops.push({ id, page: it.page, kind: it.kind, data: JSON.parse(it.json) });
+      const was = synced.get(id);
+      if (was?.json !== it.json || was?.page !== it.page) ops.push({ id, page: it.page, kind: it.kind, data: JSON.parse(it.json) });
     }
     for (const [id, it] of synced) if (!cur.has(id)) ops.push({ id, page: it.page, kind: it.kind, deleted: true });
     if (!ops.length && syncedPages === pages.length) return;
@@ -456,7 +462,18 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         if (it.kind === 'm') {
           if (!it.deleted) {
             pg.nw = Number(it.data.nw) || 0;
-            synced.set(it.id, { page: it.page, kind: 'm', json: JSON.stringify({ nw: pg.nw }) });
+            if (it.data.tpl) pg.tpl = it.data.tpl;
+            else delete pg.tpl;
+            if (it.data.bm) pg.bm = 1;
+            else delete pg.bm;
+            const md = { nw: pg.nw };
+            if (pg.tpl) md.tpl = pg.tpl;
+            if (pg.bm) md.bm = 1;
+            synced.set(it.id, { page: it.page, kind: 'm', json: JSON.stringify(md) });
+            relayout = 'all';
+          } else {
+            delete pg.tpl;
+            delete pg.bm;
           }
           relayout = relayout || new Set();
           if (relayout !== 'all') relayout.add(it.page);
@@ -694,6 +711,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       }
     }
     groups.push(h('div', { class: 'group' },
+      h('button', { class: panel ? 'on' : '', title: 'Seitenübersicht: alle Seiten, Lesezeichen' + (canEditPages() ? ', umsortieren, Vorlage je Seite' : ''), onclick: () => (panel ? closeOverview() : openOverview()) }, '▦ Seiten'),
       h('button', { title: 'Kleiner', onclick: () => zoom(1 / 1.2) }, '−'),
       h('span', { class: 'small muted' }, `${Math.round(scale * 100)} %`),
       h('button', { title: 'Größer', onclick: () => zoom(1.2) }, '+')));
@@ -854,6 +872,149 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
   const rendered = new Map(); // Seite -> {scale, canvas}
   const pageEls = []; // {wrap, ink, live, texts}
 
+  // Papiervorlage je Seite (eigene Seiten: jede Seite kann eine andere haben)
+  const tplOf = (i) => layers.student.pages[i]?.tpl || data.sheet.template || 'blanko';
+  const tplVars = (sc) => `--g:${GRID * sc}px;--l:${24 * sc}px;--mm:${MM * sc}px`;
+  const canEditPages = () => isBlank && editable() && (role === 'student' || !!board);
+
+  // ---------- Seitenübersicht ----------
+  let panel = null;
+  function closeOverview() {
+    panel?.remove();
+    panel = null;
+    renderToolbar();
+  }
+  function toggleBookmark(i) {
+    const p = layers[active].pages[i];
+    if (p.bm) delete p.bm;
+    else p.bm = 1;
+    buildPages();
+    scheduleSave();
+    if (panel) openOverview(true);
+  }
+  function scrollToPage(i) {
+    if (pageEls[i]) $pages.scrollTop = pageEls[i].wrap.offsetTop - 8;
+  }
+  function movePage(i, j) {
+    if (j < 0 || j >= pages.length) return;
+    clearSelection();
+    for (const arr of [pages, layers.student.pages, layers.teacher.pages]) {
+      const [x] = arr.splice(i, 1);
+      arr.splice(j, 0, x);
+    }
+    buildPages();
+    scheduleSave();
+    openOverview(true);
+  }
+  function insertPage(after, tpl) {
+    clearSelection();
+    pages.splice(after + 1, 0, { w: 595.28, h: 841.89 });
+    const np = emptyPage();
+    if (tpl && tpl !== (data.sheet.template || 'blanko')) np.tpl = tpl;
+    layers.student.pages.splice(after + 1, 0, np);
+    layers.teacher.pages.splice(after + 1, 0, emptyPage());
+    buildPages();
+    scheduleSave();
+    openOverview(true);
+    setTimeout(() => scrollToPage(after + 1), 50);
+  }
+  function deletePage(i) {
+    if (pages.length <= 1) return toast('Die letzte Seite bleibt.', true);
+    const p = layers.student.pages[i];
+    const used = p.strokes.length + p.texts.length + p.images.length + (p.tapes?.length || 0);
+    if (used && !confirm(`Seite ${i + 1} mit allem darauf löschen?`)) return;
+    clearSelection();
+    for (const arr of [pages, layers.student.pages, layers.teacher.pages]) arr.splice(i, 1);
+    buildPages();
+    scheduleSave();
+    openOverview(true);
+  }
+  function setTemplate(i, tpl) {
+    const p = layers.student.pages[i];
+    if (tpl === (data.sheet.template || 'blanko')) delete p.tpl;
+    else p.tpl = tpl;
+    buildPages();
+    scheduleSave();
+    openOverview(true);
+  }
+  const TEMPLATES = [['kariert', 'kariert'], ['liniert', 'liniert'], ['punktiert', 'Punktraster'], ['millimeter', 'Millimeterpapier'], ['cornell', 'Cornell-Notizen'], ['isometrisch', 'isometrisch'], ['blanko', 'leer']];
+  const tplSelect = (value, onchange) => h('select', { title: 'Papiervorlage', onchange: (e) => onchange(e.target.value) },
+    TEMPLATES.map(([v, l]) => h('option', { value: v, selected: v === value }, l)));
+
+  async function thumb(i) {
+    const W = 120;
+    const sc = W / pages[i].w;
+    const H = Math.round(pages[i].h * sc);
+    const tw = h('div', { class: 'tw', style: `height:${H}px`, title: `Zu Seite ${i + 1}`, onclick: () => scrollToPage(i) });
+    if (pdfDoc) {
+      const c = h('canvas', { width: W * 2, height: H * 2, style: `width:${W}px;height:${H}px` });
+      tw.append(c);
+      pdfDoc.getPage(i + 1).then((pg) => pg.render({ canvasContext: c.getContext('2d'), viewport: pg.getViewport({ scale: sc * 2 }) }).promise).catch(() => {});
+    } else {
+      tw.append(h('div', { class: `tpl ${tplOf(i)}`, style: `width:${W}px;height:${H}px;${tplVars(sc)}` }));
+    }
+    const ink = h('canvas', {});
+    const ctx = sizeCanvas(ink, W, H);
+    for (const kind of ['student', 'teacher']) {
+      const p = layers[kind].pages[i];
+      for (const st of p.strokes) drawStroke(ctx, st, sc);
+      ctx.save();
+      for (const t of p.texts) {
+        ctx.fillStyle = t.c || '#1d2430';
+        ctx.font = `${Math.max(2, (t.s || 12) * sc)}px sans-serif`;
+        String(t.t || '').split('\n').forEach((line, k) => ctx.fillText(line, t.x * sc, (t.y + (t.s || 12) * (1 + k * 1.25)) * sc));
+      }
+      ctx.restore();
+      for (const tp of p.tapes || []) {
+        ctx.fillStyle = tp.c || '#8E97C7';
+        ctx.fillRect(tp.x * sc, tp.y * sc, tp.w * sc, tp.h * sc);
+      }
+    }
+    tw.append(ink);
+    return tw;
+  }
+
+  async function openOverview(keep = false) {
+    const scrollTop = keep && panel ? panel.querySelector('.plist').scrollTop : 0;
+    panel?.remove();
+    const current = (() => {
+      const top = $pages.scrollTop + $pages.clientHeight * 0.3;
+      let idx = 0;
+      pageEls.forEach((el, k) => { if (el.wrap.offsetTop <= top) idx = k; });
+      return idx;
+    })();
+    const onlyMarks = panel?._onlyMarks || false;
+    const list = h('div', { class: 'plist' });
+    panel = h('aside', { class: 'pagepanel', 'aria-label': 'Seitenübersicht' },
+      h('header', {}, h('h3', {}, `Seiten (${pages.length})`),
+        h('label', { class: 'chk small', style: 'margin:0' }, h('input', { type: 'checkbox', checked: onlyMarks, onchange: (e) => { panel._onlyMarks = e.target.checked; openOverview(true); } }), '★ nur Lesezeichen'),
+        h('button', { title: 'Schließen', onclick: closeOverview }, '×')),
+      list);
+    panel._onlyMarks = onlyMarks;
+    root.append(panel);
+    const edit = canEditPages();
+    for (let i = 0; i < pages.length; i++) {
+      const bm = !!layers[active].pages[i]?.bm;
+      if (onlyMarks && !bm) continue;
+      const side = h('div', { class: 'side' },
+        h('div', { class: 'row' }, h('span', { class: 'no' }, `Seite ${i + 1}`),
+          editable() ? h('button', { class: 'star' + (bm ? ' on' : ''), title: bm ? 'Lesezeichen entfernen' : 'Lesezeichen setzen', onclick: () => toggleBookmark(i) }, '★') : (bm ? h('span', { class: 'star on' }, '★') : null)));
+      if (edit) {
+        side.append(
+          h('div', { class: 'row' },
+            h('button', { title: 'Nach oben', disabled: i === 0, onclick: () => movePage(i, i - 1) }, '↑'),
+            h('button', { title: 'Nach unten', disabled: i === pages.length - 1, onclick: () => movePage(i, i + 1) }, '↓'),
+            h('button', { title: 'Neue Seite danach einfügen', onclick: () => insertPage(i, tplOf(i)) }, '＋'),
+            h('button', { title: 'Seite löschen', onclick: () => deletePage(i) }, '🗑')),
+          tplSelect(tplOf(i), (v) => setTemplate(i, v)));
+      }
+      list.append(h('div', { class: 'pthumb' + (i === current ? ' current' : '') }, await thumb(i), side));
+    }
+    if (onlyMarks && !list.children.length) list.append(h('p', { class: 'muted small' }, 'Noch keine Lesezeichen. Tippe in der Übersicht auf ☆ neben einer Seite.'));
+    list.scrollTop = scrollTop;
+    renderToolbar();
+  }
+
   function notesWidth(i) {
     return Math.max(DEFAULT_NOTES, layers.student.pages[i]?.nw || 0, layers.teacher.pages[i]?.nw || 0);
   }
@@ -930,10 +1091,9 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
             console.error(err);
           });
       } else {
-        const tpl = data.sheet.template || 'blanko';
-        const size = tpl === 'liniert' ? `100% ${24 * scale}px` : `${GRID * scale}px ${GRID * scale}px`;
-        wrap.append(h('div', { class: `tpl ${tpl}`, style: `width:${w * scale}px;height:${ph * scale}px;background-size:${size}` }));
+        wrap.append(h('div', { class: `tpl ${tplOf(i)}`, style: `width:${w * scale}px;height:${ph * scale}px;${tplVars(scale)}` }));
       }
+      if (layers[active].pages[i]?.bm) wrap.append(h('span', { class: 'bm', title: 'Lesezeichen' }, '★'));
       const notes = h('div', { class: 'notes', title: 'Notizfläche' });
       const notesLabel = h('span', { class: 'notes-label' }, 'Notizen');
       const imgs = h('div', { class: 'imgs' });
@@ -961,8 +1121,10 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         onclick: () => {
           pushUndo();
           pages.push({ w: 595.28, h: 841.89 });
+          const lastTpl = layers.student.pages[pages.length - 2]?.tpl;
           normalizeLayer(layers.student, pages.length);
           normalizeLayer(layers.teacher, pages.length);
+          if (lastTpl) layers.student.pages[pages.length - 1].tpl = lastTpl;
           buildPages();
           scheduleSave();
         },
@@ -2285,6 +2447,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     window.removeEventListener('online', onOnline);
     window.removeEventListener('beforeunload', beforeUnload);
     window.removeEventListener('keydown', onKey);
+    panel?.remove();
     window.removeEventListener('paste', onPaste);
     clearTimeout(retryTimer);
     if (dirty) await save();

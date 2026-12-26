@@ -73,6 +73,34 @@ function drawTemplate(page, template, x0, w, h) {
     for (let y = 14.17; y < h; y += 14.17) page.drawLine({ start: { x: x0, y }, end: { x: x0 + w, y }, thickness: 0.4, color: grey });
   } else if (template === 'liniert') {
     for (let y = h - 70; y > 40; y -= 24) page.drawLine({ start: { x: x0 + 40, y }, end: { x: x0 + w - 40, y }, thickness: 0.5, color: grey });
+  } else if (template === 'punktiert') {
+    const dot = rgb(0.66, 0.7, 0.78);
+    for (let x = x0 + 14.17; x < x0 + w; x += 14.17) for (let y = h - 14.17; y > 0; y -= 14.17) page.drawCircle({ x, y, size: 0.6, color: dot });
+  } else if (template === 'millimeter') {
+    const mm = 72 / 25.4;
+    for (let k = 1; k * mm < w; k++) {
+      const x = x0 + k * mm;
+      page.drawLine({ start: { x, y: 0 }, end: { x, y: h }, thickness: k % 10 ? 0.15 : 0.5, color: rgb(0.88, 0.66, 0.63), opacity: k % 10 ? (k % 5 ? 0.35 : 0.6) : 1 });
+    }
+    for (let k = 1; k * mm < h; k++) {
+      const y = h - k * mm;
+      page.drawLine({ start: { x: x0, y }, end: { x: x0 + w, y }, thickness: k % 10 ? 0.15 : 0.5, color: rgb(0.88, 0.66, 0.63), opacity: k % 10 ? (k % 5 ? 0.35 : 0.6) : 1 });
+    }
+  } else if (template === 'cornell') {
+    const red = rgb(0.89, 0.63, 0.66);
+    const sum = h * 0.18;
+    for (let y = h - 24; y > sum; y -= 24) page.drawLine({ start: { x: x0, y }, end: { x: x0 + w, y }, thickness: 0.5, color: grey });
+    page.drawLine({ start: { x: x0 + w * 0.27, y: h }, end: { x: x0 + w * 0.27, y: sum }, thickness: 1.5, color: red });
+    page.drawLine({ start: { x: x0, y: sum }, end: { x: x0 + w, y: sum }, thickness: 1.5, color: red });
+  } else if (template === 'isometrisch') {
+    const g = 14.17 * 0.866;
+    const t = Math.tan(Math.PI / 6);
+    for (let x = x0 + g; x < x0 + w; x += g) page.drawLine({ start: { x, y: 0 }, end: { x, y: h }, thickness: 0.4, color: grey });
+    const step = g / Math.cos(Math.PI / 6);
+    for (let c = -w * t; c < h + w * t; c += step) {
+      page.drawLine({ start: { x: x0, y: c }, end: { x: x0 + w, y: c + w * t }, thickness: 0.4, color: grey });
+      page.drawLine({ start: { x: x0, y: c }, end: { x: x0 + w, y: c - w * t }, thickness: 0.4, color: grey });
+    }
   }
 }
 
@@ -182,7 +210,7 @@ async function appendCopy(out, copyId, fonts) {
     const notesW = usedNotesWidth(size.w, sp, tp);
     const page = out.addPage([size.w + notesW, size.h]);
     if (srcPages[i]) page.drawPage(srcPages[i], { x: 0, y: 0, width: size.w, height: size.h });
-    else if (copy.kind !== 'pdf') drawTemplate(page, copy.template, 0, size.w, size.h);
+    else if (copy.kind !== 'pdf') drawTemplate(page, sp?.tpl || copy.template, 0, size.w, size.h);
     if (notesW) {
       page.drawLine({
         start: { x: size.w, y: 0 },
@@ -464,7 +492,7 @@ async function appendBoard(out, boardId, fonts) {
     const notesW = usedNotesWidth(size.w, lp);
     const page = out.addPage([size.w + notesW, size.h]);
     if (srcPages[i]) page.drawPage(srcPages[i], { x: 0, y: 0, width: size.w, height: size.h });
-    else if (!board.version_id) drawTemplate(page, board.template, 0, size.w, size.h);
+    else if (!board.version_id) drawTemplate(page, lp?.tpl || board.template, 0, size.w, size.h);
     if (notesW) page.drawLine({ start: { x: size.w, y: 0 }, end: { x: size.w, y: size.h }, thickness: 0.75, color: rgb(0.75, 0.78, 0.84) });
     drawLayer(page, lp, size.h, fonts.regular, imgs);
   });

@@ -175,6 +175,25 @@ const step = (t) => console.log('✓', t);
   assert.ok(heftDoc.getPage(1).getWidth() > 595.28 + 100, 'Notizfläche verbreitert die Seite');
   assert.equal((await mehmet(`/api/classes/${cls.id}/heft.pdf?student=1`, { raw: true })).status, 403);
   step('Eigene Seiten und Heft-Export (7 Seiten)');
+  {
+    // Papiervorlagen je Seite, Lesezeichen, erkannte Formen (gerade Kanten) im Export
+    const tb = await mehmet(`/api/classes/${cls.id}/blank`, { body: { template: 'punktiert', title: 'Vorlagen' } });
+    const tpls = [undefined, 'millimeter', 'cornell', 'isometrisch'];
+    const rect = { c: '#d32f2f', w: 1.6, a: 1, k: 'poly', pts: [100, 100, 300, 100, 300, 200, 100, 200, 100, 100] };
+    await mehmet(`/api/copies/${tb.copyId}/layer/student`, { method: 'PUT', body: { data: { pages: tpls.map((t, i) => ({ strokes: i ? [] : [rect], texts: [], ...(t ? { tpl: t } : {}), ...(i === 2 ? { bm: 1 } : {}) })) } } });
+    const got = await mehmet(`/api/copies/${tb.copyId}`);
+    assert.equal(got.layers.student.data.pages[2].bm, 1);
+    const tpdf = await mehmet(`/api/copies/${tb.copyId}/export.pdf`, { raw: true });
+    assert.equal(tpdf.status, 200);
+    fs.writeFileSync(path.join(tmp, 'vorlagen.pdf'), tpdf.buf);
+    assert.equal((await PDFDocument.load(tpdf.buf)).getPageCount(), 4);
+    const bd = await mehmet(`/api/classes/${cls.id}/boards`, { body: { title: 'Iso', template: 'isometrisch' } });
+    await mehmet(`/api/boards/${bd.id}/ops`, { body: { ops: [{ id: 'nw:1', page: 1, kind: 'm', data: { nw: 0, tpl: 'cornell', bm: 1 } }], pageCount: 2 } });
+    const bl2 = await mehmet(`/api/boards/${bd.id}`);
+    assert.equal(bl2.layer.pages[1].tpl, 'cornell');
+    assert.equal(bl2.template, 'isometrisch');
+    step('Papiervorlagen je Seite (Punktraster, Millimeter, Cornell, isometrisch), Lesezeichen, Export');
+  }
 
   // ---------- Selbstkontrolle ----------
   const nbO = await olena(`/api/classes/${cls.id}/notebook`);

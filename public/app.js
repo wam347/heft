@@ -1108,7 +1108,8 @@ function boardLabel(b) {
 function newBoard(classId, inArea) {
   const box = h('div', { class: 'modal-back', onclick: (e) => e.target === box && box.remove() });
   const title = h('input', { value: inArea ? 'Gruppenarbeit' : 'Notizen', style: 'width:100%' });
-  const tpl = h('select', {}, h('option', { value: 'kariert' }, 'kariert'), h('option', { value: 'liniert' }, 'liniert'), h('option', { value: 'blanko' }, 'leer'));
+  const tpl = h('select', {}, [['kariert', 'kariert'], ['liniert', 'liniert'], ['punktiert', 'Punktraster'], ['millimeter', 'Millimeterpapier'], ['cornell', 'Cornell-Notizen'], ['isometrisch', 'isometrisch'], ['blanko', 'leer']]
+    .map(([v, l]) => h('option', { value: v }, l)));
   const create = async () => {
     try {
       const r = await api(`/classes/${classId}/boards`, { body: { inArea, title: title.value, template: tpl.value } });
