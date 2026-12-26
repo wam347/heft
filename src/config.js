@@ -46,5 +46,11 @@ module.exports = {
   // Klasse, in der alle Lehrkräfte automatisch Teilnehmende sind (gemeinsamer Lehrerbereich); "aus" = keine
   LEHRER_KLASSE: /^(aus|off|none)$/i.test(process.env.LEHRER_KLASSE || '') ? '' : (process.env.LEHRER_KLASSE || 'Lehrer').trim(),
   SESSION_DAYS: Number(process.env.SESSION_DAYS || 30),
+  // Automatische Sicherung: Ordner und Uhrzeit (HH:MM); BACKUP_TIME=aus schaltet sie ab
+  BACKUP_DIR: path.resolve(process.env.BACKUP_DIR || (DATA_DIR === '/data' ? '/backup' : path.join(DATA_DIR, 'backup'))),
+  BACKUP_TIME: /^\d{1,2}:\d{2}$|^(aus|off|none)$/i.test(process.env.BACKUP_TIME || '') ? process.env.BACKUP_TIME : '02:30',
+  AUDIO_DIR: path.join(DATA_DIR, 'audio'),
+  // Absender für Benachrichtigungen (Web Push), z. B. mailto:it@schule.de
+  PUSH_CONTACT: process.env.PUSH_CONTACT || 'mailto:admin@example.org',
   COOKIE_SECURE: process.env.COOKIE_SECURE === 'true',
 };

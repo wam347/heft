@@ -49,7 +49,11 @@ CREATE TABLE IF NOT EXISTS pins (
 {
   const cols = db.prepare('PRAGMA table_info(sheets)').all().map((c) => c.name);
   if (!cols.includes('due_date')) db.exec('ALTER TABLE sheets ADD COLUMN due_date TEXT');
+  const tc = db.prepare('PRAGMA table_info(termine)').all().map((c) => c.name);
+  // 1 = Prüfung/Kurzarbeit (Countdown auf der Startseite)
+  if (!tc.includes('exam')) db.exec('ALTER TABLE termine ADD COLUMN exam INTEGER NOT NULL DEFAULT 0');
 }
+const EXAM_WORDS = /pr(ü|ue)fung|kurzarbeit|schulaufgabe|stegreif|klausur|\btest\b|leistungsnachweis|\bex\b|abschlusspr/i;
 
 const bad = (res, code, msg) => res.status(code).json({ error: msg });
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -143,13 +147,14 @@ function homeData(user) {
   // Termine: Klasse, eigene, Abgabetermine von Blättern
   const termRows = db
     .prepare(
-      `SELECT t.id, t.title, t.date, t.time, t.class_id classId, cl.name className, t.user_id IS NOT NULL own
+      `SELECT t.id, t.title, t.date, t.time, t.exam, t.class_id classId, cl.name className, t.user_id IS NOT NULL own
        FROM termine t LEFT JOIN classes cl ON cl.id = t.class_id
        WHERE t.date >= ? AND (t.user_id = ? OR t.class_id IN (${inList(ids)}))
        ORDER BY t.date, t.time LIMIT 40`
     )
     .all(daysAgo(0), user.id, ...ids);
-  for (const r of termRows) out.termine.push({ ...r, own: !!r.own, kind: 'termin', canDelete: r.own || (r.classId && canManage(user, r.classId)) });
+  for (const r of termRows)
+    out.termine.push({ ...r, own: !!r.own, exam: !!r.exam || EXAM_WORDS.test(r.title), kind: 'termin', canDelete: r.own || (r.classId && canManage(user, r.classId)) });
   if (user.role === 'student' && studentIds.length) {
     const due = db
       .prepare(
@@ -201,6 +206,41 @@ function homeData(user) {
     )
     .all(...ids)
     .map((r) => ({ ...r, canDelete: canManage(user, r.classId) }));
+
+  // Heute dran: neue Blätter, Abgaben heute/morgen, neue Rückmeldungen, Termine heute
+  const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+  out.heute = [];
+  for (const tr of out.termine) {
+    if (tr.date === t && tr.kind === 'termin') out.heute.push({ kind: 'termin', title: tr.title, time: tr.time, className: tr.className, exam: tr.exam });
+    if (tr.kind === 'abgabe' && !tr.done && (tr.date === t || tr.date === tomorrow) && user.role === 'student')
+      out.heute.push({ kind: 'abgabe', title: tr.title, when: tr.date === t ? 'heute' : 'morgen', copyId: tr.copyId, className: tr.className });
+    if (tr.kind === 'abgabe' && tr.date === t && user.role !== 'student')
+      out.heute.push({ kind: 'abgabe-l', title: tr.title, classId: tr.classId, className: tr.className, doneCount: tr.doneCount, total: tr.total });
+  }
+  if (user.role === 'student' && studentIds.length) {
+    const fresh = db
+      .prepare(
+        `SELECT c.id copyId, s.title, cl.name className FROM copies c JOIN sheets s ON s.id = c.sheet_id
+         JOIN sections sec ON sec.id = s.section_id JOIN classes cl ON cl.id = s.class_id
+         WHERE c.student_id = ? AND c.status = 'offen' AND s.removed = 0 AND sec.area = 'bibliothek' AND s.kind IN ('pdf','webapp')
+           AND c.created_at >= datetime('now','-1 day') AND s.class_id IN (${inList(studentIds)})
+         ORDER BY c.id DESC LIMIT 6`
+      )
+      .all(user.id, ...studentIds);
+    const listed = new Set(out.heute.filter((x) => x.copyId).map((x) => x.copyId));
+    for (const f of fresh) if (!listed.has(f.copyId)) out.heute.push({ kind: 'neu', ...f });
+    const unseen = require('./feedback').unseenFor(user.id);
+    for (const [copyId, n] of unseen) {
+      const s = db.prepare('SELECT s.title FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE c.id = ?').get(copyId);
+      if (s) out.heute.push({ kind: 'rueckmeldung', copyId, title: s.title, n });
+    }
+  }
+  // Countdown zur nächsten Prüfung / Kurzarbeit
+  const next = out.termine.find((x) => x.kind === 'termin' && x.exam && x.date >= t);
+  if (next) {
+    const days = Math.round((new Date(next.date + 'T12:00:00') - new Date(t + 'T12:00:00')) / 864e5);
+    out.countdown = { title: next.title, date: next.date, time: next.time, className: next.className, days };
+  }
 
   const np = db.prepare('SELECT text, strokes, updated_at FROM notepads WHERE user_id = ?').get(user.id);
   out.notepad = np ? { text: np.text, strokes: JSON.parse(np.strokes), updatedAt: np.updated_at } : { text: '', strokes: [] };
@@ -273,8 +313,8 @@ function register(api) {
     const classId = req.body?.classId ? Number(req.body.classId) : null;
     if (classId && !canManage(req.user, classId)) return bad(res, 403, 'Termine für die Klasse tragen nur Lehrkräfte ein.');
     const id = db
-      .prepare('INSERT INTO termine (class_id, user_id, title, date, time, created_by) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(classId, classId ? null : req.user.id, title, date, time, req.user.id).lastInsertRowid;
+      .prepare('INSERT INTO termine (class_id, user_id, title, date, time, created_by, exam) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(classId, classId ? null : req.user.id, title, date, time, req.user.id, req.body?.exam ? 1 : 0).lastInsertRowid;
     res.json({ id });
   });
   api.delete('/termine/:id', auth.requireUser, (req, res) => {
@@ -310,6 +350,7 @@ function register(api) {
     if (!text || !classId) return bad(res, 400, 'Bitte Klasse und Text angeben.');
     if (!canManage(req.user, classId)) return bad(res, 403, 'Auf die Pinnwand schreiben nur Lehrkräfte.');
     const id = db.prepare('INSERT INTO pins (class_id, text, created_by) VALUES (?, ?, ?)').run(classId, text, req.user.id).lastInsertRowid;
+    require('./push').pin(classId, text, req.user.id);
     res.json({ id });
   });
   api.delete('/pins/:id', auth.requireUser, (req, res) => {

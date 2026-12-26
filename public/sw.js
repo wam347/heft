@@ -1,11 +1,11 @@
 // Service Worker: Heft auch ohne Verbindung öffnen.
 // App-Dateien: erst Netz, sonst Gerät. Daten (Hefte, Blätter, PDFs): erst Netz, sonst der zuletzt gespeicherte Stand.
 // PDFs von Versionen und Bilder ändern sich nie: vom Gerät, falls vorhanden.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL = `heft-shell-${VERSION}`;
 const DATA = 'heft-data-v1';
 // Klein halten, damit der Service Worker schnell aktiv ist (wichtig auf dem iPad)
-const SHELL_FILES = ['/', '/index.html', '/app.js', '/viewer.js', '/merge.js', '/offline.js', '/style.css', '/manifest.webmanifest', '/icons/jbs-mm.svg', '/icons/jbs-mm-kopf.svg'];
+const SHELL_FILES = ['/', '/index.html', '/app.js', '/viewer.js', '/merge.js', '/offline.js', '/push.js', '/feedback-ui.js', '/style.css', '/manifest.webmanifest', '/icons/jbs-mm.svg', '/icons/jbs-mm-kopf.svg'];
 // Groß: PDF-Anzeige – wird nach dem Aktivieren nachgeladen
 const LATER_FILES = ['/vendor/pdfjs/pdf.min.mjs', '/vendor/pdfjs/pdf.worker.min.mjs', '/icons/icon-192.png', '/icons/apple-touch-icon.png', '/icons/favicon-64.png'];
 // Diese Daten dürfen auf dem Gerät bleiben
@@ -113,4 +113,39 @@ self.addEventListener('fetch', (e) => {
       return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="font-family:sans-serif;padding:2rem"><h2>Heft ist offline noch nicht bereit</h2><p>Bitte das Heft einmal mit Verbindung öffnen und warten, bis unten „Offline bereit“ erscheint.</p>', { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     }
   })());
+});
+
+// ---------- Benachrichtigungen ----------
+self.addEventListener('push', (e) => {
+  let d = {};
+  try {
+    d = e.data ? e.data.json() : {};
+  } catch {
+    d = { title: 'Heft', body: e.data ? e.data.text() : '' };
+  }
+  e.waitUntil(
+    self.registration.showNotification(d.title || 'Heft', {
+      body: d.body || '',
+      tag: d.tag || undefined,
+      data: { url: d.url || '/' },
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || '/', self.location.origin).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (c.url.startsWith(self.location.origin)) {
+          c.navigate ? c.navigate(url).catch(() => null) : null;
+          return c.focus();
+        }
+      }
+      return self.clients.openWindow(url);
+    })
+  );
 });

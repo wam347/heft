@@ -3,6 +3,7 @@
 // Die Notizfläche liegt rechts der Seite (x > Seitenbreite) und wächst nach rechts mit.
 
 import * as offline from './offline.js';
+import { feedbackPanel } from './feedback-ui.js';
 import { mergeLayer } from './merge.js';
 
 const DEFAULT_NOTES = 240; // Startbreite der Notizfläche in Punkten
@@ -559,7 +560,9 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt }) {
   const $toolbar = h('div', { class: 'toolbar' });
   const $banners = h('div');
   const $pages = h('div', { class: 'pages' });
-  root.replaceChildren(h('div', { class: 'viewer' }, $toolbar, $banners, $pages));
+  // Rückmeldung (Kommentar, Stempel, Sprachnachricht) – nicht bei leeren Seiten und gemeinsamen Seiten
+  const $feedback = !board && !isBlank && !data.offline ? feedbackPanel({ copyId, role, api, h, toast, fmt }) : h('div');
+  root.replaceChildren(h('div', { class: 'viewer' }, $toolbar, $banners, $feedback, $pages));
 
   crumbs(
     { label: 'Heft', href: `#/klasse/${data.classId}` },

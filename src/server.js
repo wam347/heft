@@ -71,6 +71,8 @@ app.get('/api/images/:id', (req, res) => {
   res.sendFile(file);
 });
 
+require('./feedback').registerRaw(app);
+
 app.use(express.json({ limit: '15mb' }));
 
 const api = express.Router();
@@ -340,7 +342,8 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
         .prepare(
           `SELECT c.id AS copyId, s.id, s.title, s.kind, s.due_date AS dueDate, c.status,
                   (SELECT json_extract(v2.meta_json, '$.html') FROM versions v2 WHERE v2.id = c.version_id) AS html, c.update_available AS updateAvailable, c.score, c.max_score AS maxScore,
-                  c.submitted_at AS submittedAt, c.corrected_at AS correctedAt, s.removed
+                  c.submitted_at AS submittedAt, c.corrected_at AS correctedAt, s.removed,
+                  (SELECT COUNT(*) FROM feedback f WHERE f.copy_id = c.id AND f.seen_at IS NULL) AS feedbackNew
            FROM copies c JOIN sheets s ON s.id = c.sheet_id
            WHERE s.section_id = ? AND c.student_id = ?
              -- aus dem Material entfernte Blätter nur zeigen, wenn der Schüler schon daran gearbeitet hat
@@ -354,6 +357,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
       for (const it of items) {
         it.examState = exams.examState(it.id);
         it.examHidden = exams.isHidden(it.id);
+        if (!teacher && it.examState !== 'freigegeben') it.feedbackNew = 0;
       }
       if (!teacher) items = items.filter((it) => !it.examHidden);
       if (running && !teacher) items = items.filter((it) => it.id === running);
@@ -838,6 +842,7 @@ api.post('/copies/:id/corrected', auth.requireUser, (req, res) => {
   if (!copy) return;
   if (role !== 'teacher') return bad(res, 403, 'Nur Lehrkräfte.');
   setStatus(copy.id, copy.status, 'korrigiert', req.user.id);
+  if (!exams.hideResults(copy)) require('./push').corrected(copy);
   res.json({ ok: true, status: 'korrigiert' });
 });
 
@@ -949,6 +954,23 @@ api.get('/sync/log', auth.requireTeacher, (_req, res) => {
 // ---------- Gemeinsame Seiten ----------
 boards.register(api);
 require('./home').register(api);
+require('./feedback').register(api);
+require('./search').register(api);
+require('./push').register(api);
+require('./backup').register(api, auth);
+
+// Punkte einer Klasse als Excel (ein Reiter pro Lernfeld)
+api.get('/classes/:id/punkte.xlsx', auth.requireTeacher, async (req, res) => {
+  const cls = classOr404(req, res);
+  if (!cls) return;
+  if (!auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Nur Lehrkräfte der Klasse.');
+  const wb = await require('./points').buildWorkbook(cls);
+  const buf = await wb.xlsx.writeBuffer();
+  const name = `Punkte_${safeName(cls.name)}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  res.set('Content-Disposition', `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+  res.set('Cache-Control', 'private, no-store');
+  res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(Buffer.from(buf));
+});
 
 // ---------- Prüfungen ----------
 exams.register(api, { evaluate, readLayer, setStatus, distributeSheet: require('./sync').distributeSheet, exportCopy });
@@ -979,6 +1001,9 @@ app.listen(cfg.PORT, () => {
   console.log(`Heft läuft auf Port ${cfg.PORT}`);
   sync.syncAll().catch((e) => sync.log('error', e.message));
   sync.startTimer();
+  require('./backup').schedule();
+  require('./push').schedule();
+  require('./search').schedule();
 });
 
 module.exports = app;

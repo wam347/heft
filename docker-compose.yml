@@ -33,8 +33,15 @@ services:
       # Passwort ändern im Heft (Konto): LDAP-Port und Base-DN von LLDAP
       LLDAP_LDAP_URL: ${LLDAP_LDAP_URL:-ldap://lldap:3890}
       LLDAP_BASE_DN: ${LLDAP_BASE_DN:-dc=schule,dc=lokal}
+      # Automatische Sicherung (täglich, 7 täglich + 4 wöchentlich + 6 monatlich)
+      BACKUP_TIME: ${BACKUP_TIME:-02:30}
+      # Absender für Benachrichtigungen aufs iPad (Web Push)
+      PUSH_CONTACT: ${PUSH_CONTACT:-mailto:admin@example.org}
+      TZ: ${TZ:-Europe/Berlin}
     volumes:
       - heft-data:/data
+      # Sicherungsordner: am besten auf eine andere Platte legen, z. B. BACKUP_PATH=/mnt/platte2/heft-backup
+      - ${BACKUP_PATH:-heft-backup}:/backup
     networks: [default, login]   # Netz des LLDAP-Stacks
 
   gotenberg:
@@ -49,3 +56,4 @@ networks:
 
 volumes:
   heft-data:
+  heft-backup:

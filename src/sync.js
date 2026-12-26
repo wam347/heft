@@ -403,6 +403,7 @@ async function syncAll() {
     const classes = db.prepare('SELECT * FROM classes').all();
     const byName = new Map(classes.map((c) => [c.name.toLowerCase(), c]));
     const seen = new Set();
+    const fresh = new Map(); // Klasse → neue Blätter (für Benachrichtigungen)
 
     // Ordner "IT10" gilt für die Klasse IT10 und für Parallelklassen IT10A, IT10B … (ein Buchstabe dahinter).
     const norm = (x) => String(x).toLowerCase().replace(/\s+/g, '');
@@ -447,13 +448,22 @@ async function syncAll() {
           const existed = db.prepare('SELECT 1 FROM sheets WHERE path = ? AND current_version_id IS NOT NULL').get(relPath);
           const r = await importFile(cls, section, path.join(classPath, folder, file), relPath, summary.commit, asDownload);
           if (r.changed) existed ? summary.aktualisiert++ : summary.neu++;
-          summary.verteilt += distributeSheet(r.sheetId);
+          const created = distributeSheet(r.sheetId);
+          summary.verteilt += created;
+          if (!existed && r.changed && created > 0) {
+            const s = db.prepare('SELECT title, kind FROM sheets WHERE id = ?').get(r.sheetId);
+            if (s && ['pdf', 'webapp'].includes(s.kind)) (fresh.get(cls.id) || fresh.set(cls.id, []).get(cls.id)).push(s.title);
+          }
         } catch (e) {
           summary.fehler++;
           log('error', `${relPath}: ${e.message}`);
         }
       }
     }
+
+    for (const [classId, titles] of fresh) require('./push').newSheets(classId, titles);
+    // Text neuer Blätter für die Suche erfassen (im Hintergrund)
+    require('./search').indexPending().catch(() => {});
 
     // Aus dem Repo entfernte Blätter ausblenden (Schülerkopien bleiben erhalten).
     const stale = db.prepare("SELECT id, path FROM sheets WHERE kind != 'blank' AND removed = 0 AND path IS NOT NULL").all();

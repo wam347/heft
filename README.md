@@ -23,10 +23,14 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Kollegen | Gemeinsame Klassen mit mehreren Lehrkräften |
 | Selbstkontrolle | Lösungen als rote Textfelder (#FF0000) oder Textfelder namens „Lösung …“ in PowerPoint werden zu Eingabefeldern; Prüfung nach der Abgabe, Lösung aufdeckbar, Punkte in der Statusmatrix |
 | Webapps | Eigene Apps als Seite im Notizbuch mit automatischer Anmeldung (signiertes Token); Ergebnisse kommen signiert zurück, das beste zählt – siehe [WEBAPPS.md](WEBAPPS.md) |
+| Rückmeldung | Stempel („Super!“, „Bitte verbessern“ …), Kommentar und Sprachnachricht der Lehrkraft am Blatt; Schüler sehen sie oben am Blatt und als 💬 im Heft |
+| Suche | Über Titel und Text aller Blätter, eigene Eintragungen, Seiten, Notizblock, ToDos, Termine, Links und Pinnwand |
+| Benachrichtigungen | Aufs iPad/Handy/PC: neues Blatt, Abgabe morgen, Korrektur oder Rückmeldung da, Pinnwand-Nachricht (je Art abschaltbar) |
+| Punkte | Als Excel-Datei je Klasse: Übersicht in Prozent und ein Reiter pro Lernfeld |
+| Sicherung | Täglich automatisch in einen eigenen Ordner, 7 täglich + 4 wöchentlich + 6 monatlich |
 | Export | Ein Blatt oder das ganze Heft (Deckblatt, Inhaltsverzeichnis, Seitenzahlen) als PDF, Notizfläche verbreitert die Seite; Unicode-Schrift, also auch Ukrainisch und Türkisch |
 
-**Noch nicht enthalten** (spätere Stufen laut Konzept): Zusammenarbeitsbereich mit Echtzeit, Offline-Modus,
-Upload im Browser, ZIP-Export.
+**Noch nicht enthalten:** Upload im Browser (Material kommt über das Git-Repo).
 
 ## Starten mit Portainer
 
@@ -37,6 +41,34 @@ Upload im Browser, ZIP-Export.
    ohne eigenes Repo erscheint dann das mitgelieferte Beispielmaterial.
 
 Hinter einem Reverse Proxy (Nginx Proxy Manager, Caddy) mit HTTPS zusätzlich `COOKIE_SECURE=true` setzen.
+
+## Sicherung
+
+Jede Nacht um `BACKUP_TIME` (Standard 02:30, Zeitzone `TZ`, Standard Europe/Berlin) sichert das Heft in den Ordner
+`/backup` im Container:
+
+- `db/heft-JJJJ-MM-TT.sqlite.gz` – die Datenbank (alle Einträge, Korrekturen, Termine …), konsistent auch während des Betriebs.
+  Aufbewahrt werden die letzten 7 Tage, 4 Wochen (je eine) und 6 Monate (je eine).
+- `dateien/` – Spiegel aller Dateien (PDFs, Bilder, Downloads, Sprachnachrichten). Da sie sich nie ändern, wird nur Neues kopiert.
+- `letzte-sicherung.json` – Ergebnis der letzten Sicherung.
+
+Ohne Angabe ist `/backup` ein eigenes Docker-Volume (`heft-backup`). Besser auf eine andere Platte legen: in Portainer
+`BACKUP_PATH=/mnt/platte2/heft-backup` setzen (der Ordner muss für Benutzer 1000 beschreibbar sein:
+`sudo chown -R 1000:1000 /mnt/platte2/heft-backup`). Zusätzlich empfiehlt sich eine Kopie außer Haus (z. B. Hetzner Storage Box).
+Unter **Konto** sieht der Admin die letzte Sicherung, kann sofort sichern und einzelne Datenbank-Sicherungen herunterladen.
+`BACKUP_TIME=aus` schaltet die automatische Sicherung ab.
+
+**Wiederherstellen:** Stack stoppen, im Volume `/data` die Datei `heft.sqlite` durch die entpackte Sicherung ersetzen
+(`gunzip -c heft-2026-12-24.sqlite.gz > heft.sqlite`, dabei `heft.sqlite-wal` und `heft.sqlite-shm` löschen) und den Inhalt
+von `dateien/` nach `/data` kopieren. Stack starten.
+
+## Benachrichtigungen
+
+Schüler und Lehrkräfte schalten sie unter **Konto** (oder über den Hinweis auf der Startseite) je Gerät ein und wählen,
+wofür: neues Blatt und „Abgabe morgen“ (am Vortag ab 15 Uhr), Korrektur oder Rückmeldung da, neue Pinnwand-Nachricht.
+Auf dem **iPad** geht das nur, wenn das Heft über Teilen → „Zum Home-Bildschirm“ als App abgelegt ist (ab iPadOS 16.4) und
+die Seite über HTTPS läuft. Die Schlüssel (VAPID) erzeugt das Heft selbst (`/data/vapid.json`); in Portainer am besten
+`PUSH_CONTACT=mailto:…` auf eine Schuladresse setzen. Bei Prüfungen kommt die Meldung erst mit der Freigabe.
 
 ## Anmeldung über LLDAP
 
@@ -198,6 +230,18 @@ und Links ergänzen. Abgabetermine setzt die Lehrkraft im Notizbuch direkt am Bl
 Schülern am Blatt und als Termin. Lehrkräfte sehen zusätzlich „Zu korrigieren“ und „Wer hängt hinterher?“ (offene
 Blätter nach dem Abgabetermin oder seit über 14 Tagen). Farben und Logo nach der JBS-CI (RAL-Datei).
 
+**Heute dran** zeigt, was heute ansteht: neue Blätter, Abgaben heute und morgen, neue Rückmeldungen und Termine. Im
+Kopfband läuft ein **Countdown** bis zur nächsten Prüfung (Termin mit Haken „Prüfung“ oder mit Wörtern wie Kurzarbeit,
+Schulaufgabe, Test im Titel). Darunter die **Suche**: Sie findet Blätter auch über ihren Text (der Text neuer Blätter
+wird nach dem Abgleich im Hintergrund erfasst), eigene Eintragungen, Seiten und alles von der Startseite.
+
+**Rückmeldung am Blatt:** Die Lehrkraft öffnet das Blatt eines Schülers und klickt „+ Rückmeldung geben“: Stempel,
+Kommentar oder 🎙 Sprachnachricht (bis 3 Minuten). Der Schüler sieht sie oben am Blatt, im Heft als „💬 Rückmeldung“
+und unter „Heute dran“. Bei Prüfungen erst nach der Freigabe.
+
+**Punkte als Excel:** In der Statusmatrix „⤓ Punkte als Excel“. Ein Reiter pro Lernfeld (oberste Ordnerebene im
+Material-Repo, Prüfungen eigener Reiter) mit Punkten je Blatt, Summe und Prozent; dazu eine Übersicht in Prozent je Lernfeld.
+
 ### HTML-Arbeitsblätter (mit Claude erstellt)
 
 Eine `.html`-Datei mit A4-Seiten (`<section class="page">`) wird wie ein PDF-Blatt eingelesen. Gotenberg (Chromium)
@@ -271,7 +315,7 @@ dass Echtzeit-Sync und Offline-Modus später ohne Datenumbau dazukommen können.
 
 - Datenschutzbeauftragten und Schulleitung einbinden, Löschfrist festlegen
 - HTTPS über Reverse Proxy, `COOKIE_SECURE=true`
-- Nächtliches Backup des Volumes `/data`
+- Sicherungsordner auf eine zweite Platte legen (`BACKUP_PATH`) und einmal die Wiederherstellung üben
 - Admin-Passwort ändern (Konto → Passwort)
 
 ## Zusammenarbeit (gemeinsame Seiten)

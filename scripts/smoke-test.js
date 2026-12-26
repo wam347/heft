@@ -31,6 +31,9 @@ function startServer() {
       SYNC_INTERVAL_MIN: '0',
       WEBHOOK_SECRET: 'geheim',
       GOTENBERG_URL: process.env.GOTENBERG_URL || `http://127.0.0.1:${GOTENBERG_PORT}`,
+      BACKUP_DIR: path.join(tmp, 'sicherung'),
+      BACKUP_TIME: 'aus',
+      HEFT_PUSH_TEST: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -534,6 +537,141 @@ const step = (t) => console.log('✓', t);
     assert.ok(ht.termine.some((t) => t.kind === 'abgabe' && t.total > 0));
     assert.equal((await mehmet('/api/home')).todos.length, 0);
     step('Startseite: Termine, ToDos, Links, Pinnwand, Abgabetermine, Lehrer-Cockpit, Rechte');
+
+    // Countdown und Heute dran
+    assert.equal(ho.countdown?.title, 'Kurzarbeit LF2');
+    assert.equal(ho.countdown.days, 3);
+    const ex2 = await olena('/api/termine', { body: { title: 'Wiederholung', date: inDays(1), exam: true } });
+    assert.equal((await olena('/api/home')).countdown.title, 'Wiederholung', 'markierter Termin zählt als Prüfung');
+    await olena(`/api/termine/${ex2.id}`, { method: 'DELETE' });
+    await olena('/api/termine', { body: { title: 'Sportfest', date: inDays(0) } });
+    assert.ok((await olena('/api/home')).heute.some((x) => x.kind === 'termin' && x.title === 'Sportfest'));
+    step('Startseite: Countdown zur nächsten Prüfung, Heute dran');
+  }
+
+  // ---------- Benachrichtigungen (Testmodus: werden mitgeschrieben statt verschickt) ----------
+  {
+    const olenaId = (await olena('/api/me')).user.id;
+    const mehmetId = (await mehmet('/api/me')).user.id;
+    const sub = (n) => ({ subscription: { endpoint: `https://push.example.org/${n}`, keys: { p256dh: 'BPx', auth: 'au' } } });
+    assert.ok((await olena('/api/push')).publicKey.length > 40);
+    assert.equal((await olena('/api/push/subscribe', { body: { subscription: { endpoint: 'http://unsicher' } } })).code, 400);
+    await olena('/api/push/subscribe', { body: sub('olena') });
+    await mehmet('/api/push/subscribe', { body: sub('mehmet') });
+    await mehmet('/api/push/prefs', { method: 'PUT', body: { pinnwand: false } });
+    await teacher('/api/pins', { body: { text: 'Bitte Laptops laden', classId: cls.id } });
+    await new Promise((r) => setTimeout(r, 200));
+    let box = await olena('/api/push/_outbox');
+    const outbox = () => box._data;
+    assert.ok(outbox().some((m) => m.kind === 'pinnwand' && m.body === 'Bitte Laptops laden' && m.userId === olenaId), 'Pinnwand an Olena');
+    assert.ok(!outbox().some((m) => m.kind === 'pinnwand' && m.userId === mehmetId), 'Mehmet hat Pinnwand abbestellt');
+    await teacher(`/api/copies/${skItem.copyId}/corrected`, { body: {} });
+    await new Promise((r) => setTimeout(r, 200));
+    box = await olena('/api/push/_outbox');
+    assert.ok(outbox().some((m) => m.kind === 'korrektur' && m.url === `/#/blatt/${skItem.copyId}`), 'Korrektur gemeldet');
+    // Neues Blatt im Material
+    fs.copyFileSync(path.join(material, 'TAI11', '01_LF2 Betriebssysteme', '02_Partitionierung.pdf'), path.join(material, 'TAI11', '01_LF2 Betriebssysteme', '05_Neu im Repo.pdf'));
+    await teacher('/api/sync', { body: {} });
+    await new Promise((r) => setTimeout(r, 200));
+    box = await olena('/api/push/_outbox');
+    assert.ok(outbox().some((m) => m.kind === 'blatt' && /Neues Blatt in TAI11/.test(m.title) && m.body === 'Neu im Repo'), 'neues Blatt gemeldet');
+    assert.ok((await olena('/api/home')).heute.some((x) => x.kind === 'neu' && x.title === 'Neu im Repo'), 'neues Blatt unter Heute dran');
+    fs.rmSync(path.join(material, 'TAI11', '01_LF2 Betriebssysteme', '05_Neu im Repo.pdf'));
+    await teacher('/api/sync', { body: {} });
+    step('Benachrichtigungen: Abo, Einstellungen, Pinnwand, Korrektur, neues Blatt');
+
+    // ---------- Rückmeldung am Blatt ----------
+    assert.equal((await olena(`/api/copies/${skItem.copyId}/feedback`, { body: { kind: 'text', text: 'x' } })).code, 403, 'Schüler schreibt keine Rückmeldung');
+    await teacher(`/api/copies/${skItem.copyId}/feedback`, { body: { kind: 'stamp', text: 'Super!' } });
+    const fbT = await teacher(`/api/copies/${skItem.copyId}/feedback`, { body: { kind: 'text', text: 'Aufgabe 2: HFS+ gibt es unter Windows nicht.' } });
+    assert.equal(fbT.items.length, 2);
+    // Sprachnachricht (kurzes Stück WebM)
+    const audio = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(400, 7)]);
+    const au = await teacher(`/api/copies/${skItem.copyId}/feedback/audio?s=4.2`, { bin: audio, type: 'audio/webm' });
+    assert.equal(au.items.length, 3);
+    assert.equal((await teacher(`/api/copies/${skItem.copyId}/feedback/audio`, { bin: Buffer.from('kein audio'), type: 'text/plain' })).code, 400);
+    const nbFb = await olena(`/api/classes/${cls.id}/notebook`);
+    assert.equal(nbFb.sections.flatMap((x) => x.items).find((i) => i.copyId === skItem.copyId).feedbackNew, 3, 'Hinweis im Heft');
+    assert.ok((await olena('/api/home')).heute.some((x) => x.kind === 'rueckmeldung' && x.n === 3));
+    const fbS = await olena(`/api/copies/${skItem.copyId}/feedback`);
+    assert.deepEqual(fbS.items.map((f) => f.kind), ['stamp', 'text', 'audio']);
+    assert.equal(fbS.stamps, undefined);
+    const aud = await olena(fbS.items[2].audioUrl, { raw: true });
+    assert.equal(aud.status, 200);
+    assert.ok(aud.buf.equals(audio));
+    assert.equal((await mehmet(fbS.items[2].audioUrl, { raw: true })).status, 404, 'fremde Sprachnachricht nicht abrufbar');
+    assert.equal((await olena(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).find((i) => i.copyId === skItem.copyId).feedbackNew, 0, 'als gelesen markiert');
+    assert.equal((await olena(`/api/feedback/${fbS.items[0].id}`, { method: 'DELETE' })).code, 403);
+    assert.equal((await teacher(`/api/feedback/${fbS.items[0].id}`, { method: 'DELETE' })).items.length, 2);
+    box = await olena('/api/push/_outbox');
+    assert.ok(outbox().filter((m) => m.title === 'Neue Rückmeldung').length >= 3, 'Rückmeldung gemeldet');
+    step('Rückmeldung am Blatt: Stempel, Kommentar, Sprachnachricht, gelesen, Rechte');
+
+    // ---------- Suche ----------
+    let found;
+    for (let i = 0; i < 50; i++) {
+      found = await olena('/api/search?q=primäre partitionen');
+      if (found.results.length) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    assert.ok(found.results.some((r) => r.type === 'blatt' && r.title === 'Partitionierung' && /primäre Partitionen/i.test(r.snippet)), 'Text im PDF gefunden');
+    assert.ok((await olena('/api/search?q=aufgabe 12')).results.some((r) => r.type === 'todo'));
+    assert.ok((await olena('/api/search?q=raum u20')).results.some((r) => r.type === 'pinnwand'));
+    assert.equal((await mehmet('/api/search?q=aufgabe 12')).results.length, 0, 'fremde ToDos nicht');
+    assert.ok((await teacher('/api/search?q=dateisysteme')).results.some((r) => r.type === 'blatt' && r.url.startsWith('#/vorschau/')));
+    assert.ok(!(await olena('/api/search?q=QQ')).results.some((r) => /QQ/.test(r.snippet || '')), 'keine Feldmarken');
+    step('Suche: PDF-Text, ToDos, Pinnwand, nur Eigenes');
+
+    // ---------- Punkte als Excel ----------
+    const xl = await teacher(`/api/classes/${cls.id}/punkte.xlsx`, { raw: true });
+    assert.equal(xl.status, 200);
+    const ExcelJS = require('exceljs');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(xl.buf);
+    const names = wb.worksheets.map((w) => w.name);
+    assert.equal(names[0], 'Übersicht');
+    assert.ok(names.includes('LF2 Betriebssysteme'), names.join(', '));
+    const ws = wb.getWorksheet('LF2 Betriebssysteme');
+    const header = ws.getRow(2).values.slice(2);
+    const col = header.indexOf('Selbstkontrolle Dateisysteme') + 2;
+    let olenaRow = null;
+    ws.eachRow((r, n) => { if (r.getCell(1).value === 'Olena Kovalenko') olenaRow = n; });
+    assert.ok(col > 1 && olenaRow, 'Spalte und Zeile');
+    assert.equal(ws.getCell(olenaRow, col).value, 6);
+    fs.writeFileSync(path.join(tmp, 'punkte.xlsx'), xl.buf);
+    assert.equal((await olena(`/api/classes/${cls.id}/punkte.xlsx`, { raw: true })).status, 403);
+    step('Punkte als Excel: Übersicht und ein Reiter pro Lernfeld');
+
+    // ---------- Sicherung ----------
+    assert.equal((await teacher('/api/backup')).code, 403, 'nur Admin');
+    const bk = await admin('/api/backup/run', { body: {} });
+    assert.ok(bk.ok, bk.error);
+    const bdir = path.join(tmp, 'sicherung');
+    const gz = fs.readdirSync(path.join(bdir, 'db'));
+    assert.equal(gz.length, 1);
+    const restored = path.join(tmp, 'restore.sqlite');
+    fs.writeFileSync(restored, require('zlib').gunzipSync(fs.readFileSync(path.join(bdir, 'db', gz[0]))));
+    const rdb = new (require('better-sqlite3'))(restored, { readonly: true });
+    assert.ok(rdb.prepare('SELECT COUNT(*) n FROM copies').get().n > 0, 'Sicherung lesbar');
+    rdb.close();
+    assert.ok(fs.readdirSync(path.join(bdir, 'dateien', 'pdf')).length > 0, 'PDFs gespiegelt');
+    assert.ok(fs.readdirSync(path.join(bdir, 'dateien', 'audio')).length === 1, 'Sprachnachricht gesichert');
+    const bk2 = await admin('/api/backup/run', { body: {} });
+    assert.equal(bk2.copied, 0, 'beim zweiten Mal nichts Neues');
+    assert.equal((await admin(`/api/backup/download/${gz[0]}`, { raw: true })).status, 200);
+    assert.equal((await admin('/api/backup/download/..%2Fheft.sqlite', { raw: true })).status, 404);
+    // Aufbewahrung 7 täglich + 4 wöchentlich + 6 monatlich
+    const { keepSet } = require('../src/backup');
+    const files = [];
+    for (let i = 0; i < 400; i++) {
+      const d = new Date(2026, 0, 1);
+      d.setDate(d.getDate() + i);
+      files.push(`heft-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.sqlite.gz`);
+    }
+    const keep = keepSet(files);
+    assert.ok(keep.size >= 14 && keep.size <= 17, `behält ${keep.size}`);
+    assert.ok(keep.has(files[399]) && keep.has(files[393]) && !keep.has(files[300]));
+    step('Sicherung: Datenbank und Dateien, nur Neues kopiert, Aufbewahrung 7/4/6');
   }
 
   // ---------- Prüfungen ----------
@@ -571,10 +709,14 @@ const step = (t) => console.log('✓', t);
   const zipRes = await teacher(`/api/exams/${exItem.id}/export.zip`, { raw: true });
   const zipFiles = Object.keys((await require('jszip').loadAsync(zipRes.buf)).files);
   assert.equal(zipFiles.length, exT.copies.length + 1, 'je Schüler eine PDF und eine gesamt');
+  await teacher(`/api/copies/${exCopy.copyId}/feedback`, { body: { kind: 'stamp', text: 'Sehr gut' } });
+  const nbHid = (await mehmet(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items);
+  assert.ok(nbHid.every((i) => !i.feedbackNew), 'vor Freigabe kein Hinweis');
   const heftBefore = (await PDFDocument.load((await olena(`/api/classes/${cls.id}/heft.pdf`, { raw: true })).buf)).getPageCount();
   await teacher(`/api/exams/${exItem.id}/release`, { body: {} });
   const rel = await olena(`/api/copies/${exCopy.copyId}`);
   assert.ok(rel.results && rel.maxScore > 0, 'nach Freigabe sichtbar');
+  assert.equal((await olena(`/api/copies/${exCopy.copyId}/feedback`)).items[0].text, 'Sehr gut', 'Rückmeldung nach Freigabe sichtbar');
   const heftAfter = (await PDFDocument.load((await olena(`/api/classes/${cls.id}/heft.pdf`, { raw: true })).buf)).getPageCount();
   assert.equal(heftAfter, heftBefore, 'Prüfung nie im Heft-PDF');
   assert.equal((await olena(`/api/copies/${exCopy.copyId}/export.pdf`, { raw: true })).status, 403, 'Schüler kann Prüfung nicht als PDF laden');

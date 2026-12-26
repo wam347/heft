@@ -1,6 +1,7 @@
 // Oberfläche: kleine Single-Page-App ohne Framework, Routing über #/...
 import { openViewer, openBoard } from './viewer.js';
 import * as offline from './offline.js';
+import * as pushc from './push.js';
 
 const $app = document.getElementById('app');
 const $crumbs = document.getElementById('crumbs');
@@ -90,6 +91,7 @@ function renderUser() {
       href: '#/',
       onclick: async (e) => {
         e.preventDefault();
+        await pushc.disable(api).catch(() => {});
         await api('/logout', { body: {} }).catch(() => {});
         await offline.clearOnLogout();
         me = null;
@@ -347,7 +349,7 @@ function applyPendingActions(d, actions) {
     else if (a.path.startsWith('/todos/') && a.method === 'PATCH') d.todos.forEach((t) => { if (String(t.id) === id) Object.assign(t, b, { wait }); });
     else if (a.path.startsWith('/todos/') && a.method === 'DELETE') d.todos = d.todos.filter((t) => String(t.id) !== id);
     else if (a.path === '/termine' && a.method === 'POST') {
-      if (b.date >= today) d.termine.push({ id: a.tempId, title: b.title, date: b.date, time: b.time, classId: b.classId || null, className: cls(b.classId)?.name, own: !b.classId, kind: 'termin', canDelete: true, wait });
+      if (b.date >= today) d.termine.push({ id: a.tempId, title: b.title, date: b.date, time: b.time, exam: !!b.exam, classId: b.classId || null, className: cls(b.classId)?.name, own: !b.classId, kind: 'termin', canDelete: true, wait });
     } else if (a.path.startsWith('/termine/') && a.method === 'DELETE') d.termine = d.termine.filter((t) => !(t.kind === 'termin' && String(t.id) === id));
     else if (a.path === '/links' && a.method === 'POST') {
       const url = normUrl(String(b.url || '').trim());
@@ -360,6 +362,80 @@ function applyPendingActions(d, actions) {
     else if (a.path === '/notepad' && a.method === 'PUT') d.notepad = { ...b, wait };
   }
   d.termine.sort((x, y) => (x.date + (x.time || '')).localeCompare(y.date + (y.time || '')));
+}
+
+// Suche (Kopfband der Startseite und Seite #/suche)
+function searchForm(q = '') {
+  const f = h('form', { class: 'search', role: 'search', onsubmit: (e) => {
+    e.preventDefault();
+    const v = f.q.value.trim();
+    if (v) location.hash = `#/suche/${encodeURIComponent(v)}`;
+  } },
+  h('input', { name: 'q', type: 'search', value: q, placeholder: 'Suchen in Blättern, Seiten, Notizen …', 'aria-label': 'Suchen', enterkeyhint: 'search', autocomplete: 'off' }),
+  h('button', { 'aria-label': 'Suchen' }, '🔍'));
+  return f;
+}
+
+const SEARCH_TYPE = { blatt: ['📄', 'Blatt'], eintrag: ['✎', 'eigener Eintrag'], seite: ['▦', 'Seite'], notiz: ['🗒', 'Notizblock'], todo: ['☑', 'ToDo'], termin: ['📅', 'Termin'], link: ['🔗', 'Link'], pinnwand: ['📌', 'Pinnwand'] };
+async function viewSearch(q) {
+  crumbs({ label: 'Suche' });
+  const wrap = h('div', { class: 'card searchpage' }, h('h1', { style: 'margin-top:0' }, 'Suche'), searchForm(q));
+  $app.replaceChildren(wrap);
+  if (!q) return;
+  let r;
+  try {
+    r = await api(`/search?q=${encodeURIComponent(q)}`);
+  } catch (x) {
+    wrap.append(h('p', { class: x.offline ? 'muted' : 'error' }, x.offline ? 'Die Suche geht nur mit Verbindung.' : x.message));
+    return;
+  }
+  const words = q.toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
+  const mark = (text) => {
+    if (!text || !words.length) return text || '';
+    const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
+    return String(text).split(re).map((part, i) => (i % 2 ? h('mark', {}, part) : part));
+  };
+  wrap.append(
+    h('p', { class: 'muted small' }, r.results.length ? `${r.results.length} Treffer` : 'Nichts gefunden.', r.indexing ? ' · Der Text einiger Blätter wird gerade noch erfasst.' : ''),
+    h('ul', { class: 'rows results' }, r.results.map((x) => {
+      const [ico, label] = SEARCH_TYPE[x.type] || ['•', x.type];
+      const link = x.href ? h('a', { href: x.href, target: '_blank', rel: 'noopener' }, mark(x.title)) : h('a', { href: x.url }, mark(x.title));
+      return h('li', {}, h('span', { class: 'ico', 'aria-hidden': 'true' }, ico),
+        h('div', { class: 'main' }, link, h('div', { class: 'meta' }, [label, x.sub].filter(Boolean).join(' · ')), x.snippet ? h('div', { class: 'snip' }, mark(x.snippet)) : null));
+    })));
+}
+
+// Heute dran
+function heuteBox(d, isTeacher) {
+  const items = d.heute || [];
+  const rows = items.map((x) => {
+    if (x.kind === 'neu') return h('li', {}, h('span', { class: 'badge neu' }, 'neu'), h('div', { class: 'main' }, h('a', { href: `#/blatt/${x.copyId}` }, x.title), h('div', { class: 'meta' }, x.className)));
+    if (x.kind === 'abgabe') return h('li', {}, h('span', { class: 'badge ' + (x.when === 'heute' ? 'due-today' : 'due-soon') }, `Abgabe ${x.when}`), h('div', { class: 'main' }, h('a', { href: `#/blatt/${x.copyId}` }, x.title), h('div', { class: 'meta' }, x.className)));
+    if (x.kind === 'abgabe-l') return h('li', {}, h('span', { class: 'badge due-today' }, 'Abgabe heute'), h('div', { class: 'main' }, h('a', { href: `#/klasse/${x.classId}/status` }, x.title), h('div', { class: 'meta' }, `${x.className} · ${x.doneCount}/${x.total} abgegeben`)));
+    if (x.kind === 'rueckmeldung') return h('li', {}, h('span', { class: 'badge korrigiert' }, '💬 Rückmeldung'), h('div', { class: 'main' }, h('a', { href: `#/blatt/${x.copyId}` }, x.title)));
+    return h('li', {}, h('span', { class: 'badge' + (x.exam ? ' due-today' : '') }, x.exam ? '📝 Prüfung' : 'Termin'), h('div', { class: 'main' }, h('span', { style: 'font-weight:600' }, x.title), h('div', { class: 'meta' }, [x.time ? `${x.time} Uhr` : null, x.className].filter(Boolean).join(' · '))));
+  });
+  // Hinweis auf Benachrichtigungen (einmal ausblendbar)
+  let hint = null;
+  const sup = pushc.support();
+  let dismissed = false;
+  try { dismissed = localStorage.getItem('heft-push-hinweis') === 'weg'; } catch {}
+  if (!dismissed && (sup.ok ? Notification.permission === 'default' : sup.homescreen)) {
+    hint = h('div', { class: 'pushhint' },
+      h('span', {}, '🔔 ', sup.ok ? 'Benachrichtigungen bei neuen Blättern, Korrekturen und Pinnwand-Nachrichten?' : sup.why),
+      sup.ok ? h('button', { class: 'primary', onclick: async () => {
+        try {
+          await pushc.enable(api);
+          toast('Benachrichtigungen sind eingeschaltet.');
+          hint.remove();
+        } catch (x) { toast(x.message, true); }
+      } }, 'Einschalten') : null,
+      h('button', { class: 'x', 'aria-label': 'Hinweis ausblenden', onclick: () => { try { localStorage.setItem('heft-push-hinweis', 'weg'); } catch {} hint.remove(); } }, '×'));
+  }
+  if (!rows.length && !hint) return null;
+  return box('☀', 'Heute dran', {
+    children: [rows.length ? h('ul', { class: 'rows' }, rows) : h('p', { class: 'empty' }, isTeacher ? 'Heute steht nichts Besonderes an.' : 'Heute ist nichts fällig. 👍'), hint],
+  });
 }
 
 async function viewHome() {
@@ -408,6 +484,13 @@ async function viewHome() {
   }
   if (!isTeacher && openTotal) actions.push(h('span', { class: 'pill' }, h('b', {}, openTotal), openTotal === 1 ? 'Blatt offen' : 'Blätter offen'));
   if (d.cockpit) actions.push(h('span', { class: 'pill' }, h('b', {}, d.cockpit.toCorrectTotal), 'zu korrigieren'));
+  if (d.countdown) {
+    const c = d.countdown;
+    const day = parseDay(c.date);
+    const when = c.days === 0 ? 'heute' : c.days === 1 ? 'morgen' : `in ${c.days} Tagen`;
+    actions.push(h('span', { class: 'pill countdown' + (c.days <= 3 ? ' near' : ''), title: `${WOCHENTAG[day.getDay()]} ${day.getDate()}. ${MONAT[day.getMonth()]}${c.time ? ', ' + c.time + ' Uhr' : ''}` },
+      '⏱ ', c.title, c.className ? ` (${c.className})` : '', ' ', h('b', {}, when)));
+  }
   for (const e of d.exams) {
     actions.push(h('a', { class: 'pill', href: `#/klasse/${e.classId}`, style: 'background:var(--jbs-rot)' }, '● Prüfung läuft: ', e.title, ` (${e.className})`));
   }
@@ -431,7 +514,8 @@ async function viewHome() {
     h('h1', {}, `${hello}, ${first}`),
     h('div', { class: 'sub' }, `${['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'][now.getDay()]}, ${now.getDate()}. ${MONAT[now.getMonth()]} · `,
       d.classes.filter((c) => !c.staff).map((c) => c.name).join(', ') || 'noch keine Klasse'),
-    actions.length ? h('div', { class: 'actions' }, actions) : null);
+    actions.length ? h('div', { class: 'actions' }, actions) : null,
+    searchForm());
 
   // Klassen
   const classBox = box('▤', isTeacher ? 'Meine Klassen' : 'Meine Hefte', {
@@ -480,12 +564,13 @@ async function viewHome() {
   // Termine
   const tForm = h('form', { class: 'add', onsubmit: (e) => {
     e.preventDefault();
-    act('/termine', { body: { title: tForm.t.value, date: tForm.d.value, time: tForm.z.value || null, classId: tForm.k?.value || null } });
+    act('/termine', { body: { title: tForm.t.value, date: tForm.d.value, time: tForm.z.value || null, classId: tForm.k?.value || null, exam: tForm.x.checked } });
   } },
   h('input', { name: 't', placeholder: 'Neuer Termin', required: true, maxlength: 120 }),
   h('input', { name: 'd', type: 'date', required: true, value: d.today, 'aria-label': 'Datum' }),
   h('input', { name: 'z', type: 'time', 'aria-label': 'Uhrzeit', style: 'flex:0 1 6.5rem' }),
   manageable.length ? classSelect('k') : null,
+  h('label', { class: 'chk', title: 'Mit Countdown auf der Startseite' }, h('input', { type: 'checkbox', name: 'x' }), 'Prüfung'),
   h('button', { class: 'primary' }, '+'));
   const termine = box('📅', 'Termine', {
     children: [d.termine.length
@@ -495,9 +580,9 @@ async function viewHome() {
         const dateCls = t.kind === 'abgabe' ? 'abgabe' : t.own ? 'own' : '';
         const meta = t.kind === 'abgabe'
           ? [t.className, 'Abgabe', t.total != null ? `${t.doneCount}/${t.total} abgegeben` : t.done ? 'erledigt ✓' : dueText(t.date)]
-          : [t.time ? `${t.time} Uhr` : null, t.own ? 'eigener Termin' : t.className, dueText(t.date), t.wait ? '⟳ wartet auf Verbindung' : null];
+          : [t.exam ? '📝 Prüfung' : null, t.time ? `${t.time} Uhr` : null, t.own ? 'eigener Termin' : t.className, dueText(t.date), t.wait ? '⟳ wartet auf Verbindung' : null];
         return h('li', { class: t.done ? 'done' : '' },
-          h('div', { class: `date ${dateCls}${soon ? ' soon' : ''}` }, WOCHENTAG[day.getDay()], h('b', {}, day.getDate()), MONAT[day.getMonth()]),
+          h('div', { class: `date ${dateCls}${t.exam ? ' exam' : ''}${soon ? ' soon' : ''}` }, WOCHENTAG[day.getDay()], h('b', {}, day.getDate()), MONAT[day.getMonth()]),
           h('div', { class: 'main' },
             t.kind === 'abgabe' ? h('a', { href: t.copyId ? `#/blatt/${t.copyId}` : `#/klasse/${t.classId}/status` }, t.title) : h('span', { style: 'font-weight:600' }, t.title),
             h('div', { class: 'meta' }, meta.filter(Boolean).join(' · '))),
@@ -570,11 +655,12 @@ async function viewHome() {
     })
     : null;
 
+  const heute = heuteBox(d, isTeacher);
   const notes = notepadBox(d.notepad || { text: '', strokes: [] });
-  const left = [cockpit, classBox, termine];
+  const left = [heute, cockpit, classBox, termine];
   const right = [pins, todos, notes, links];
   if (!isTeacher) {
-    left.splice(0, 2, d.pins.length ? pins : null, termine, classBox);
+    left.splice(0, 3, heute, d.pins.length ? pins : null, termine, classBox);
     right.splice(0, right.length, todos, notes, links);
   }
   const out = [h('div', { class: 'home' }, hero, h('div', { class: 'col' }, left.filter(Boolean)), h('div', { class: 'col' }, right.filter(Boolean)))];
@@ -833,6 +919,7 @@ async function viewClass(id, tab = 'heft') {
           it.updateAvailable ? h('span', { class: 'badge neu', style: 'margin-left:.5rem' }, 'neue Version') : null),
         it.kind === 'webapp' ? h('span', { class: 'badge points' }, 'Webapp') : null,
         it.dueDate ? dueBadge(it.dueDate, ['abgegeben', 'korrigiert'].includes(it.status)) : null,
+        it.feedbackNew ? h('span', { class: 'badge korrigiert', title: 'Neue Rückmeldung der Lehrkraft' }, '💬 Rückmeldung') : null,
         it.maxScore != null && it.score != null && (it.kind === 'webapp' || ['abgegeben', 'korrigiert'].includes(it.status))
           ? h('span', { class: 'badge points' }, `${fmtNum(it.score)}/${fmtNum(it.maxScore)} P.`)
           : null,
@@ -1067,6 +1154,9 @@ async function matrixView(cls) {
       return h('td', {}, `${n('abgegeben') + n('korrigiert')}/${cs.length} abgegeben`);
     }), h('td', {})));
   return h('div', {},
+    h('div', { class: 'row', style: 'margin-bottom:.6rem' },
+      h('a', { class: 'btn', href: `/api/classes/${cls.id}/punkte.xlsx`, download: '' }, '⤓ Punkte als Excel'),
+      h('span', { class: 'muted small' }, 'Ein Reiter pro Lernfeld, dazu eine Übersicht in Prozent.')),
     h('div', { class: 'legend' }, ['offen', 'begonnen', 'abgegeben', 'korrigiert'].map(badge),
       h('span', { class: 'muted small' }, 'Klick auf eine Zelle öffnet das Blatt des Schülers. Zeitstempel beim Überfahren.')),
     h('div', { class: 'matrix-wrap' }, h('table', { class: 'matrix' }, thead, tbody, tfoot)));
@@ -1277,7 +1367,7 @@ function webappMissing(s) {
   return box;
 }
 
-function viewSettings() {
+async function viewSettings() {
   crumbs({ label: 'Konto' });
   const msg = h('p');
   const f = h('form', {
@@ -1311,7 +1401,72 @@ function viewSettings() {
   h('label', {}, 'Neues Passwort (mind. 8 Zeichen)'), h('input', { name: 'n', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }),
   h('label', {}, 'Neues Passwort wiederholen'), h('input', { name: 'w', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }),
   h('div', { style: 'margin-top:1rem' }, h('button', { class: 'primary' }, 'Ändern')), msg);
-  $app.replaceChildren(f);
+  $app.replaceChildren(h('div', { class: 'settings' }, f, pushCard(), me.role === 'admin' ? backupCard() : ''));
+}
+
+// Benachrichtigungen (je Gerät einschalten, Arten für das ganze Konto)
+function pushCard() {
+  const card = h('section', { class: 'card', style: 'max-width:420px' }, h('h2', { style: 'margin-top:0;font-size:1.1rem' }, '🔔 Benachrichtigungen'));
+  const body = h('div', {}, h('p', { class: 'muted small' }, '…'));
+  card.append(body);
+  (async () => {
+    const sup = pushc.support();
+    let info;
+    try { info = await api('/push'); } catch (x) { body.replaceChildren(h('p', { class: 'muted small' }, x.offline ? 'Nur mit Verbindung einstellbar.' : x.message)); return; }
+    const sub = sup.ok ? await pushc.current().catch(() => null) : null;
+    const on = !!sub && Notification.permission === 'granted';
+    const LABEL = { blatt: 'Neues Blatt und Abgabetermin morgen', korrektur: 'Korrektur oder Rückmeldung da', pinnwand: 'Neue Nachricht auf der Pinnwand' };
+    body.replaceChildren(
+      h('p', { class: 'small' }, sup.ok ? (on ? '✓ Auf diesem Gerät eingeschaltet.' : 'Auf diesem Gerät aus.') : sup.why),
+      sup.ok ? h('div', { class: 'row' },
+        h('button', { class: on ? '' : 'primary', onclick: async () => {
+          try {
+            on ? await pushc.disable(api) : await pushc.enable(api);
+            toast(on ? 'Ausgeschaltet.' : 'Eingeschaltet.');
+          } catch (x) { toast(x.message, true); }
+          card.replaceWith(pushCard());
+        } }, on ? 'Auf diesem Gerät ausschalten' : 'Auf diesem Gerät einschalten'),
+        on ? h('button', { onclick: async () => {
+          const r = await api('/push/test', { body: {} }).catch((x) => ({ error: x.message }));
+          toast(r.ok ? 'Test verschickt – kommt gleich an.' : r.error || 'Kein Gerät erreichbar.', !r.ok);
+        } }, 'Test senden') : null) : '',
+      h('p', { class: 'small', style: 'margin:.9rem 0 .2rem;font-weight:600' }, 'Benachrichtigen bei'),
+      ...Object.entries(LABEL).map(([k, l]) => h('label', { class: 'chk' },
+        h('input', { type: 'checkbox', checked: info.prefs[k], onchange: (e) => api('/push/prefs', { method: 'PUT', body: { [k]: e.target.checked } }).catch((x) => toast(x.message, true)) }), l)),
+      info.devices ? h('p', { class: 'muted small' }, `Eingeschaltet auf ${info.devices} ${info.devices === 1 ? 'Gerät' : 'Geräten'}.`) : '');
+  })();
+  return card;
+}
+
+// Sicherung (nur Admin)
+function backupCard() {
+  const card = h('section', { class: 'card', style: 'max-width:560px' }, h('h2', { style: 'margin-top:0;font-size:1.1rem' }, '💾 Automatische Sicherung'));
+  const body = h('div', {}, h('p', { class: 'muted small' }, '…'));
+  card.append(body);
+  const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+  const load = async () => {
+    let st;
+    try { st = await api('/backup'); } catch (x) { body.replaceChildren(h('p', { class: 'error' }, x.message)); return; }
+    const l = st.last;
+    body.replaceChildren(
+      h('p', { class: 'small' }, `Täglich um ${st.time} Uhr nach ${st.dir} · aufbewahrt: 7 täglich, 4 wöchentlich, 6 monatlich.`),
+      h('p', { class: l?.ok ? 'small' : 'error' }, !l ? 'Noch keine Sicherung.' : l.ok
+        ? `✓ Letzte Sicherung ${fmt(l.at.replace('T', ' ').slice(0, 19))} (${l.reason}) · Datenbank ${size(l.dbBytes)} · ${l.files} Dateien, davon ${l.copied} neu`
+        : `✗ Letzte Sicherung fehlgeschlagen: ${l.error}`),
+      h('div', { class: 'row' }, h('button', { class: 'primary', disabled: st.running, onclick: async (e) => {
+        e.target.disabled = true;
+        e.target.textContent = 'Sichert …';
+        const r = await api('/backup/run', { body: {} }).catch((x) => ({ error: x.message }));
+        toast(r.ok ? 'Gesichert.' : r.error, !r.ok);
+        load();
+      } }, st.running ? 'Sichert …' : 'Jetzt sichern')),
+      st.list.length ? h('ul', { class: 'rows', style: 'margin-top:.6rem' }, st.list.map((f) => h('li', {},
+        h('div', { class: 'main' }, f.file, h('div', { class: 'meta' }, size(f.bytes))),
+        h('a', { class: 'btn', href: `/api/backup/download/${f.file}` }, '⤓')))) : '',
+      h('p', { class: 'muted small' }, 'Wiederherstellen: siehe README, Abschnitt „Sicherung“.'));
+  };
+  load();
+  return card;
 }
 
 // ---------- Router ----------
@@ -1328,6 +1483,7 @@ async function route() {
     try {
       me = (await api('/me')).user;
       offline.init(me);
+      pushc.refresh(api);
     } catch (x) {
       if (x.offline) $app.replaceChildren(h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Keine Verbindung'), h('p', {}, 'Auf diesem Gerät ist noch kein Heft gespeichert. Bitte einmal mit Verbindung anmelden – danach geht es auch offline.')));
       return;
@@ -1351,7 +1507,8 @@ async function route() {
       return;
     }
     if (parts[0] === 'vorschau') return await viewPreview(Number(parts[1]));
-    if (parts[0] === 'einstellungen') return viewSettings();
+    if (parts[0] === 'einstellungen') return await viewSettings();
+    if (parts[0] === 'suche') return await viewSearch(decodeURIComponent(parts.slice(1).join('/') || ''));
     return await viewHome();
   } catch (x) {
     $app.replaceChildren(h('div', { class: 'card' }, h('p', { class: 'error' }, x.message), h('a', { href: '#/' }, 'Zur Startseite')));

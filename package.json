@@ -24,10 +24,12 @@
     "better-sqlite3": "^13.2.0",
     "cookie-parser": "^1.4.7",
     "dejavu-fonts-ttf": "^2.37.3",
+    "exceljs": "^4.4.0",
     "express": "^5.3.0",
     "jszip": "^3.10.2",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^6.5.438"
+    "pdfjs-dist": "^6.5.438",
+    "web-push": "^4.0.0"
   },
   "type": "commonjs",
   "private": true,

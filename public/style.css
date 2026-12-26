@@ -399,3 +399,48 @@ details.folder > .sheet-list, details.folder > p { margin: .3rem 0 .6rem 1.1rem;
 .np-state { white-space: nowrap; }
 .np-top { display: flex; justify-content: flex-end; margin: -.2rem 0 .45rem; }
 .box > header { flex-wrap: wrap; }
+
+/* ---------- Suche, Countdown, Heute dran ---------- */
+.hero .search { position: relative; z-index: 1; display: flex; gap: .4rem; margin-top: .9rem; max-width: 520px; }
+.hero .search input { flex: 1; border: 0; border-radius: 10px; padding: .55rem .8rem; font-size: 1rem; background: rgba(255,255,255,.95); }
+.hero .search button { border: 0; border-radius: 10px; background: rgba(255,255,255,.22); color: #fff; min-width: 2.6rem; }
+.searchpage .search { display: flex; gap: .4rem; max-width: 620px; }
+.searchpage .search input { flex: 1; }
+.results li { align-items: flex-start; }
+.results .ico { width: 1.5rem; text-align: center; flex: none; padding-top: .1rem; }
+.results .snip { font-size: .88rem; color: var(--quiet); margin-top: .15rem; }
+.results mark { background: #fff1a8; color: inherit; padding: 0 .1rem; border-radius: 3px; }
+.hero .pill.countdown { background: rgba(255,255,255,.22); }
+.hero .pill.countdown b { font-size: 1.05rem; margin: 0 0 0 .2rem; }
+.hero .pill.countdown.near { background: var(--jbs-rot); }
+.badge.due-today { background: var(--jbs-rot); color: #fff; }
+.badge.due-soon { background: var(--danger-soft); color: #a80014; }
+.date.exam { box-shadow: inset 0 -4px 0 var(--jbs-rot); }
+label.chk { display: inline-flex; align-items: center; gap: .35rem; font-size: .9rem; margin: .15rem .6rem .15rem 0; white-space: nowrap; }
+label.chk input { width: auto; margin: 0; }
+.pushhint { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-top: .7rem; padding: .55rem .7rem; border-radius: 10px; background: var(--accent-soft); font-size: .9rem; }
+.pushhint > span { flex: 1 1 14rem; }
+.pushhint .x { border: 0; background: none; color: var(--jbs-dunkelgrau); min-width: 0; padding: 0 .3rem; }
+.settings { display: flex; flex-direction: column; gap: 1rem; }
+
+/* ---------- Rückmeldung am Blatt ---------- */
+.feedback { margin: .5rem auto; max-width: 900px; width: calc(100% - 1rem); background: #fff; border: 1px solid var(--line); border-left: 0; border-radius: 10px; padding: .6rem .9rem; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+.feedback > header { display: flex; align-items: center; gap: .6rem; }
+.feedback > header h3 { margin: 0; font-size: 1rem; color: var(--jbs-blau); flex: 1; }
+.feedback .count { display: inline-block; margin-left: .4rem; background: var(--jbs-blau); color: #fff; border-radius: 99px; font-size: .75rem; padding: 0 .45rem; vertical-align: middle; }
+.fb-list { list-style: none; margin: .5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: .45rem; }
+.fb-list li { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.fb-list li p { margin: 0; flex: 1 1 18rem; white-space: pre-wrap; background: #f4f7fb; border-radius: 8px; padding: .4rem .6rem; }
+.fb-list .meta { font-size: .78rem; color: var(--quiet); }
+.fb-list .x { border: 0; background: none; color: var(--jbs-dunkelgrau); min-width: 0; padding: 0 .3rem; }
+.fb-list .audio { display: inline-flex; align-items: center; gap: .4rem; }
+.fb-list audio { height: 2rem; max-width: 260px; }
+.stamp { display: inline-block; font-weight: 700; color: #1e6b34; border: 2.5px solid currentColor; border-radius: 8px; padding: .1rem .6rem; transform: rotate(-3deg); letter-spacing: .02em; }
+.stamp.warn { color: var(--jbs-rot); }
+.fb-edit { margin-top: .6rem; display: flex; flex-direction: column; gap: .5rem; }
+.fb-edit .stamps { display: flex; flex-wrap: wrap; gap: .35rem; }
+.stamp-btn { border-color: #1e6b34; color: #1e6b34; font-weight: 600; }
+.stamp-btn.warn { border-color: var(--jbs-rot); color: var(--jbs-rot); }
+.fb-edit .row textarea { flex: 1; min-height: 2.6rem; }
+.rec-on { background: var(--jbs-rot); color: #fff; border-color: var(--jbs-rot); }
+@media print { .feedback { display: none; } }

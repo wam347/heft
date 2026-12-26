@@ -146,6 +146,10 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
     if (st === 'bereit' || st === 'laeuft') return res.status(409).json({ error: 'Erst einsammeln, dann freigeben.' });
     const back = req.body?.back === true;
     db.prepare('UPDATE exams SET state = ?, released_at = ? WHERE sheet_id = ?').run(back ? 'eingesammelt' : 'freigegeben', back ? null : now(), sheet.id);
+    if (!back) {
+      const push = require('./push');
+      for (const c of db.prepare("SELECT * FROM copies WHERE sheet_id = ? AND status IN ('abgegeben','korrigiert')").all(sheet.id)) push.corrected(c);
+    }
     res.json({ ok: true, state: back ? 'eingesammelt' : 'freigegeben' });
   });
 
