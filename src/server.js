@@ -957,6 +957,7 @@ require('./home').register(api);
 require('./feedback').register(api);
 require('./search').register(api);
 require('./stickers').register(api);
+require('./cards').register(api);
 require('./push').register(api);
 require('./backup').register(api, auth);
 

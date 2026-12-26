@@ -518,3 +518,41 @@ button.sticker:hover, .sticker.own .ins:hover { border-color: var(--jbs-blau); b
 .sticker.own .ins { display: flex; flex-direction: column; align-items: center; gap: .2rem; padding: .4rem .2rem; border: 1px solid transparent; background: none; width: 100%; border-radius: 8px; font-size: .75rem; }
 .sticker.own .x { position: absolute; top: 0; right: 0; border: 0; background: none; color: var(--jbs-dunkelgrau); min-width: 0; padding: 0 .3rem; }
 .sticker span { text-align: center; line-height: 1.15; overflow-wrap: anywhere; }
+
+/* ---------- Lernkarten ---------- */
+.decks h2 { font-size: 1.1rem; color: var(--jbs-blau); margin: 1.2rem 0 .4rem; }
+.decks .sheet-list li { align-items: center; }
+.boxbar { display: flex; height: 8px; width: 140px; border-radius: 99px; overflow: hidden; background: #eef0f3; flex: none; }
+.boxbar i { display: block; height: 100%; }
+.boxbar .b0 { background: #d4d6db; } .boxbar .b1 { background: #f2b8bf; } .boxbar .b2 { background: #f6d58a; }
+.boxbar .b3 { background: #b9d7f2; } .boxbar .b4 { background: #8fd0a4; } .boxbar .b5 { background: #3fa86b; }
+.cardview { max-width: 720px; margin: 0 auto; }
+.cardhead h1 { margin: 0 0 .2rem; font-size: 1.4rem; }
+.cardhead .boxbar { width: 100%; margin-top: .4rem; height: 10px; }
+.cardstage { margin-top: 1.2rem; display: flex; flex-direction: column; gap: .8rem; }
+.flashcard { perspective: 1400px; min-height: 280px; cursor: pointer; outline: none; }
+.flashcard .inner { position: relative; width: 100%; min-height: 280px; transition: transform .45s; transform-style: preserve-3d; }
+.flashcard.flipped .inner { transform: rotateY(180deg); }
+.flashcard .face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 6px 20px rgba(0,40,100,.1); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; padding: 2rem 1.4rem; text-align: center; overflow: auto; }
+.flashcard .face.b { transform: rotateY(180deg); background: #f7f9fd; }
+.flashcard:focus-visible .face { box-shadow: 0 0 0 3px var(--jbs-blau); }
+.flashcard .lbl { position: absolute; top: .7rem; left: 1rem; font-size: .75rem; color: var(--quiet); text-transform: uppercase; letter-spacing: .05em; }
+.flashcard .txt { font-size: 1.45rem; font-weight: 600; white-space: pre-wrap; color: var(--ink); }
+.flashcard .face.b .txt { font-weight: 400; font-size: 1.2rem; }
+.flashcard img { max-width: 100%; max-height: 200px; border-radius: 6px; }
+.flashcard .say { position: absolute; top: .5rem; right: .6rem; border: 0; background: none; font-size: 1.1rem; min-width: 0; }
+.flashcard .hint { font-size: .9rem; color: var(--quiet); }
+.cardbtns { display: flex; gap: .8rem; justify-content: center; }
+.cardbtns button { flex: 1; max-width: 240px; padding: .8rem; font-size: 1.05rem; font-weight: 600; border-radius: 12px; }
+.cardbtns .no { border-color: var(--jbs-rot); color: var(--jbs-rot); }
+.cardbtns .yes { background: #1e7a46; border-color: #1e7a46; color: #fff; }
+.carddone { text-align: center; padding: 2rem 1rem; background: #fff; border: 1px solid var(--line); border-radius: 16px; }
+.cardeditor { max-width: 900px; margin: 0 auto; }
+.cardedit { display: flex; flex-direction: column; gap: .5rem; margin: .6rem 0; }
+.crow { display: flex; gap: .5rem; align-items: flex-start; }
+.crow .no { width: 1.8rem; text-align: right; color: var(--quiet); padding-top: .5rem; font-size: .85rem; flex: none; }
+.crow .cside { flex: 1; display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
+.crow .cside img { max-height: 90px; max-width: 100%; align-self: flex-start; border: 1px solid var(--line); border-radius: 4px; }
+.crow textarea { width: 100%; min-height: 2.6rem; }
+.crow .x { border: 0; background: none; color: var(--jbs-dunkelgrau); min-width: 0; padding: .4rem; }
+.cardbtns[hidden] { display: none; }

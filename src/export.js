@@ -533,7 +533,7 @@ async function exportHeft(studentId, classId) {
               v.pages_json
        FROM copies c JOIN sheets s ON s.id = c.sheet_id JOIN sections sec ON sec.id = s.section_id
        LEFT JOIN versions v ON v.id = c.version_id
-       WHERE c.student_id = ? AND s.class_id = ? AND s.kind != 'file'
+       WHERE c.student_id = ? AND s.class_id = ? AND s.kind NOT IN ('file', 'karten')
        ORDER BY CASE sec.area WHEN 'eigene' THEN 1 ELSE 0 END, sec.sort, s.sort, s.id`
     )
     .all(studentId, classId)

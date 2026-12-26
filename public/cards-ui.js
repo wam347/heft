@@ -1,0 +1,206 @@
+// Lernkarten: Übersicht je Klasse, Lernen (Karteikasten), eigene Stapel bearbeiten
+const img = (h, id) => h('img', { src: `/api/images/${id}`, alt: '', loading: 'lazy' });
+const shuffle = (a) => {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+const BOX_LABEL = ['neu', 'Fach 1', 'Fach 2', 'Fach 3', 'Fach 4', 'Fach 5'];
+
+function boxBar(h, st) {
+  return h('div', { class: 'boxbar', title: BOX_LABEL.map((l, i) => `${l}: ${st.boxes[i]}`).join(' · ') },
+    st.boxes.map((n, i) => (n ? h('i', { class: `b${i}`, style: `flex:${n}` }) : null)));
+}
+
+// ---------- Übersicht im Klassen-Tab ----------
+export async function decksView(cls, { api, h, toast }) {
+  const r = await api(`/karten?classId=${cls.id}`);
+  const wrap = h('div', { class: 'decks' });
+  const teacherDecks = r.decks.filter((d) => d.kind === 'sheet');
+  const own = r.decks.filter((d) => d.kind === 'own');
+  const row = (d) => h('li', {},
+    h('div', { class: 'title' }, h('a', { href: `#/karten/${d.key}` }, '🃏 ', d.title),
+      h('div', { class: 'muted small' }, `${d.total} Karten · ${d.learned} gelernt${d.due ? ` · ${d.due} fällig` : ''}`)),
+    boxBar(h, d),
+    h('a', { class: 'btn primary', href: `#/karten/${d.key}` }, d.due ? `Lernen (${d.due})` : 'Üben'),
+    d.kind === 'own' ? h('a', { class: 'btn', href: `#/karten/${d.key}/bearbeiten`, title: 'Karten bearbeiten' }, '✎') : null);
+  wrap.append(
+    h('h2', {}, 'Lernkarten der Lehrkraft'),
+    teacherDecks.length ? h('ul', { class: 'sheet-list' }, teacherDecks.map(row)) : h('p', { class: 'muted small' }, 'Noch keine. Lehrkräfte legen sie als Datei mit „Lernkarten“ im Namen ins Material-Repo (CSV oder Excel: Vorderseite; Rückseite; Hinweis).'),
+    h('h2', {}, 'Meine Lernkarten'),
+    own.length ? h('ul', { class: 'sheet-list' }, own.map(row)) : h('p', { class: 'muted small' }, 'Lege einen eigenen Stapel an – oder markiere im Heft etwas mit dem Lasso und wähle „🃏 Lernkarte“.'),
+    h('button', { class: 'primary', onclick: async () => {
+      const title = prompt('Name des Stapels:', 'Fachbegriffe');
+      if (!title) return;
+      try {
+        const d = await api('/decks', { body: { classId: cls.id, title } });
+        location.hash = `#/karten/${d.key}/bearbeiten`;
+      } catch (x) { toast(x.message, true); }
+    } }, '+ Neuer Stapel'));
+  return wrap;
+}
+
+// ---------- Lernen ----------
+export async function viewCards(key, { api, h, toast, crumbs, $app }) {
+  let d = await api(`/karten/${key}`);
+  crumbs({ label: d.className || 'Klasse', href: `#/klasse/${d.classId}/karten` }, { label: d.title });
+  const byId = new Map(d.cards.map((c) => [c.id, c]));
+  const isDue = (c) => {
+    const p = d.progress[c.id];
+    return !p || !p.due || p.due <= d.today;
+  };
+  let queue = shuffle(d.cards.filter(isDue).map((c) => c.id));
+  let practice = false;
+  let done = 0, right = 0;
+  const stage = h('div', { class: 'cardstage' });
+  const head = h('div', { class: 'cardhead' });
+  const speak = (text) => {
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'de-DE';
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    } catch {}
+  };
+  const renderHead = () => head.replaceChildren(
+    h('h1', {}, '🃏 ', d.title),
+    h('div', { class: 'muted small' }, `${d.stats.total} Karten · ${d.stats.learned} gelernt · noch ${queue.length} in dieser Runde`),
+    boxBar(h, d.stats),
+    h('div', { class: 'row', style: 'margin-top:.4rem' },
+      d.editable ? h('a', { class: 'btn', href: `#/karten/${key}/bearbeiten` }, '✎ Karten bearbeiten') : null,
+      h('button', { title: 'Lernstand dieses Stapels löschen und von vorne beginnen', onclick: async () => {
+        if (!confirm('Lernstand zurücksetzen? Alle Karten sind dann wieder neu.')) return;
+        await api(`/karten/${key}/zuruecksetzen`, { body: {} });
+        viewCards(key, { api, h, toast, crumbs, $app });
+      } }, '↺ Von vorne')));
+  const side = (c, which) => {
+    const t = which === 'f' ? c.f : c.b;
+    const im = which === 'f' ? c.fi : c.bi;
+    return h('div', { class: 'face ' + which },
+      h('span', { class: 'lbl' }, which === 'f' ? 'Vorderseite' : 'Rückseite'),
+      im ? img(h, im) : null,
+      t ? h('div', { class: 'txt' }, t) : null,
+      t ? h('button', { class: 'say', title: 'Vorlesen', onclick: (e) => { e.stopPropagation(); speak(t); } }, '🔊') : null,
+      which === 'f' && c.h ? h('details', { class: 'hint', onclick: (e) => e.stopPropagation() }, h('summary', {}, 'Hinweis'), c.h) : null);
+  };
+  function next() {
+    renderHead();
+    if (!queue.length) {
+      const anyLeft = d.cards.some(isDue);
+      stage.replaceChildren(h('div', { class: 'carddone' },
+        h('div', { style: 'font-size:3rem' }, '🎉'),
+        h('h2', {}, done ? `Geschafft! ${right} von ${done} gewusst.` : 'Für heute ist nichts fällig.'),
+        h('p', { class: 'muted' }, anyLeft ? 'Nicht gewusste Karten kommen gleich noch einmal.' : 'Die nächsten Karten sind an einem der nächsten Tage dran.'),
+        h('div', { class: 'row', style: 'justify-content:center' },
+          anyLeft ? h('button', { class: 'primary', onclick: () => { queue = shuffle(d.cards.filter(isDue).map((c) => c.id)); next(); } }, 'Weiter lernen') : null,
+          h('button', { onclick: () => { practice = true; queue = shuffle(d.cards.map((c) => c.id)); next(); } }, 'Alle Karten üben'),
+          h('a', { class: 'btn', href: `#/klasse/${d.classId}/karten` }, 'Zur Übersicht'))));
+      return;
+    }
+    const c = byId.get(queue[0]);
+    const card = h('div', { class: 'flashcard', tabindex: 0, role: 'button', 'aria-label': 'Karte umdrehen' },
+      h('div', { class: 'inner' }, side(c, 'f'), side(c, 'b')));
+    const answer = async (ok) => {
+      queue.shift();
+      done++;
+      if (ok) right++;
+      else if (!practice) queue.splice(Math.min(queue.length, 3), 0, c.id); // gleich noch einmal
+      try {
+        const r = await api(`/karten/${key}/antwort`, { body: { card: c.id, ok } });
+        d.progress[c.id] = { ...(d.progress[c.id] || {}), box: r.box, due: r.due };
+        d.stats = r.stats;
+      } catch (x) {
+        toast(x.offline ? 'Ohne Verbindung wird der Lernstand nicht gespeichert.' : x.message, true);
+      }
+      next();
+    };
+    const btns = h('div', { class: 'cardbtns', hidden: true },
+      h('button', { class: 'no', onclick: () => answer(false) }, '✗ Nicht gewusst'),
+      h('button', { class: 'yes', onclick: () => answer(true) }, '✓ Gewusst'));
+    const flip = () => {
+      card.classList.toggle('flipped');
+      btns.hidden = false;
+    };
+    card.addEventListener('click', flip);
+    card.addEventListener('keydown', (e) => {
+      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); }
+      if (!btns.hidden && (e.key === '1' || e.key === 'ArrowLeft')) answer(false);
+      if (!btns.hidden && (e.key === '2' || e.key === 'ArrowRight')) answer(true);
+    });
+    const p = d.progress[c.id];
+    stage.replaceChildren(
+      h('div', { class: 'muted small', style: 'text-align:center' }, p ? BOX_LABEL[p.box] : 'neue Karte', ' · antippen zum Umdrehen'),
+      card, btns);
+    card.focus({ preventScroll: true });
+  }
+  $app.replaceChildren(h('div', { class: 'cardview' }, head, stage));
+  next();
+}
+
+// ---------- Eigenen Stapel bearbeiten ----------
+export async function editDeck(key, { api, h, toast, crumbs, $app }) {
+  const d = await api(`/karten/${key}`);
+  if (!d.editable) {
+    location.hash = `#/karten/${key}`;
+    return;
+  }
+  const id = key.slice(1);
+  crumbs({ label: d.className || 'Klasse', href: `#/klasse/${d.classId}/karten` }, { label: d.title, href: `#/karten/${key}` }, { label: 'Bearbeiten' });
+  let cards = d.cards.map((c) => ({ ...c }));
+  const title = h('input', { value: d.title, maxlength: 80, style: 'font-size:1.2rem;font-weight:600;width:100%' });
+  const list = h('div', { class: 'cardedit' });
+  const state = h('span', { class: 'muted small' });
+  let timer = null;
+  const save = async () => {
+    clearTimeout(timer);
+    state.textContent = 'Speichert …';
+    try {
+      const r = await api(`/decks/${id}`, { method: 'PUT', body: { title: title.value, cards: cards.filter((c) => (c.f || c.fi) && (c.b || c.bi)) } });
+      state.textContent = `Gespeichert · ${r.cards.length} Karten`;
+    } catch (x) {
+      state.textContent = '';
+      toast(x.message, true);
+    }
+  };
+  const later = () => {
+    state.textContent = 'Ungespeichert …';
+    clearTimeout(timer);
+    timer = setTimeout(save, 900);
+  };
+  title.addEventListener('input', later);
+  const render = () => {
+    list.replaceChildren(...cards.map((c, i) => h('div', { class: 'crow' },
+      h('span', { class: 'no' }, i + 1),
+      h('div', { class: 'cside' }, c.fi ? img(h, c.fi) : null,
+        h('textarea', { rows: 2, placeholder: 'Vorderseite (Frage, Begriff)', value: c.f || '', oninput: (e) => { c.f = e.target.value; later(); } })),
+      h('div', { class: 'cside' }, c.bi ? img(h, c.bi) : null,
+        h('textarea', { rows: 2, placeholder: 'Rückseite (Antwort, Erklärung)', value: c.b || '', oninput: (e) => { c.b = e.target.value; later(); } })),
+      h('button', { class: 'x', title: 'Karte löschen', onclick: () => { cards.splice(i, 1); render(); later(); } }, '×'))));
+    for (const ta of list.querySelectorAll('textarea')) ta.value = ta.getAttribute('value') || ta.value;
+  };
+  render();
+  const imp = h('textarea', { rows: 4, placeholder: 'Viele Karten auf einmal: eine Zeile pro Karte, Vorder- und Rückseite durch ; oder Tab getrennt\nz. B. DHCP;vergibt IP-Adressen automatisch' });
+  $app.replaceChildren(h('div', { class: 'card cardeditor' },
+    title,
+    h('div', { class: 'row', style: 'margin:.5rem 0' },
+      h('a', { class: 'btn primary', href: `#/karten/${key}`, onclick: () => save() }, '▶ Lernen'),
+      state,
+      h('span', { style: 'flex:1' }),
+      h('button', { class: 'danger', onclick: async () => {
+        if (!confirm(`Stapel „${d.title}“ mit allen Karten löschen?`)) return;
+        await api(`/decks/${id}`, { method: 'DELETE' });
+        location.hash = `#/klasse/${d.classId}/karten`;
+      } }, 'Stapel löschen')),
+    list,
+    h('button', { onclick: () => { cards.push({ f: '', b: '' }); render(); list.lastChild?.querySelector('textarea')?.focus(); } }, '+ Karte'),
+    h('details', { style: 'margin-top:1rem' }, h('summary', {}, 'Liste einfügen (z. B. aus Excel)'), imp,
+      h('button', { onclick: () => {
+        const rows = imp.value.split(/\r?\n/).map((l) => l.split(/\t|;/)).filter((r) => r[0]?.trim() && r[1]?.trim());
+        cards.push(...rows.map((r) => ({ f: r[0].trim(), b: r.slice(1).join('; ').trim() })));
+        imp.value = '';
+        render();
+        save();
+      } }, 'Übernehmen'))));
+}

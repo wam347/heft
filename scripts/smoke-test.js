@@ -204,6 +204,57 @@ const step = (t) => console.log('✓', t);
     assert.equal((await mehmet(`/api/boards/${bd.id}`)).layer.pages[0].tapes[0].w, 100);
     assert.equal((await mehmet(`/api/boards/${bd.id}/export.pdf`, { raw: true })).status, 200);
     step('Eigene Sticker (privat), Abdeckband auf gemeinsamen Seiten');
+
+    // ---------- Lernkarten ----------
+    const kdir = path.join(material, 'TAI11', '09_Lernkarten');
+    fs.mkdirSync(kdir, { recursive: true });
+    fs.writeFileSync(path.join(kdir, 'Lernkarten Fachbegriffe.csv'), '\uFEFFVorderseite;Rückseite;Hinweis\nDHCP;vergibt IP-Adressen automatisch;Dynamic …\nDNS;"übersetzt Namen; in IP-Adressen"\nARP;findet zur IP die MAC-Adresse\n;ohne Vorderseite\n');
+    const ExcelJSk = require('exceljs');
+    const kwb = new ExcelJSk.Workbook();
+    const kws = kwb.addWorksheet('Karten');
+    kws.addRow(['Begriff', 'Erklärung']);
+    kws.addRow(['Switch', 'verbindet Geräte im LAN']);
+    kws.addRow(['Router', 'verbindet Netze']);
+    await kwb.xlsx.writeFile(path.join(kdir, 'Lernkarten Geräte.xlsx'));
+    await teacher('/api/sync', { body: {} });
+    const knb = (await olena(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).filter((i) => i.kind === 'karten');
+    assert.deepEqual(knb.map((i) => i.title).sort(), ['Lernkarten Fachbegriffe', 'Lernkarten Geräte']);
+    const fk = knb.find((i) => i.title === 'Lernkarten Fachbegriffe');
+    const deck = await olena(`/api/karten/s${fk.id}`);
+    assert.equal(deck.cards.length, 3, 'Kopfzeile und unvollständige Zeile übersprungen');
+    assert.equal(deck.cards[1].b, 'übersetzt Namen; in IP-Adressen', 'Anführungszeichen mit Semikolon');
+    assert.equal(deck.cards[0].h, 'Dynamic …');
+    assert.equal(deck.stats.due, 3);
+    assert.equal((await olena(`/api/karten/s${fk.id}/antwort`, { body: { card: deck.cards[0].id, ok: true } })).box, 1);
+    const a2 = await olena(`/api/karten/s${fk.id}/antwort`, { body: { card: deck.cards[1].id, ok: false } });
+    assert.equal(a2.stats.due, 2, 'gewusste Karte erst morgen wieder');
+    for (let k = 0; k < 3; k++) await olena(`/api/karten/s${fk.id}/antwort`, { body: { card: deck.cards[0].id, ok: true } });
+    const mk = await teacher(`/api/classes/${cls.id}/matrix`);
+    const kc = mk.cells.find((c) => c.sheetId === fk.id && c.score != null);
+    assert.equal(kc.score, 1, 'eine Karte gelernt (Fach 4)');
+    assert.equal(kc.maxScore, 3);
+    assert.equal(kc.status, 'begonnen');
+    assert.equal((await mehmet(`/api/karten/s${fk.id}`)).stats.learned, 0, 'Lernstand je Schüler');
+    assert.equal((await olena(`/api/karten/s99999`)).code, 404);
+    // eigener Stapel
+    const od = await olena('/api/decks', { body: { classId: cls.id, title: 'Meine Begriffe', cards: [{ f: 'MAC', b: 'Hardware-Adresse' }] } });
+    await olena(`/api/decks/${od.id}/karte`, { body: { f: 'Hub', b: 'verteilt an alle' } });
+    assert.equal((await olena(`/api/decks/${od.id}/karte`, { body: { f: 'nur vorne' } })).code, 400);
+    assert.equal((await olena(`/api/karten/${od.key}`)).cards.length, 2);
+    assert.equal((await mehmet(`/api/karten/${od.key}`)).code, 404, 'eigene Stapel sind privat');
+    assert.equal((await mehmet(`/api/decks/${od.id}`, { method: 'PUT', body: { title: 'x' } })).code, 404);
+    await olena(`/api/karten/${od.key}/antwort`, { body: { card: (await olena(`/api/karten/${od.key}`)).cards[0].id, ok: false } });
+    const ho2 = await olena('/api/home');
+    assert.ok(ho2.heute.some((x) => x.kind === 'karten' && x.key === od.key), 'fällige Karten unter Heute dran');
+    const kl = await olena(`/api/karten?classId=${cls.id}`);
+    assert.equal(kl.decks.length, 3);
+    // nicht im Heft-PDF, nicht in den Excel-Punkten
+    const heftK = await PDFDocument.load((await olena(`/api/classes/${cls.id}/heft.pdf`, { raw: true })).buf);
+    assert.ok(heftK.getPageCount() > 0);
+    await olena(`/api/decks/${od.id}`, { method: 'DELETE' });
+    fs.rmSync(kdir, { recursive: true });
+    await teacher('/api/sync', { body: {} });
+    step('Lernkarten: CSV und Excel aus dem Repo, Karteikasten, Fortschritt in der Statusmatrix, eigene Stapel');
   }
 
   // ---------- Selbstkontrolle ----------

@@ -1038,6 +1038,92 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     }
   }
 
+  // ---------- Lernkarte aus der Auswahl ----------
+  // Bild des markierten Bereichs (Blatt, Schrift, Bilder) als PNG
+  async function selectionPicture() {
+    const b = selectionBox();
+    const page = selection.page;
+    const k = 2;
+    const W = Math.max(8, Math.round((b.x2 - b.x1) * k)), H = Math.max(8, Math.round((b.y2 - b.y1) * k));
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, W, H);
+    const pdfC = rendered.get(page)?.canvas;
+    if (pdfC) {
+      const f = pdfC.width / (pages[page].w * scale) * scale; // Pixel des PDF-Bilds je Punkt
+      const x1 = Math.max(0, b.x1), x2 = Math.min(pages[page].w, b.x2);
+      if (x2 > x1) ctx.drawImage(pdfC, x1 * f, Math.max(0, b.y1) * f, (x2 - x1) * f, (b.y2 - Math.max(0, b.y1)) * f, (x1 - b.x1) * k, (Math.max(0, b.y1) - b.y1) * k, (x2 - x1) * k, (b.y2 - Math.max(0, b.y1)) * k);
+    }
+    ctx.translate(-b.x1 * k, -b.y1 * k);
+    const imgEls = [...(pageEls[page]?.imgs.querySelectorAll('img') || [])];
+    let n = 0;
+    for (const kind of ['student', 'teacher']) {
+      const p = layers[kind].pages[page];
+      for (const im of p.images) {
+        const el = imgEls[n++];
+        try { if (el?.complete) ctx.drawImage(el, im.x * k, im.y * k, im.w * k, im.h * k); } catch {}
+      }
+    }
+    for (const kind of ['student', 'teacher']) {
+      const p = layers[kind].pages[page];
+      for (const st of p.strokes) drawStroke(ctx, st, k);
+      for (const t of p.texts) {
+        ctx.fillStyle = t.c || '#1d2430';
+        ctx.font = `${(t.s || 12) * k}px Calibri, Arial, sans-serif`;
+        String(t.t || '').split('\n').forEach((line, j) => ctx.fillText(line, (t.x + 2) * k, (t.y + 2 + (t.s || 12) * (0.95 + j * 1.25)) * k));
+      }
+    }
+    return new Promise((res) => c.toBlob(res, 'image/png'));
+  }
+  async function makeCard() {
+    if (!selection) return;
+    let decks;
+    try {
+      decks = (await api(`/karten?classId=${data.classId}`)).decks.filter((d) => d.kind === 'own');
+    } catch (x) {
+      return toast(x.offline ? 'Lernkarten gehen nur mit Verbindung.' : x.message, true);
+    }
+    const blob = await selectionPicture();
+    const url = URL.createObjectURL(blob);
+    const box = h('div', { class: 'modal-back', onclick: (e) => e.target === box && close() });
+    const close = () => { URL.revokeObjectURL(url); box.remove(); };
+    const sel = h('select', {}, decks.map((d) => h('option', { value: d.key.slice(1) }, `${d.title} (${d.total})`)), h('option', { value: 'neu' }, '+ Neuer Stapel …'));
+    const text = h('textarea', { rows: 2, placeholder: 'z. B. Was macht ein Switch?', style: 'width:100%' });
+    const side = h('select', {}, h('option', { value: 'b' }, 'Bild ist die Rückseite (Antwort)'), h('option', { value: 'f' }, 'Bild ist die Vorderseite (Frage)'));
+    const create = async () => {
+      if (!text.value.trim()) return toast('Bitte die andere Seite ausfüllen.', true);
+      try {
+        let deckId = sel.value;
+        if (deckId === 'neu') {
+          const t = prompt('Name des neuen Stapels:', data.sheet.title || 'Lernkarten');
+          if (!t) return;
+          deckId = (await api('/decks', { body: { classId: data.classId, title: t } })).id;
+        }
+        const res = await fetch('/api/images', { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: blob, credentials: 'same-origin' });
+        const r = await res.json();
+        if (!res.ok) throw new Error(r.error || 'Bild nicht gespeichert.');
+        const card = side.value === 'b' ? { f: text.value, bi: r.id } : { b: text.value, fi: r.id };
+        const out = await api(`/decks/${deckId}/karte`, { body: card });
+        close();
+        toast(`Lernkarte angelegt (${out.count} im Stapel) – lernen unter „Lernkarten“ in der Klasse.`);
+      } catch (x) {
+        toast(x.message, true);
+      }
+    };
+    box.append(h('div', { class: 'modal', style: 'max-width:480px' },
+      h('h2', { style: 'margin-top:0' }, '🃏 Lernkarte anlegen'),
+      h('img', { src: url, alt: 'Markierter Bereich', style: 'max-width:100%;max-height:220px;border:1px solid var(--line);border-radius:6px;display:block;margin:0 auto .6rem' }),
+      side,
+      h('label', {}, 'Andere Seite (Text)'), text,
+      h('label', {}, 'Stapel'), sel,
+      h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:.8rem' }, h('button', { onclick: close }, 'Abbrechen'), h('button', { class: 'primary', onclick: create }, 'Anlegen'))));
+    document.body.append(box);
+    text.focus();
+  }
+
   // Papiervorlage je Seite (eigene Seiten: jede Seite kann eine andere haben)
   const tplOf = (i) => layers.student.pages[i]?.tpl || data.sheet.template || 'blanko';
   const tplVars = (sc) => `--g:${GRID * sc}px;--l:${24 * sc}px;--mm:${MM * sc}px`;
@@ -1924,7 +2010,8 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       btn('Kopieren', 'Kopieren (Strg+C)', () => copySelection()),
       btn('Ausschneiden', 'Ausschneiden (Strg+X)', cutSelection),
       btn('Duplizieren', 'Duplizieren (Strg+D)', duplicateSelection),
-      typeof saveSticker === 'function' ? btn('★ Sticker', 'Als eigenen Sticker speichern', () => saveSticker()) : null,
+      btn('★ Sticker', 'Als eigenen Sticker speichern', () => saveSticker()),
+      board ? null : btn('🃏 Lernkarte', 'Lernkarte daraus machen (Bild des markierten Bereichs)', () => makeCard()),
       btn('🗑', 'Löschen (Entf)', deleteSelection));
     pageEls[selection.page].wrap.append(menu);
   }

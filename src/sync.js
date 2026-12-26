@@ -249,7 +249,8 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
   const EXTRACTOR = ext === '.pptx' ? `${cfg.LOESUNGSFARBE}:5` : HTML_EXT.includes(ext) ? 'html:2' : '';
   const hash = crypto.createHash('sha256').update(buf).update(EXTRACTOR).digest('hex');
   const base = name.slice(0, name.length - ext.length);
-  const kind = ext === '.webapp' ? 'webapp' : 'pdf';
+  const cards = require('./cards');
+  const kind = ext === '.webapp' ? 'webapp' : cards.isCardFile(name) ? 'karten' : 'pdf';
 
   let sheet = db.prepare('SELECT * FROM sheets WHERE path = ?').get(relPath);
   if (!sheet) {
@@ -287,6 +288,11 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
     }
     if (meta.name) title = meta.name;
     info = `Webapp ${meta.app}`;
+  } else if (kind === 'karten') {
+    const list = await cards.readDeckFile(buf, ext);
+    if (!list.length) throw new Error('Keine Lernkarten gefunden – Spalten: Vorderseite; Rückseite (optional: Hinweis).');
+    meta = { cards: list };
+    info = `${list.length} Lernkarten`;
   } else {
     let source = buf;
     let slideSize = null;
@@ -433,7 +439,8 @@ async function syncAll() {
       for (const { folder, file } of entries) {
         const ext = path.extname(file).toLowerCase();
         if (IGNORE_FILES.test(file)) continue;
-        const asDownload = (isDownloadFolder(folder) && !WEBAPP_EXT.includes(ext)) || ![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT, ...HTML_EXT].includes(ext);
+        const isCards = require('./cards').isCardFile(file);
+        const asDownload = !isCards && ((isDownloadFolder(folder) && !WEBAPP_EXT.includes(ext)) || ![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT, ...HTML_EXT].includes(ext));
         if (asDownload && fs.statSync(path.join(classPath, folder, file)).size > MAX_DOWNLOAD) {
           log('warn', `${classDir.name}/${folder}/${file}: größer als 200 MB, wird nicht angeboten.`);
           continue;
@@ -452,7 +459,7 @@ async function syncAll() {
           summary.verteilt += created;
           if (!existed && r.changed && created > 0) {
             const s = db.prepare('SELECT title, kind FROM sheets WHERE id = ?').get(r.sheetId);
-            if (s && ['pdf', 'webapp'].includes(s.kind)) (fresh.get(cls.id) || fresh.set(cls.id, []).get(cls.id)).push(s.title);
+            if (s && ['pdf', 'webapp', 'karten'].includes(s.kind)) (fresh.get(cls.id) || fresh.set(cls.id, []).get(cls.id)).push(s.title);
           }
         } catch (e) {
           summary.fehler++;

@@ -235,6 +235,10 @@ function homeData(user) {
       if (s) out.heute.push({ kind: 'rueckmeldung', copyId, title: s.title, n });
     }
   }
+  // Lernkarten mit fälligen Karten
+  try {
+    for (const dk of require('./cards').dueFor(user).slice(0, 4)) out.heute.push({ kind: 'karten', key: dk.key, title: dk.title, due: dk.due, learned: dk.learned, total: dk.total });
+  } catch {}
   // Countdown zur nächsten Prüfung / Kurzarbeit
   const next = out.termine.find((x) => x.kind === 'termin' && x.exam && x.date >= t);
   if (next) {

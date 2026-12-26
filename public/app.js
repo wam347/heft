@@ -2,6 +2,7 @@
 import { openViewer, openBoard } from './viewer.js';
 import * as offline from './offline.js';
 import * as pushc from './push.js';
+import { decksView, viewCards, editDeck } from './cards-ui.js';
 
 const $app = document.getElementById('app');
 const $crumbs = document.getElementById('crumbs');
@@ -426,6 +427,7 @@ function heuteBox(d, isTeacher) {
     if (x.kind === 'neu') return h('li', {}, h('span', { class: 'badge neu' }, 'neu'), h('div', { class: 'main' }, h('a', { href: `#/blatt/${x.copyId}` }, x.title), h('div', { class: 'meta' }, x.className)));
     if (x.kind === 'abgabe') return h('li', {}, h('span', { class: 'badge ' + (x.when === 'heute' ? 'due-today' : 'due-soon') }, `Abgabe ${x.when}`), h('div', { class: 'main' }, h('a', { href: `#/blatt/${x.copyId}` }, x.title), h('div', { class: 'meta' }, x.className)));
     if (x.kind === 'abgabe-l') return h('li', {}, h('span', { class: 'badge due-today' }, 'Abgabe heute'), h('div', { class: 'main' }, h('a', { href: `#/klasse/${x.classId}/status` }, x.title), h('div', { class: 'meta' }, `${x.className} · ${x.doneCount}/${x.total} abgegeben`)));
+    if (x.kind === 'karten') return h('li', {}, h('span', { class: 'badge abgegeben' }, `🃏 ${x.due} fällig`), h('div', { class: 'main' }, h('a', { href: `#/karten/${x.key}` }, x.title), h('div', { class: 'meta' }, `Lernkarten · ${x.learned} von ${x.total} gelernt`)));
     if (x.kind === 'rueckmeldung') return h('li', {}, h('span', { class: 'badge korrigiert' }, '💬 Rückmeldung'), h('div', { class: 'main' }, h('a', { href: `#/blatt/${x.copyId}` }, x.title)));
     return h('li', {}, h('span', { class: 'badge' + (x.exam ? ' due-today' : '') }, x.exam ? '📝 Prüfung' : 'Termin'), h('div', { class: 'main' }, h('span', { style: 'font-weight:600' }, x.title), h('div', { class: 'meta' }, [x.time ? `${x.time} Uhr` : null, x.className].filter(Boolean).join(' · '))));
   });
@@ -812,6 +814,7 @@ function credTable(rows) {
 
 function classTabs(cls, active, teacher) {
   const tabs = [['heft', teacher ? 'Notizbuch' : 'Mein Heft']];
+  tabs.push(['karten', 'Lernkarten']);
   if (teacher) tabs.push(['status', 'Statusmatrix'], ['mitglieder', 'Mitglieder'], ['material', 'Material']);
   return h('nav', { class: 'tabs' }, tabs.map(([k, l]) => h('a', { href: `#/klasse/${cls.id}/${k}`, class: k === active ? 'active' : '' }, l)));
 }
@@ -854,6 +857,7 @@ async function viewClass(id, tab = 'heft') {
   const head = [h('h1', {}, cls.name, cls.schoolYear ? h('span', { class: 'muted', style: 'font-weight:400' }, ` · ${cls.schoolYear}`) : null), classTabs(cls, tab, nb.teacher)];
 
   if (tab === 'status' && nb.teacher) return $app.replaceChildren(...head, await matrixView(cls));
+  if (tab === 'karten' && !cls.examRunning) return $app.replaceChildren(...head, await decksView(cls, { api, h, toast }));
   if (tab === 'mitglieder' && nb.teacher) return $app.replaceChildren(...head, await membersView(cls));
   if (tab === 'material' && nb.teacher) return $app.replaceChildren(...head, await materialView(cls));
 
@@ -902,13 +906,14 @@ async function viewClass(id, tab = 'heft') {
       if (sec.area === 'pruefung') return nb.teacher ? examTeacherItem(it, cls, () => viewClass(id, tab)) : examStudentItem(it);
       if (nb.teacher) {
         return h('li', {},
-          h('div', { class: 'title' }, h('a', { href: `#/vorschau/${it.id}` }, it.title),
+          h('div', { class: 'title' }, h('a', { href: it.kind === 'karten' ? `#/karten/s${it.id}` : `#/vorschau/${it.id}` }, it.kind === 'karten' ? '🃏 ' : '', it.title),
             it.kind === 'webapp' ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, 'Webapp') : null,
+            it.kind === 'karten' ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, 'Lernkarten') : null,
             it.kind === 'file' ? h('a', { class: 'badge points', style: 'margin-left:.5rem', href: `/api/sheets/${it.id}/download` }, '⤓ Download') : null,
             it.fieldCount ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, `${it.fieldCount} Lösungsfelder`) : null,
             it.html ? h('a', { class: 'badge points', style: 'margin-left:.5rem', href: `/api/sheets/${it.id}/sheet.html`, target: '_blank' }, '🌐 im Browser') : null,
             h('div', { class: 'muted small' }, it.path)),
-          sec.area === 'bibliothek' && it.kind !== 'file' ? dueControl(it) : null,
+          sec.area === 'bibliothek' && it.kind !== 'file' && it.kind !== 'karten' ? dueControl(it) : null,
           sec.area === 'bibliothek' ? h('span', { class: 'muted small' }, `${it.submitted} abgegeben · ${it.corrected} korrigiert · ${it.copies} Schüler`) : h('span', { class: 'badge' }, 'nur Lehrkräfte'),
           it.kind === 'pdf' ? h('button', { title: 'Als gemeinsame Seite in den Zusammenarbeitsbereich stellen', onclick: async () => {
             const r = await api(`/classes/${cls.id}/boards`, { body: { inArea: true, sheetId: it.id } });
@@ -916,6 +921,12 @@ async function viewClass(id, tab = 'heft') {
             location.hash = `#/seite/${r.id}`;
           } }, '👥 Gruppenarbeit') : null
         );
+      }
+      if (it.kind === 'karten') {
+        return h('li', {},
+          h('div', { class: 'title' }, h('a', { href: `#/karten/s${it.id}` }, '🃏 ', it.title)),
+          h('span', { class: 'badge points' }, 'Lernkarten'),
+          it.maxScore ? h('span', { class: 'muted small' }, `${fmtNum(it.score || 0)} von ${fmtNum(it.maxScore)} gelernt`) : h('span', { class: 'badge neu' }, 'neu'));
       }
       if (it.kind === 'file') {
         return h('li', {},
@@ -1153,7 +1164,8 @@ async function matrixView(cls) {
         if (!c) return h('td', {}, '–');
         const time = c.status === 'korrigiert' ? c.correctedAt : c.status === 'abgegeben' ? c.submittedAt : c.status === 'begonnen' ? (c.lastEdit || c.startedAt) : null;
         const tip = [`begonnen: ${fmt(c.startedAt) || '–'}`, `zuletzt bearbeitet: ${fmt(c.lastEdit) || '–'}`, `abgegeben: ${fmt(c.submittedAt) || '–'}`, `korrigiert: ${fmt(c.correctedAt) || '–'}`].join('\n');
-        const pts = c.maxScore != null && c.score != null ? h('span', { class: 't' }, `${fmtNum(c.score)}/${fmtNum(c.maxScore)} P.`) : null;
+        const pts = c.maxScore != null && c.score != null ? h('span', { class: 't' }, `${fmtNum(c.score)}/${fmtNum(c.maxScore)} ${s.kind === 'karten' ? 'gelernt' : 'P.'}`) : null;
+        if (s.kind === 'karten') return h('td', { class: `cell ${c.status}`, title: 'Lernkarten: gelernt = mindestens in Fach 4' }, c.status === 'offen' ? 'offen' : 'lernt', pts);
         if (s.kind === 'file') {
           return h('td', { class: `cell ${c.status}`, title: c.startedAt ? `heruntergeladen: ${fmt(c.startedAt)}` : 'noch nicht heruntergeladen' },
             c.status === 'offen' ? 'offen' : 'geladen', c.startedAt ? h('span', { class: 't' }, fmt(c.startedAt)) : null);
@@ -1522,6 +1534,7 @@ async function route() {
       return;
     }
     if (parts[0] === 'vorschau') return await viewPreview(Number(parts[1]));
+    if (parts[0] === 'karten') return parts[2] === 'bearbeiten' ? await editDeck(parts[1], { api, h, toast, crumbs, $app }) : await viewCards(parts[1], { api, h, toast, crumbs, $app });
     if (parts[0] === 'einstellungen') return await viewSettings();
     if (parts[0] === 'suche') return await viewSearch(decodeURIComponent(parts.slice(1).join('/') || ''));
     return await viewHome();
