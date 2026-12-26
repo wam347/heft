@@ -632,12 +632,11 @@ async function viewHome() {
   const unsub = offline.onChange((st) => { if (showReady(st) === false) unsub(); });
   showReady(null);
   const hero = h('div', { class: 'hero' + (!isTeacher && d.exams.length ? ' exam' : '') },
-    offlineInfo,
     h('div', { class: 'hero-main' },
       h('h1', {}, `${hello}, ${first}`),
       h('div', { class: 'sub' }, `${['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'][now.getDay()]}, ${now.getDate()}. ${MONAT[now.getMonth()]} · `,
         d.classes.filter((c) => !c.staff).map((c) => c.name).join(', ') || 'noch keine Klasse'),
-      actions.length ? h('div', { class: 'actions' }, actions) : null,
+      h('div', { class: 'actions' }, actions, offlineInfo),
       searchForm()),
     h('div', { class: 'hero-side' }, weatherBox(h), webSearch(h)));
 

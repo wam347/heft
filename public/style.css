@@ -616,3 +616,14 @@ button.ask.on { background: var(--jbs-rot); color: #fff; border-color: var(--jbs
 .websearch select { border: 0; border-radius: 10px; padding: .45rem .3rem; background: rgba(255,255,255,.95); font-size: .85rem; max-width: 8.5rem; }
 .websearch input { flex: 1; min-width: 0; border: 0; border-radius: 10px; padding: .5rem .7rem; font-size: .95rem; background: rgba(255,255,255,.95); }
 .websearch button { border: 0; border-radius: 10px; background: rgba(255,255,255,.22); color: #fff; min-width: 2.4rem; font-weight: 700; }
+
+/* Kopfband: Gruß oben, Offline-Hinweis neben den Zahlen, Viertelkreise dezent im Hintergrund */
+.hero { align-items: stretch; }
+.hero-main { display: flex; flex-direction: column; gap: .15rem; }
+.hero-main .actions { align-items: center; margin-top: .9rem; }
+.hero-main .search { margin-top: auto; padding-top: .9rem; }
+.hero-side { margin-top: 0; }
+.hero .offline-ready { position: static; display: inline-flex; align-items: center; font-size: .82rem; background: rgba(255,255,255,.14); border-radius: 99px; padding: .3rem .8rem; }
+.hero::before { border-color: rgba(255,255,255,.12); z-index: 0; }
+.hero::after { background: rgba(142,151,199,.22); z-index: 0; }
+.hero-main, .hero-side { z-index: 1; }
