@@ -26,7 +26,7 @@ async function newDoc(title) {
   doc.registerFontkit(fontkit);
   doc.setTitle(title);
   doc.setAuthor('JBS Memmingen');
-  doc.setCreator('JBS – digitales Heft');
+  doc.setCreator('JBS – digitales Lernportfolio');
   const fonts = { regular: await doc.embedFont(FONT, { subset: true }), bold: await doc.embedFont(FONT_BOLD, { subset: true }) };
   let logo = null;
   try { logo = await doc.embedPng(fs.readFileSync(LOGO)); } catch {}

@@ -247,7 +247,7 @@ function renderHtmlSheet(buf, opts = {}) {
     saving=true; st.textContent='speichert …';
     var body=JSON.stringify(state());
     return fetch(C.save,{method:'PUT',credentials:'same-origin',keepalive:!!keep,headers:{'content-type':'application/json'},body:body})
-      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.error||r.status); try{localStorage.removeItem(LS);}catch(e){} st.textContent='✓ im Heft gespeichert'; var d=document.getElementById('dirty'); if(d) d.textContent=''; }); },
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.error||r.status); try{localStorage.removeItem(LS);}catch(e){} st.textContent='✓ im Lernportfolio gespeichert'; var d=document.getElementById('dirty'); if(d) d.textContent=''; }); },
         function(){ try{localStorage.setItem(LS,body);}catch(e){} st.textContent='✓ auf dem Gerät gespeichert – wird übertragen, sobald Verbindung besteht'; })
       .catch(function(e){ st.textContent='⚠ nicht gespeichert: '+e.message; })
       .then(function(){ saving=false; if(pending){pending=false;save();} });
@@ -287,7 +287,7 @@ function renderHtmlSheet(buf, opts = {}) {
       .then(function(j){ if(j.score!=null&&j.maxScore) alert('Abgegeben: '+String(j.score).replace('.',',')+' von '+j.maxScore+' Punkten.'); else alert('Abgegeben.'); location.reload(); })
       .catch(function(e){ alert(/fetch|network|load failed/i.test(e.message)?'Keine Verbindung – Abgeben geht im Browserfenster nur online. Deine Eingaben sind auf dem Gerät gespeichert.':'Abgeben ging nicht: '+e.message); });
   });
-  if(C.back) btn('Zum Heft','',function(){ if(window.opener){ try{window.opener.focus();}catch(e){} window.close(); } else location.href=C.back; });
+  if(C.back) btn('Zum Lernportfolio','',function(){ if(window.opener){ try{window.opener.focus();}catch(e){} window.close(); } else location.href=C.back; });
 })();
 </script>
 `;

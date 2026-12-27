@@ -105,9 +105,9 @@ function register(api) {
     const zip = new JSZip();
     const safe = (s) => String(s).replace(/[\\/:*?"<>|]+/g, '-').trim();
     const studs = db.prepare("SELECT u.id, u.display_name name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.class_id = ? AND m.role = 'student' ORDER BY u.display_name").all(cls.id);
-    for (const s of studs) zip.file(`Heft ${safe(s.name)} ${safe(cls.name)}.pdf`, await exportHeft(s.id, cls.id));
+    for (const s of studs) zip.file(`Lernportfolio ${safe(s.name)} ${safe(cls.name)}.pdf`, await exportHeft(s.id, cls.id));
     const buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' });
-    const name = `Hefte ${safe(cls.name)}.zip`;
+    const name = `Lernportfolios ${safe(cls.name)}.zip`;
     res.set('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`);
     res.type('application/zip').send(buf);
   });

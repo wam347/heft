@@ -386,7 +386,7 @@ api.post('/classes/:id/blank', auth.requireUser, (req, res) => {
   const cls = classOr404(req, res);
   if (!cls) return;
   const member = db.prepare("SELECT 1 FROM memberships WHERE class_id = ? AND user_id = ? AND role = 'student'").get(cls.id, req.user.id);
-  if (!member) return bad(res, 403, 'Nur Schüler haben ein eigenes Heft.');
+  if (!member) return bad(res, 403, 'Nur Schüler haben ein eigenes Lernportfolio.');
   const template = ['kariert', 'liniert', 'blanko', 'punktiert', 'millimeter', 'cornell', 'isometrisch'].includes(req.body?.template) ? req.body.template : 'kariert';
   const title = String(req.body?.title || '').trim().slice(0, 80) || `Notizen ${new Date().toLocaleDateString('de-DE')}`;
   let sec = db.prepare("SELECT * FROM sections WHERE class_id = ? AND folder = '__eigene__'").get(cls.id);
@@ -438,7 +438,7 @@ api.get('/classes/:id/heft.pdf', auth.requireUser, async (req, res) => {
   const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(studentId);
   if (!student) return bad(res, 404, 'Schüler nicht gefunden.');
   const buf = await exportHeft(studentId, cls.id);
-  sendPdf(res, buf, `Heft ${safeName(student.display_name)} ${safeName(cls.name)}.pdf`);
+  sendPdf(res, buf, `Lernportfolio ${safeName(student.display_name)} ${safeName(cls.name)}.pdf`);
 });
 
 // ---------- Blätter (Vorschau für Lehrkräfte) ----------
@@ -632,7 +632,7 @@ api.put('/copies/:id/html-state', auth.requireUser, (req, res) => {
   if (!copy) return;
   if (role !== 'student') return bad(res, 403, 'Nur der Schüler speichert hier.');
   if (['abgegeben', 'korrigiert'].includes(copy.status)) return bad(res, 409, 'Das Blatt ist abgegeben und gesperrt.');
-  if (copy.archived) return bad(res, 409, 'Das Heft ist im Archiv – nur lesen.');
+  if (copy.archived) return bad(res, 409, 'Das Lernportfolio ist im Archiv – nur lesen.');
   const b = req.body || {};
   const isObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
   if (!isObj(b.answers) || (b.extra != null && !isObj(b.extra)) || (b.ink != null && !isObj(b.ink))) return bad(res, 400, 'Ungültige Daten.');
@@ -819,7 +819,7 @@ api.put('/copies/:id/layer/:kind', auth.requireUser, (req, res) => {
   if (kind === 'student' && ['abgegeben', 'korrigiert'].includes(copy.status)) {
     return bad(res, 409, 'Das Blatt ist abgegeben und gesperrt.');
   }
-  if (kind === 'student' && copy.archived) return bad(res, 409, 'Das Heft ist im Archiv – nur lesen.');
+  if (kind === 'student' && copy.archived) return bad(res, 409, 'Das Lernportfolio ist im Archiv – nur lesen.');
   if (!validLayer(req.body?.data)) return bad(res, 400, 'Ungültige Daten.');
   const ts = now();
   // Abgleich: Wurde die Ebene inzwischen woanders gespeichert (anderes Gerät, offline), führt der Browser zusammen
@@ -845,7 +845,7 @@ api.post('/copies/:id/submit', auth.requireUser, (req, res) => {
   const { copy, role } = copyOr404(req, res);
   if (!copy) return;
   if (role !== 'student') return bad(res, 403, 'Nur der Schüler kann abgeben.');
-  if (copy.archived) return bad(res, 409, 'Das Heft ist im Archiv – nur lesen.');
+  if (copy.archived) return bad(res, 409, 'Das Lernportfolio ist im Archiv – nur lesen.');
   if (copy.sheet_kind === 'blank') return bad(res, 400, 'Eigene Seiten werden nicht abgegeben.');
   if (copy.sheet_kind === 'webapp') return bad(res, 400, 'Webapps melden ihr Ergebnis selbst.');
   if (!['offen', 'begonnen'].includes(copy.status)) return bad(res, 409, 'Schon abgegeben.');

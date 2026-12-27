@@ -5,10 +5,10 @@ const standalone = matchMedia('(display-mode: standalone)').matches || navigator
 export function support() {
   if (!('serviceWorker' in navigator)) return { ok: false, why: 'Dieser Browser kann keine Benachrichtigungen.' };
   if (!('PushManager' in window) || !('Notification' in window)) {
-    if (ios && !standalone) return { ok: false, why: 'Auf dem iPad erst das Heft über Teilen → „Zum Home-Bildschirm“ als App ablegen und von dort öffnen.', homescreen: true };
+    if (ios && !standalone) return { ok: false, why: 'Auf dem iPad erst JBS über Teilen → „Zum Home-Bildschirm“ als App ablegen und von dort öffnen.', homescreen: true };
     return { ok: false, why: 'Dieser Browser kann keine Benachrichtigungen.' };
   }
-  if (Notification.permission === 'denied') return { ok: false, why: 'Benachrichtigungen sind für das Heft gesperrt (Einstellungen des Geräts → Mitteilungen).' };
+  if (Notification.permission === 'denied') return { ok: false, why: 'Benachrichtigungen sind für JBS gesperrt (Einstellungen des Geräts → Mitteilungen).' };
   return { ok: true };
 }
 

@@ -181,7 +181,7 @@ function register(api) {
     if (!auth.memberOfClass(req.user, classId)) return res.status(403).json({ error: 'Kein Zugriff.' });
     const teacher = auth.teachesClass(req.user, classId);
     const inArea = !!req.body?.inArea;
-    if (!teacher && examRunning(classId)) return res.status(403).json({ error: 'Während der Prüfung ist das übrige Heft gesperrt.' });
+    if (!teacher && examRunning(classId)) return res.status(403).json({ error: 'Während der Prüfung ist das übrige Lernportfolio gesperrt.' });
     if (require('./schoolyear').isArchived(classId)) return res.status(409).json({ error: 'Die Klasse ist im Archiv – nur lesen.' });
     if (inArea && !teacher && classLocked(classId)) return res.status(403).json({ error: 'Die Lehrkraft hat den Zusammenarbeitsbereich gerade gesperrt.' });
     if (!inArea && teacher) return res.status(400).json({ error: 'Lehrkräfte legen Seiten im Zusammenarbeitsbereich an.' });

@@ -75,7 +75,7 @@ export async function decksView(cls, { api, h, toast }) {
     h('h2', {}, 'Lernkarten der Lehrkraft'),
     teacherDecks.length ? h('ul', { class: 'sheet-list' }, teacherDecks.map(row)) : h('p', { class: 'muted small' }, 'Noch keine. Lehrkräfte legen sie als Datei mit „Lernkarten“ im Namen ins Material-Repo (CSV oder Excel: Vorderseite; Rückseite; Hinweis).'),
     h('h2', {}, 'Meine Lernkarten'),
-    own.length ? h('ul', { class: 'sheet-list' }, own.map(row)) : h('p', { class: 'muted small' }, 'Lege einen eigenen Stapel an – oder markiere im Heft etwas mit dem Lasso und wähle „🃏 Lernkarte“.'),
+    own.length ? h('ul', { class: 'sheet-list' }, own.map(row)) : h('p', { class: 'muted small' }, 'Lege einen eigenen Stapel an – oder markiere im Lernportfolio etwas mit dem Lasso und wähle „🃏 Lernkarte“.'),
     others.length ? h('h2', {}, 'Geteilt in der Klasse') : null,
     others.length ? h('ul', { class: 'sheet-list' }, others.map(row)) : null,
     h('button', { class: 'primary', onclick: async () => {

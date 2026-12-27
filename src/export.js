@@ -647,7 +647,7 @@ async function exportHeft(studentId, classId) {
     center(page, 'Johann-Bierwirth-Schule', A4.h - 430, 26, fonts.bold, blue);
     center(page, 'Memmingen', A4.h - 456, 14, fonts.regular, quiet);
     page.drawLine({ start: { x: 140, y: A4.h - 490 }, end: { x: A4.w - 140, y: A4.h - 490 }, thickness: 1.2, color: red });
-    center(page, 'Heft', A4.h - 545, 34, fonts.bold, ink);
+    center(page, 'Lernportfolio', A4.h - 545, 34, fonts.bold, ink);
     center(page, fit(student.display_name, fonts.regular, 20, A4.w - 120), A4.h - 585, 20, fonts.regular, ink);
     const beruf = cls.beruf || guessBeruf(cls.archived_name || cls.name);
     const clsLine = `Klasse ${cls.archived_name || cls.name}${cls.school_year ? ` · Schuljahr ${cls.school_year}` : ''}`;
@@ -752,7 +752,7 @@ async function exportHeft(studentId, classId) {
       tocLink(page, [A4.w - 60 - w, A4.h - 48, A4.w - 52, A4.h - 32]);
     }
   }
-  out.setTitle(`Heft ${student.display_name} – ${cls.name}`);
+  out.setTitle(`Lernportfolio ${student.display_name} – ${cls.name}`);
   out.setAuthor(student.display_name);
   return Buffer.from(await out.save());
 }

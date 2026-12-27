@@ -630,7 +630,7 @@ async function viewHome() {
     else if (st?.offline) offlineInfo.textContent = 'Offline – du arbeitest mit dem Stand auf diesem Gerät';
     else if (r.loading) offlineInfo.textContent = `⏳ Offline wird vorbereitet … ${r.done}/${r.total} Blätter`;
     else if (r.shell && r.at) offlineInfo.textContent = `✓ Offline bereit · ${r.total} ${r.total === 1 ? 'Blatt' : 'Blätter'} auf diesem Gerät`;
-    else offlineInfo.textContent = '⏳ Offline noch nicht bereit – Heft bitte kurz geöffnet lassen';
+    else offlineInfo.textContent = '⏳ Offline noch nicht bereit – JBS bitte kurz geöffnet lassen';
     return true;
   };
   const unsub = offline.onChange((st) => { if (showReady(st) === false) unsub(); });
@@ -645,7 +645,7 @@ async function viewHome() {
     h('div', { class: 'hero-side' }, weatherBox(h), webSearch(h)));
 
   // Klassen
-  const classBox = box('▤', isTeacher ? 'Meine Klassen' : 'Meine Hefte', {
+  const classBox = box('▤', isTeacher ? 'Meine Klassen' : 'Meine Lernportfolios', {
     children: [
       d.classes.length
         ? h('div', { class: 'classgrid' }, d.classes.map((c) => {
@@ -928,7 +928,7 @@ function credTable(rows) {
 }
 
 function classTabs(cls, active, teacher) {
-  const tabs = [['heft', teacher ? 'Notizbuch' : 'Mein Heft']];
+  const tabs = [['heft', teacher ? 'Notizbuch' : 'Mein Lernportfolio']];
   tabs.push(['karten', 'Lernkarten'], ['vokabeln', 'Vokabeln'], ['lernstand', 'Lernstand']);
   if (teacher && !cls.archived) tabs.splice(1, 0, ['unterricht', 'Unterricht']);
   if (teacher) tabs.push(['status', 'Statusmatrix'], ['mitglieder', 'Mitglieder'], ['material', 'Material']);
@@ -971,7 +971,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
   const cls = nb.class;
   crumbs({ label: cls.name, href: `#/klasse/${cls.id}` });
   const head = [h('h1', {}, cls.name, cls.schoolYear ? h('span', { class: 'muted', style: 'font-weight:400' }, ` · ${cls.schoolYear}`) : null), classTabs(cls, tab, nb.teacher)];
-  if (cls.archived) head.push(h('div', { class: 'banner info', style: 'margin-bottom:1rem;border-radius:6px' }, '📦 Archiv – dieses Heft ist aus einem früheren Schuljahr und nur noch zum Lesen.'));
+  if (cls.archived) head.push(h('div', { class: 'banner info', style: 'margin-bottom:1rem;border-radius:6px' }, '📦 Archiv – dieses Lernportfolio ist aus einem früheren Schuljahr und nur noch zum Lesen.'));
 
   if (tab === 'status' && nb.teacher) return $app.replaceChildren(...head, await matrixView(cls));
   if (tab === 'unterricht' && nb.teacher) return $app.replaceChildren(...head, await toolsView(cls, { h, api, toast }));
@@ -987,13 +987,13 @@ async function viewClass(id, tab = 'heft', sub = '') {
   const examMode = !nb.teacher && cls.examRunning;
   if (!nb.teacher) watchExam(id, tab, cls.examRunning, nb);
   if (examMode) {
-    body.push(h('div', { class: 'banner exam', style: 'margin-bottom:1rem;border-radius:6px' }, '📝 Prüfung läuft. Das übrige Heft ist bis zum Einsammeln gesperrt.'));
+    body.push(h('div', { class: 'banner exam', style: 'margin-bottom:1rem;border-radius:6px' }, '📝 Prüfung läuft. Das übrige Lernportfolio ist bis zum Einsammeln gesperrt.'));
   } else if (!nb.teacher) {
     body.push(
       h('div', { class: 'row', style: 'margin-bottom:1rem' },
-        h('a', { class: 'btn', href: `/api/classes/${cls.id}/heft.pdf`, target: '_blank', rel: 'noopener' }, '⤓ Ganzes Heft als PDF'),
+        h('a', { class: 'btn', href: `/api/classes/${cls.id}/heft.pdf`, target: '_blank', rel: 'noopener' }, '⤓ Ganzes Lernportfolio als PDF'),
         h('button', { onclick: () => newBoard(cls.id, false) }, '+ Neue Seite'),
-        h('button', { title: 'Papier abfotografieren: Rand wird erkannt, gerade gerückt, Text erkannt – als eigene Seite(n) im Heft', onclick: () => scanToBoard(cls.id) }, '📷 Seiten scannen')
+        h('button', { title: 'Papier abfotografieren: Rand wird erkannt, gerade gerückt, Text erkannt – als eigene Seite(n) im Lernportfolio', onclick: () => scanToBoard(cls.id) }, '📷 Seiten scannen')
       )
     );
   } else {
@@ -1063,7 +1063,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
           it.html
             ? h('a', { href: `/api/copies/${it.copyId}/sheet.html`, target: '_blank', title: 'Im eigenen Browserfenster öffnen' }, '🌐 ', it.title)
             : h('a', { href: `#/blatt/${it.copyId}` }, it.title),
-          it.html ? h('a', { class: 'muted small', style: 'margin-left:.6rem', href: `#/blatt/${it.copyId}` }, 'als Heftseite') : null,
+          it.html ? h('a', { class: 'muted small', style: 'margin-left:.6rem', href: `#/blatt/${it.copyId}` }, 'als Seite im Lernportfolio') : null,
           it.updateAvailable ? h('span', { class: 'badge neu', style: 'margin-left:.5rem' }, 'neue Version') : null),
         it.kind === 'webapp' ? h('span', { class: 'badge points' }, 'Webapp') : null,
         it.dueDate ? dueBadge(it.dueDate, ['abgegeben', 'korrigiert'].includes(it.status)) : null,
@@ -1191,8 +1191,8 @@ function examTeacherItem(it, cls, refresh) {
   if (st === 'freigegeben') buttons.push(h('button', { onclick: () => act('release', 'Freigabe zurückgenommen.', null, { back: true }) }, 'Freigabe zurücknehmen'));
   if (st === 'eingesammelt' || st === 'freigegeben') {
     buttons.push(it.examHidden
-      ? h('button', { onclick: () => act('hide', 'Wieder bei den Schülern im Heft.', null, { hidden: false }) }, '↩ Wieder einblenden')
-      : h('button', { title: 'Bei den Schülern aus dem Heft nehmen. Bei dir bleibt alles erhalten.', onclick: () => act('hide', 'Bei den Schülern ausgeblendet.', 'Prüfung bei allen Schülern aus dem Heft nehmen? Bei dir bleibt sie mit Korrektur erhalten.', { hidden: true }) }, '🙈 Bei Schülern ausblenden'));
+      ? h('button', { onclick: () => act('hide', 'Wieder bei den Schülern im Lernportfolio.', null, { hidden: false }) }, '↩ Wieder einblenden')
+      : h('button', { title: 'Bei den Schülern aus dem Lernportfolio nehmen. Bei dir bleibt alles erhalten.', onclick: () => act('hide', 'Bei den Schülern ausgeblendet.', 'Prüfung bei allen Schülern aus dem Lernportfolio nehmen? Bei dir bleibt sie mit Korrektur erhalten.', { hidden: true }) }, '🙈 Bei Schülern ausblenden'));
   }
   if (st !== 'bereit') buttons.push(h('a', { class: 'btn', href: `/api/exams/${it.id}/export.zip`, title: 'Alle Prüfungen als PDF (je Schüler und gesamt) in einer ZIP-Datei' }, '⤓ ZIP'));
   const progress = st === 'bereit' ? 'noch nicht gestartet' : `${it.submitted + it.corrected} von ${it.copies} abgegeben · ${it.corrected} korrigiert`;
@@ -1215,7 +1215,7 @@ async function collectDialog(it, refresh) {
   const run = async (body, msg) => {
     try {
       const r = await api(`/exams/${it.id}/collect`, { body });
-      toast(r.state === 'eingesammelt' ? 'Eingesammelt. Das Heft ist wieder frei.' : msg.replace('{n}', r.eingesammelt));
+      toast(r.state === 'eingesammelt' ? 'Eingesammelt. Das Lernportfolio ist wieder frei.' : msg.replace('{n}', r.eingesammelt));
       box.remove();
       refresh();
     } catch (x) { toast(x.message, true); }
@@ -1352,7 +1352,7 @@ async function matrixView(cls) {
   const byKey = new Map(m.cells.map((c) => [`${c.studentId}:${c.sheetId}`, c]));
   const thead = h('thead', {}, h('tr', {}, h('th', {}, 'Schüler'),
     m.sheets.map((s) => h('th', { title: s.title }, h('span', { class: 'sec' }, s.section + (s.kind === 'webapp' ? ' · Webapp' : s.kind === 'file' ? ' · Download' : '')), s.title)),
-    h('th', {}, 'Heft')));
+    h('th', {}, 'Lernportfolio')));
   const tbody = h('tbody', {}, m.students.map((st) =>
     h('tr', {}, h('th', {}, st.name),
       m.sheets.map((s) => {
@@ -1368,7 +1368,7 @@ async function matrixView(cls) {
         }
         return h('td', { class: `cell ${c.status}`, title: tip, onclick: () => (location.hash = `#/blatt/${c.id}`) }, STATUS_LABEL[c.status], pts, time ? h('span', { class: 't' }, fmt(time)) : null);
       }),
-      h('td', {}, h('a', { href: `/api/classes/${cls.id}/heft.pdf?student=${st.id}`, target: '_blank', rel: 'noopener', title: 'Heft als PDF' }, '⤓ PDF'))
+      h('td', {}, h('a', { href: `/api/classes/${cls.id}/heft.pdf?student=${st.id}`, target: '_blank', rel: 'noopener', title: 'Lernportfolio als PDF' }, '⤓ PDF'))
     )));
   const tfoot = h('tfoot', {}, h('tr', {}, h('td', {}, ''),
     m.sheets.map((s) => {
@@ -1451,7 +1451,7 @@ async function membersView(cls) {
           } }, 'Passwort zurücksetzen') : null,
           ' ',
           u.id !== me.id ? h('button', { class: 'danger', onclick: async () => {
-            if (!confirm(`${u.displayName} aus der Klasse entfernen? Das Heft bleibt gespeichert.`)) return;
+            if (!confirm(`${u.displayName} aus der Klasse entfernen? Das Lernportfolio bleibt gespeichert.`)) return;
             await api(`/classes/${cls.id}/members/${u.id}`, { method: 'DELETE' });
             refreshList();
           } }, 'Entfernen') : null)
@@ -1471,7 +1471,7 @@ async function membersView(cls) {
     } catch (x) { toast(x.message, true); }
   } },
   h('h3', { style: 'margin-top:0' }, 'Klassendaten'),
-  h('p', { class: 'muted small' }, 'Stehen auf dem Deckblatt des Heft-PDFs.'),
+  h('p', { class: 'muted small' }, 'Stehen auf dem Deckblatt des Lernportfolio-PDFs.'),
   h('div', { class: 'row' },
     h('label', { style: 'flex:0 0 9rem;display:flex;flex-direction:column;gap:.2rem' }, 'Schuljahr', h('input', { name: 'sy', value: cls.schoolYear || '', placeholder: '2026/27' })),
     h('label', { style: 'flex:1;min-width:16rem;display:flex;flex-direction:column;gap:.2rem' }, 'Ausbildungsberuf', h('input', { name: 'beruf', value: cls.beruf || '', placeholder: cls.berufGuess || 'z. B. Fachinformatiker/in für Systemintegration' })),
@@ -1603,12 +1603,12 @@ function webappMissing(s) {
     }
   })();
   if (me.role !== 'admin') {
-    box.append(h('b', {}, `Die Webapp „${s.webapp.app}“ ist im Heft noch nicht registriert.`),
+    box.append(h('b', {}, `Die Webapp „${s.webapp.app}“ ist in JBS noch nicht registriert.`),
       h('p', { class: 'muted small' }, 'Das kann nur der Admin (Startseite → Webapps).'));
     return box;
   }
   box.append(
-    h('b', {}, `Die Webapp „${s.webapp.app}“ ist im Heft noch nicht registriert.`),
+    h('b', {}, `Die Webapp „${s.webapp.app}“ ist in JBS noch nicht registriert.`),
     h('p', { class: 'small' }, `Registrieren mit Kennung ${s.webapp.app} und Adresse ${base}. Danach das Secret im Stack der App als HEFT_SECRET eintragen.`),
     h('button', { class: 'primary', onclick: async () => {
       try {
@@ -1641,7 +1641,7 @@ async function viewSettings() {
       try {
         const r = await api('/me/password', { body: { oldPassword: f.o.value, newPassword: f.n.value } });
         msg.className = '';
-        msg.textContent = r.central ? 'Passwort geändert. Es gilt ab sofort für alle Schuldienste (Heft, Spiele …).' : 'Passwort geändert.';
+        msg.textContent = r.central ? 'Passwort geändert. Es gilt ab sofort für alle Schuldienste (JBS, Spiele …).' : 'Passwort geändert.';
         f.reset();
       } catch (x) {
         msg.className = 'error';
@@ -1651,7 +1651,7 @@ async function viewSettings() {
   },
   h('h1', {}, 'Konto'),
   h('p', { class: 'muted' }, `${me.displayName} · ${me.username}`),
-  h('p', { class: 'small muted' }, 'Tipp fürs iPad: In Safari auf Teilen → „Zum Home-Bildschirm“ tippen. Dann startet das Heft wie eine App, ohne Safari-Leiste.'),
+  h('p', { class: 'small muted' }, 'Tipp fürs iPad: In Safari auf Teilen → „Zum Home-Bildschirm“ tippen. Dann startet JBS wie eine App, ohne Safari-Leiste.'),
   h('h2', { style: 'font-size:1.1rem;margin-bottom:0' }, 'Passwort ändern'),
   me.ldap ? h('p', { class: 'small muted' }, 'Dein Schulkonto gilt für alle Dienste. Das neue Passwort gilt danach überall.') : null,
   h('label', {}, 'Bisheriges Passwort'), h('input', { name: 'o', type: 'password', autocomplete: 'current-password', required: true }),
@@ -1660,7 +1660,7 @@ async function viewSettings() {
   h('div', { style: 'margin-top:1rem' }, h('button', { class: 'primary' }, 'Ändern')), msg);
   $app.replaceChildren(h('div', { class: 'settings' }, f, pushCard(),
     me.role !== 'student' ? h('section', { class: 'card', style: 'max-width:420px' }, h('h2', { style: 'margin-top:0;font-size:1.1rem' }, '📅 Schuljahreswechsel'),
-      h('p', { class: 'small muted' }, 'Klassen hochstufen (z. B. IT10A → IT11A), alte Hefte archivieren, alle Hefte einer Klasse als ZIP.'),
+      h('p', { class: 'small muted' }, 'Klassen hochstufen (z. B. IT10A → IT11A), alte Lernportfolios archivieren, alle Lernportfolios einer Klasse als ZIP.'),
       h('a', { class: 'btn', href: '#/schuljahr' }, 'Zum Schuljahreswechsel')) : '',
     me.role === 'admin' ? backupCard() : ''));
 }
@@ -1746,7 +1746,7 @@ async function route() {
       offline.init(me);
       pushc.refresh(api);
     } catch (x) {
-      if (x.offline) $app.replaceChildren(h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Keine Verbindung'), h('p', {}, 'Auf diesem Gerät ist noch kein Heft gespeichert. Bitte einmal mit Verbindung anmelden – danach geht es auch offline.')));
+      if (x.offline) $app.replaceChildren(h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Keine Verbindung'), h('p', {}, 'Auf diesem Gerät ist noch kein Lernportfolio gespeichert. Bitte einmal mit Verbindung anmelden – danach geht es auch offline.')));
       return;
     }
   }

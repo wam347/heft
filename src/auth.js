@@ -70,9 +70,9 @@ async function login(req, res) {
         const classIds = classesForGroups(l.groups);
         if (!classIds.length) {
           if (user && !user.ldap) return localLogin();
-          return fail(403, 'Dein Konto gehört zu keiner Klasse im Heft. Bitte die Lehrkraft fragen.');
+          return fail(403, 'Dein Konto gehört zu keiner Klasse in JBS. Bitte die Lehrkraft fragen.');
         }
-        if (user && user.role !== 'student') return fail(409, `„${name}“ ist im Heft ein Lehrerkonto. Bitte den Admin fragen.`);
+        if (user && user.role !== 'student') return fail(409, `„${name}“ ist in JBS ein Lehrerkonto. Bitte den Admin fragen.`);
         if (!user) {
           const id = db
             .prepare("INSERT INTO users (username, display_name, role, pw_hash, ldap) VALUES (?, ?, 'student', 'ldap', 1)")
@@ -91,7 +91,7 @@ async function login(req, res) {
         }
         return startSession();
       }
-      if (user && user.role === 'student') return fail(409, `„${name}“ ist im Heft ein Schülerkonto. Bitte den Admin fragen.`);
+      if (user && user.role === 'student') return fail(409, `„${name}“ ist in JBS ein Schülerkonto. Bitte den Admin fragen.`);
       const role = cfg.LLDAP_ADMIN_GROUP && l.groups.includes(cfg.LLDAP_ADMIN_GROUP) ? 'admin' : null;
       if (!user) {
         const id = db

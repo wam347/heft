@@ -186,12 +186,12 @@ export async function openViewer(root, copyId, ctx) {
   if (data.sheet.kind === 'file') {
     // Datei zum Herunterladen: kein Blatt zum Beschreiben
     const { h } = ctx;
-    ctx.crumbs({ label: 'Heft', href: `#/klasse/${data.classId}` }, { label: data.sheet.title });
+    ctx.crumbs({ label: 'Lernportfolio', href: `#/klasse/${data.classId}` }, { label: data.sheet.title });
     root.replaceChildren(h('div', { class: 'card', style: 'max-width:520px;margin:2rem auto' },
       h('h2', { style: 'margin-top:0' }, data.sheet.title),
       h('p', { class: 'muted' }, `${data.download?.name || ''} · ${Math.max(1, Math.round((data.download?.size || 0) / 1024))} KB`),
       h('a', { class: 'btn primary', href: data.download?.url }, '⤓ Herunterladen'),
-      h('p', {}, h('a', { href: `#/klasse/${data.classId}` }, '← zurück zum Heft'))));
+      h('p', {}, h('a', { href: `#/klasse/${data.classId}` }, '← zurück zum Lernportfolio'))));
     return () => true;
   }
   return runViewer(root, data, ctx);
@@ -658,7 +658,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
   root.replaceChildren(h('div', { class: 'viewer' }, $toolbar, $banners, $feedback, $pages));
 
   crumbs(
-    { label: 'Heft', href: `#/klasse/${data.classId}` },
+    { label: 'Lernportfolio', href: `#/klasse/${data.classId}` },
     { label: role === 'teacher' && !board ? `${data.sheet.title} – ${data.studentName}` : data.sheet.title }
   );
 
@@ -693,7 +693,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       : h('span', { class: `badge ${status}` }, isBlank ? 'eigene Seite' : status);
     const groups = [
       h('div', { class: 'group' },
-        h('a', { href: `#/klasse/${data.classId}`, title: 'Zurück zum Heft' }, '←'),
+        h('a', { href: `#/klasse/${data.classId}`, title: 'Zurück zum Lernportfolio' }, '←'),
         h('span', { class: 'title', title: data.sheet.title }, data.sheet.title),
         role === 'teacher' && !board ? h('span', { class: 'muted small' }, data.studentName) : null,
         board && !board.mine && board.ownerName ? h('span', { class: 'muted small' }, `von ${board.ownerName}`) : null,
@@ -821,7 +821,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     if (followingState) {
       actions.push(h('span', { class: 'badge live' }, `📺 ${followingState.teacherName || 'Lehrkraft'} präsentiert`),
         h('button', { class: follow ? 'on' : 'primary', title: follow ? 'Du folgst der Lehrkraft' : 'Wieder zur Stelle der Lehrkraft springen', onclick: () => { follow = true; renderToolbar(); if (lastPos) followTo(lastPos); } }, follow ? '● folgt' : '▶ Wieder folgen'),
-        h('button', { title: 'Das Tafelbild in dein Heft übernehmen', onclick: takeOver }, '⤓ In mein Heft'));
+        h('button', { title: 'Das Tafelbild in dein Lernportfolio übernehmen', onclick: takeOver }, '⤓ In mein Lernportfolio'));
     }
     if (board && board.can === 'edit') {
       if (!board.inArea && (board.role === 'owner' || board.role === 'teacher')) {
@@ -850,7 +850,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       }
     }
     if (data.htmlUrl && !board) {
-      actions.push(h('a', { class: 'btn', href: data.htmlUrl, target: '_blank', title: 'Das Arbeitsblatt im eigenen Browserfenster bearbeiten – Eingaben landen hier im Heft' }, '🌐 Im Browser öffnen'));
+      actions.push(h('a', { class: 'btn', href: data.htmlUrl, target: '_blank', title: 'Das Arbeitsblatt im eigenen Browserfenster bearbeiten – Eingaben landen hier im Lernportfolio' }, '🌐 Im Browser öffnen'));
     }
     if (role === 'student' && !board && data.sheet.kind === 'pdf') {
       actions.push(h('button', { class: question ? 'ask on' : 'ask', title: question ? 'Frage zurückziehen' : 'Ich habe eine Frage – die Lehrkraft sieht es sofort', onclick: toggleQuestion }, question ? '✋ Frage gestellt' : '✋ Frage'));
@@ -899,7 +899,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     if (submitWaiting) {
       out.push(h('div', { class: 'banner' }, 'Abgegeben – die Abgabe wird gesendet, sobald das Gerät wieder Verbindung hat. Danach kommt die Auswertung.'));
     } else if (board && board.can === 'view') {
-      out.push(h('div', { class: 'banner info' }, 'Du siehst die Präsentation der Lehrkraft. Mit „⤓ In mein Heft“ übernimmst du das Tafelbild in dein eigenes Blatt.'));
+      out.push(h('div', { class: 'banner info' }, 'Du siehst die Präsentation der Lehrkraft. Mit „⤓ In mein Lernportfolio“ übernimmst du das Tafelbild in dein eigenes Blatt.'));
     } else if (role === 'student' && !editable() && !board) {
       out.push(h('div', { class: 'banner info' },
         status === 'korrigiert'
@@ -2945,7 +2945,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
   async function takeOver() {
     try {
       const r = await api(`/present/${data.classId}/take`, { body: { boardId: board.id } });
-      toast(r.copyId ? 'Übernommen – steht jetzt auf deinem eigenen Blatt.' : 'Übernommen – als eigene Seite in deinem Heft.');
+      toast(r.copyId ? 'Übernommen – steht jetzt auf deinem eigenen Blatt.' : 'Übernommen – als eigene Seite in deinem Lernportfolio.');
     } catch (x) { toast(x.message, true); }
   }
   if (followingState) {
@@ -3070,7 +3070,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
 async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
   const copyId = data.id;
   crumbs(
-    { label: 'Heft', href: `#/klasse/${data.classId}` },
+    { label: 'Lernportfolio', href: `#/klasse/${data.classId}` },
     { label: data.role === 'teacher' ? `${data.sheet.title} – ${data.studentName}` : data.sheet.title }
   );
   const $bar = h('div', { class: 'toolbar' });
@@ -3083,7 +3083,7 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
     const scoreText = data.score != null ? `${fmtNum(data.score)}${data.maxScore != null ? '/' + fmtNum(data.maxScore) : ''} Punkte` : 'noch kein Ergebnis';
     $bar.replaceChildren(
       h('div', { class: 'group' },
-        h('a', { href: `#/klasse/${data.classId}`, title: 'Zurück zum Heft' }, '←'),
+        h('a', { href: `#/klasse/${data.classId}`, title: 'Zurück zum Lernportfolio' }, '←'),
         h('span', { class: 'title' }, data.sheet.title),
         data.role === 'teacher' ? h('span', { class: 'muted small' }, data.studentName) : null,
         h('span', { class: `badge ${data.status}` }, data.status),

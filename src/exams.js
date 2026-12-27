@@ -73,9 +73,9 @@ function isExamSheet(sheetId) {
 // Darf der Schüler diese Kopie gerade öffnen? → null oder Fehlermeldung
 function studentBlock(copy) {
   const running = runningExam(copy.class_id);
-  if (running && running !== copy.sheet_id) return 'Während der Prüfung ist das übrige Heft gesperrt.';
+  if (running && running !== copy.sheet_id) return 'Während der Prüfung ist das übrige Lernportfolio gesperrt.';
   if (isExamSheet(copy.sheet_id)) {
-    if (isHidden(copy.sheet_id)) return 'Diese Prüfung ist nicht mehr im Heft.';
+    if (isHidden(copy.sheet_id)) return 'Diese Prüfung ist nicht mehr im Lernportfolio.';
     const st = examState(copy.sheet_id);
     if (st === 'eingesammelt') return 'Die Prüfung ist eingesammelt und wird korrigiert.';
     if (st === 'bereit') return 'Die Prüfung hat noch nicht begonnen.';

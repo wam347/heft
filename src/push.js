@@ -196,7 +196,7 @@ function register(api) {
     res.json({ ok: true, prefs: p });
   });
   api.post('/push/test', auth.requireUser, async (req, res) => {
-    const n = await sendTo([req.user.id], null, { title: 'Heft', body: 'Benachrichtigungen funktionieren ✓', url: '/#/', tag: 'test' });
+    const n = await sendTo([req.user.id], null, { title: 'JBS', body: 'Benachrichtigungen funktionieren ✓', url: '/#/', tag: 'test' });
     res.json({ ok: n > 0, sent: n });
   });
   if (TEST) api.get('/push/_outbox', (req, res) => res.json(outbox));

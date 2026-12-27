@@ -1,7 +1,7 @@
 # Heft
 
-Online-Notizbuch für den Unterricht – eine selbst gehostete Alternative zum Microsoft Class Notebook.
-In der Oberfläche heißt die App **JBS** (oben „JBS Memmingen“, auf dem iPad-Home-Bildschirm „JBS“).
+Online-Notizbuch (Lernportfolio) für den Unterricht – eine selbst gehostete Alternative zum Microsoft Class Notebook.
+In der Oberfläche heißt die App **JBS** (oben „JBS Memmingen“, auf dem iPad-Home-Bildschirm „JBS“); das persönliche Heft der Schüler heißt **Lernportfolio**.
 Arbeitsblätter kommen per `git push`, Schüler beschreiben sie mit Stift oder Tastatur, Lehrkräfte korrigieren
 in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 
@@ -29,7 +29,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Benachrichtigungen | Aufs iPad/Handy/PC: neues Blatt, Abgabe morgen, Korrektur oder Rückmeldung da, Pinnwand-Nachricht (je Art abschaltbar) |
 | Punkte | Als Excel-Datei je Klasse: Übersicht in Prozent und ein Reiter pro Lernfeld |
 | Sicherung | Täglich automatisch in einen eigenen Ordner, 7 täglich + 4 wöchentlich + 6 monatlich |
-| Export | Ein Blatt oder das ganze Heft als PDF: Deckblatt (Johann-Bierwirth-Schule, Logo, Klasse mit Schuljahr, Ausbildungsberuf), Gesamtinhalt, je Lernfeld/Fach eine eigene Inhaltsseite – alle Einträge anklickbar, dazu Lesezeichen und Seitenzahlen; Notizfläche verbreitert die Seite; Unicode-Schrift, also auch Ukrainisch und Türkisch |
+| Export | Ein Blatt oder das ganze Heft als PDF: Deckblatt (Johann-Bierwirth-Schule, Logo, Klasse mit Schuljahr, Ausbildungsberuf), Gesamtinhalt, je Lernfeld/Fach eine eigene Inhaltsseite – alle Einträge anklickbar; Lesezeichen (oben Deckblatt und Inhalt, je Lernfeld auf seine Inhaltsseite), „↑ Inhalt“ unten auf jeder Seite, Seitenzahlen; Notizfläche verbreitert die Seite; Unicode-Schrift, also auch Ukrainisch und Türkisch |
 
 **Noch nicht enthalten:** Upload im Browser (Material kommt über das Git-Repo).
 

@@ -47,7 +47,7 @@ const sheetName = (n, used) => {
 async function buildWorkbook(cls) {
   const { students, groups, byKey } = collect(cls.id);
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Heft';
+  wb.creator = 'JBS Memmingen';
   wb.created = new Date();
   const used = new Set();
   const overview = wb.addWorksheet(sheetName('Übersicht', used), { views: [{ state: 'frozen', xSplit: 1, ySplit: 3 }] });

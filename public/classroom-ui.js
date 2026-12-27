@@ -372,7 +372,7 @@ export async function schoolYearView({ h, api, toast, crumbs, $app }) {
     const mode = h('select', {}, h('option', { value: 'hoch', selected: !c.last }, 'hochstufen'), h('option', { value: 'archiv', selected: c.last }, 'Ausbildung beendet – archivieren'));
     const go = h('button', { class: 'primary', onclick: async () => {
       const arch = mode.value === 'archiv';
-      if (!confirm(arch ? `${c.name} ins Archiv verschieben? Die Schüler sehen ihr Heft dann nur noch zum Lesen.` : `${c.name} → ${name.value} (${year.value})? Die alte Klasse kommt ins Archiv, Schüler und Lehrkräfte sind in der neuen Klasse.`)) return;
+      if (!confirm(arch ? `${c.name} ins Archiv verschieben? Die Schüler sehen ihr Lernportfolio dann nur noch zum Lesen.` : `${c.name} → ${name.value} (${year.value})? Die alte Klasse kommt ins Archiv, Schüler und Lehrkräfte sind in der neuen Klasse.`)) return;
       try {
         await api(`/classes/${c.id}/hochstufen`, { body: arch ? { nurArchivieren: true } : { name: name.value, schoolYear: year.value } });
         toast(arch ? `${c.name} ist im Archiv.` : `${c.name} → ${name.value} – das Material wird abgeglichen.`);
@@ -386,11 +386,11 @@ export async function schoolYearView({ h, api, toast, crumbs, $app }) {
   });
   $app.replaceChildren(h('div', { class: 'card' },
     h('h1', { style: 'margin-top:0' }, 'Schuljahreswechsel'),
-    h('p', { class: 'muted' }, 'Hochstufen legt die neue Klasse mit denselben Schülern und Lehrkräften an und bekommt das Material aus dem passenden Ordner. Die alte Klasse bleibt als Archiv erhalten: Die Schüler sehen ihr bisheriges Heft weiter, aber nur zum Lesen. Am besten von oben nach unten vorgehen (erst die Abschlussklassen, dann die anderen).'),
+    h('p', { class: 'muted' }, 'Hochstufen legt die neue Klasse mit denselben Schülern und Lehrkräften an und bekommt das Material aus dem passenden Ordner. Die alte Klasse bleibt als Archiv erhalten: Die Schüler sehen ihr bisheriges Lernportfolio weiter, aber nur zum Lesen. Am besten von oben nach unten vorgehen (erst die Abschlussklassen, dann die anderen).'),
     d.active.length ? h('table', { class: 'list' }, h('tr', {}, h('th', {}, 'Klasse'), h('th', {}, 'Was passiert'), h('th', {}, 'Neuer Name'), h('th', {}, 'Schuljahr'), h('th', {}, '')), rows) : h('p', { class: 'muted' }, 'Keine aktiven Klassen.'),
     h('h2', {}, 'Archiv'),
     d.archived.length ? h('table', { class: 'list' }, d.archived.map((c) => h('tr', {},
       h('td', {}, h('a', { href: `#/klasse/${c.id}` }, c.name), h('div', { class: 'muted small' }, `${c.students} Schüler · archiviert ${String(c.archivedAt || '').slice(0, 10).split('-').reverse().join('.')}`)),
-      h('td', {}, h('a', { class: 'btn', href: `/api/classes/${c.id}/hefte.zip` }, '⤓ Alle Hefte als ZIP')),
+      h('td', {}, h('a', { class: 'btn', href: `/api/classes/${c.id}/hefte.zip` }, '⤓ Alle Lernportfolios als ZIP')),
       h('td', {}, h('button', { onclick: async () => { if (!confirm(`${c.name} wieder aktivieren (bearbeitbar)?`)) return; await api(`/classes/${c.id}/reaktivieren`, { body: {} }); schoolYearView({ h, api, toast, crumbs, $app }); } }, 'Wieder aktivieren'))))) : h('p', { class: 'muted small' }, 'Noch nichts im Archiv.')));
 }

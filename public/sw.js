@@ -1,7 +1,7 @@
 // Service Worker: Heft auch ohne Verbindung öffnen.
 // App-Dateien: erst Netz, sonst Gerät. Daten (Hefte, Blätter, PDFs): erst Netz, sonst der zuletzt gespeicherte Stand.
 // PDFs von Versionen und Bilder ändern sich nie: vom Gerät, falls vorhanden.
-const VERSION = 'v13';
+const VERSION = 'v14';
 const SHELL = `heft-shell-${VERSION}`;
 const DATA = 'heft-data-v1';
 // Klein halten, damit der Service Worker schnell aktiv ist (wichtig auf dem iPad)
@@ -111,7 +111,7 @@ self.addEventListener('fetch', (e) => {
         hit = (await caches.match('/index.html', { cacheName: SHELL })) || (await caches.match('/', { cacheName: SHELL }));
       }
       if (hit) return hit;
-      return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="font-family:sans-serif;padding:2rem"><h2>Heft ist offline noch nicht bereit</h2><p>Bitte das Heft einmal mit Verbindung öffnen und warten, bis unten „Offline bereit“ erscheint.</p>', { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="font-family:sans-serif;padding:2rem"><h2>JBS ist offline noch nicht bereit</h2><p>Bitte JBS einmal mit Verbindung öffnen und warten, bis unten „Offline bereit“ erscheint.</p>', { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     }
   })());
 });
@@ -122,10 +122,10 @@ self.addEventListener('push', (e) => {
   try {
     d = e.data ? e.data.json() : {};
   } catch {
-    d = { title: 'Heft', body: e.data ? e.data.text() : '' };
+    d = { title: 'JBS', body: e.data ? e.data.text() : '' };
   }
   e.waitUntil(
-    self.registration.showNotification(d.title || 'Heft', {
+    self.registration.showNotification(d.title || 'JBS', {
       body: d.body || '',
       tag: d.tag || undefined,
       data: { url: d.url || '/' },
