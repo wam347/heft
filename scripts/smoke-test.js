@@ -792,6 +792,28 @@ const step = (t) => console.log('✓', t);
   assert.equal(again.aktualisiert, 0, 'unveränderte Downloads werden nicht neu eingelesen');
   step('Downloads: .pkt und Ordner „Downloads“, Status beim Herunterladen, nicht im Heft-PDF');
 
+  // „_“ vorne: Datei oder Ordner kommt nicht ins Lernportfolio; war sie schon drin, wird sie ausgeblendet
+  {
+    const lf2 = path.join(material, 'TAI11', '01_LF2 Betriebssysteme');
+    const pdfSrc = path.join(lf2, '02_Partitionierung.pdf');
+    fs.copyFileSync(pdfSrc, path.join(lf2, '_Entwurf Speicher.pdf'));
+    fs.mkdirSync(path.join(lf2, '_alt'), { recursive: true });
+    fs.copyFileSync(pdfSrc, path.join(lf2, '_alt', 'Altes Blatt.pdf'));
+    fs.copyFileSync(pdfSrc, path.join(lf2, '07_Bald privat.pdf'));
+    await teacher('/api/sync', { body: {} });
+    const titles = async () => (await teacher(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).map((i) => i.title);
+    let t = await titles();
+    assert.ok(!t.some((x) => /Entwurf Speicher|Altes Blatt/.test(x)), '_ vorne wird übergangen');
+    assert.ok(t.includes('Bald privat'));
+    fs.renameSync(path.join(lf2, '07_Bald privat.pdf'), path.join(lf2, '_07_Bald privat.pdf'));
+    await teacher('/api/sync', { body: {} });
+    assert.ok(!(await olena(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).some((i) => i.title === 'Bald privat'), 'umbenannt mit _ → bei Schülern weg');
+    for (const f of ['_Entwurf Speicher.pdf', '_07_Bald privat.pdf']) fs.rmSync(path.join(lf2, f));
+    fs.rmSync(path.join(lf2, '_alt'), { recursive: true });
+    await teacher('/api/sync', { body: {} });
+    step('„_“ vor Datei- oder Ordnernamen: nicht ins Lernportfolio');
+  }
+
   // HTML-Arbeitsblatt mit versteckten Lösungen (data-k Base64, data-solcb) + Lösungs-PDF für Lehrkräfte
   if (process.env.GOTENBERG_URL || require('child_process').spawnSync(process.env.CHROME_BIN || 'google-chrome', ['--version']).status === 0) {
     const hdir = path.join(material, 'TAI11', '07_LF6 Druck');

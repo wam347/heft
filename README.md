@@ -156,7 +156,9 @@ TAI11/                            ← Ordnername = Klassenname im Heft
 - Wird eine Datei gelöscht, verschwindet sie aus der Bibliothek; die Schülerkopien bleiben erhalten.
 - **Parallelklassen:** Ein Ordner `IT10` gilt für die Klassen `IT10`, `IT10A`, `IT10B` … (Klassenname = Ordnername plus ein
   Buchstabe). Zusätzlich kann es einen Ordner `IT10A` mit Material nur für diese Klasse geben.
-- Ordner, die mit `_` beginnen, werden auf der obersten Ebene ignoriert (z. B. `_Vorlagen`).
+- **Nicht ins Lernportfolio:** Ordner und Dateien, deren Name mit `_` beginnt, werden übergangen – auf jeder Ebene
+  (z. B. `_Vorlagen/`, `_alt/`, `_Entwurf Arbeitsspeicher.pptx`). Ausnahme: `_Lehrer` ist der Lehrerbereich. War die Datei
+  schon im Lernportfolio, wird sie bei den Schülern ausgeblendet; ihre Kopien bleiben erhalten.
 - **Downloads:** Dateien, die das Heft nicht als Blatt anzeigt (z. B. Packet-Tracer `.pkt`, `.zip`, `.py`, `.vsdx`), erscheinen
   als Download im Abschnitt. Alles in einem Ordner `Downloads` (oder `Dateien`) wird ebenfalls nur zum Herunterladen
   angeboten, auch PDF und Office-Dateien (z. B. Excel-Vorlagen). Die Statusmatrix zeigt, wer die Datei geladen hat.

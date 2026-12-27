@@ -432,6 +432,8 @@ async function syncAll() {
       const entries = [];
       const walk = (rel, depth) => {
         for (const d of listDir(path.join(classPath, rel))) {
+          // „_“ vorne = nicht ins Lernportfolio (Ordner und Dateien), außer dem Lehrerbereich „_Lehrer“
+          if (d.name.startsWith('_') && !(d.isDirectory() && /^_lehrer/i.test(d.name))) continue;
           if (d.isDirectory() && depth < 6) walk(rel ? `${rel}/${d.name}` : d.name, depth + 1);
           else if (d.isFile()) entries.push({ folder: rel, file: d.name });
         }
