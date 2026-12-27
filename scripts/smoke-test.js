@@ -823,6 +823,27 @@ const step = (t) => console.log('✓', t);
     step('„_“ vor Datei- oder Ordnernamen: nicht ins Lernportfolio; „_Lernkarten …“ nur im Reiter Lernkarten');
   }
 
+  // Reihenfolge alphanumerisch (2.4.3 vor 2.4.10) – im Lernportfolio und bei den Lernkarten, Lernkarten mit Ordnern
+  {
+    const lf2 = path.join(material, 'TAI11', '01_LF2 Betriebssysteme');
+    const sub = path.join(lf2, '2.4 Speicher');
+    fs.mkdirSync(sub, { recursive: true });
+    const pdfSrc = path.join(lf2, '02_Partitionierung.pdf');
+    fs.copyFileSync(pdfSrc, path.join(sub, '2.4.10 AB Zehn.pdf'));
+    fs.copyFileSync(pdfSrc, path.join(sub, '2.4.3 AB Drei.pdf'));
+    fs.writeFileSync(path.join(sub, '2.4.10 Lernkarten Zehn.csv'), 'Vorderseite;Rückseite\nA;B\n');
+    fs.writeFileSync(path.join(sub, '2.4.3 Lernkarten Drei.csv'), 'Vorderseite;Rückseite\nA;B\n');
+    await teacher('/api/sync', { body: {} });
+    const sec = (await olena(`/api/classes/${cls.id}/notebook`)).sections.find((x) => x.folder === '01_LF2 Betriebssysteme/2.4 Speicher');
+    assert.deepEqual(sec.items.filter((i) => i.kind === 'pdf').map((i) => i.title), ['2.4.3 AB Drei', '2.4.10 AB Zehn']);
+    const kd = (await olena(`/api/karten?classId=${cls.id}`)).decks.filter((d) => d.kind === 'sheet' && d.folder.endsWith('2.4 Speicher'));
+    assert.deepEqual(kd.map((d) => d.title), ['2.4.3 Lernkarten Drei', '2.4.10 Lernkarten Zehn']);
+    assert.equal(kd[0].section, 'LF2 Betriebssysteme › 2.4 Speicher', 'Ordner für den Baum');
+    fs.rmSync(sub, { recursive: true });
+    await teacher('/api/sync', { body: {} });
+    step('Alphanumerische Reihenfolge (2.4.3 vor 2.4.10), Lernkarten mit Ordnerbaum');
+  }
+
   // HTML-Arbeitsblatt mit versteckten Lösungen (data-k Base64, data-solcb) + Lösungs-PDF für Lehrkräfte
   if (process.env.GOTENBERG_URL || require('child_process').spawnSync(process.env.CHROME_BIN || 'google-chrome', ['--version']).status === 0) {
     const hdir = path.join(material, 'TAI11', '07_LF6 Druck');

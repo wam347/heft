@@ -71,13 +71,47 @@ export async function decksView(cls, { api, h, toast }) {
     h('a', { class: 'btn primary', href: `#/karten/${d.key}` }, d.due ? `Lernen (${d.due})` : 'Üben'),
     printMenu(h, d.key),
     d.kind === 'own' ? h('a', { class: 'btn', href: `#/karten/${d.key}/bearbeiten`, title: 'Karten bearbeiten' }, '✎') : null);
+  // Stapel aus dem Material als aufklappbarer Ordnerbaum wie im Lernportfolio (LF › Kapitel › …)
+  const tree = { children: new Map(), decks: [] };
+  for (const d of teacherDecks) {
+    const parts = d.folder ? d.folder.split('/') : [];
+    const titles = (d.section || '').split(' › ');
+    let node = tree;
+    parts.forEach((p, k) => {
+      if (!node.children.has(p)) node.children.set(p, { title: titles[k] || p, key: parts.slice(0, k + 1).join('/'), children: new Map(), decks: [] });
+      node = node.children.get(p);
+    });
+    node.decks.push(d);
+  }
+  const folder = (node, depth) => {
+    const all = [];
+    const collect = (n) => { all.push(...n.decks); n.children.forEach(collect); };
+    collect(node);
+    const due = all.reduce((a, d) => a + (d.due || 0), 0);
+    const key = `karten-ordner:${cls.id}:${node.key}`;
+    let open = depth === 0;
+    try { const v = localStorage.getItem(key); if (v !== null) open = v === '1'; } catch {}
+    const el = h('details', { class: `folder depth-${Math.min(depth, 3)}` },
+      h('summary', {}, h('span', { class: 'ftitle' }, node.title),
+        h('span', { class: `finfo${due ? ' todo' : ''}` }, due ? `${due} fällig` : `${all.length} Stapel`)),
+      node.decks.length ? h('ul', { class: 'sheet-list' }, node.decks.map(row)) : null,
+      ...[...node.children.values()].map((c) => folder(c, depth + 1)));
+    el.open = open;
+    el.addEventListener('toggle', () => { try { localStorage.setItem(key, el.open ? '1' : '0'); } catch {} });
+    return el;
+  };
+  const teacherTree = teacherDecks.length
+    ? h('div', { class: 'tree' },
+      tree.decks.length ? h('ul', { class: 'sheet-list' }, tree.decks.map(row)) : null,
+      ...[...tree.children.values()].map((n) => folder(n, 0)))
+    : h('p', { class: 'muted small' }, 'Noch keine. Lehrkräfte legen sie als Datei mit „Lernkarten“ im Namen ins Material-Repo (CSV oder Excel: Vorderseite; Rückseite; Hinweis).');
   wrap.append(
     h('h2', {}, 'Lernkarten der Lehrkraft'),
-    teacherDecks.length ? h('ul', { class: 'sheet-list' }, teacherDecks.map(row)) : h('p', { class: 'muted small' }, 'Noch keine. Lehrkräfte legen sie als Datei mit „Lernkarten“ im Namen ins Material-Repo (CSV oder Excel: Vorderseite; Rückseite; Hinweis).'),
+    teacherTree,
     h('h2', {}, 'Meine Lernkarten'),
     own.length ? h('ul', { class: 'sheet-list' }, own.map(row)) : h('p', { class: 'muted small' }, 'Lege einen eigenen Stapel an – oder markiere im Lernportfolio etwas mit dem Lasso und wähle „🃏 Lernkarte“.'),
-    others.length ? h('h2', {}, 'Geteilt in der Klasse') : null,
-    others.length ? h('ul', { class: 'sheet-list' }, others.map(row)) : null,
+    others.length ? h('h2', {}, 'Geteilt in der Klasse') : '',
+    others.length ? h('ul', { class: 'sheet-list' }, others.map(row)) : '',
     h('button', { class: 'primary', onclick: async () => {
       const title = prompt('Name des Stapels:', 'Fachbegriffe');
       if (!title) return;

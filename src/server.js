@@ -325,12 +325,18 @@ api.delete('/classes/:id/members/:userId', auth.requireTeacher, (req, res) => {
   res.json({ ok: true });
 });
 
+const naturalCollator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+const natural = (a, b) => naturalCollator.compare(String(a ?? ''), String(b ?? ''));
+
 // Notizbuch-Struktur: Abschnitte mit Blättern (Lehrkraft) bzw. eigenen Kopien (Schüler).
 api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
   const cls = classOr404(req, res);
   if (!cls) return;
   const teacher = auth.teachesClass(req.user, cls.id);
-  const sections = db.prepare('SELECT * FROM sections WHERE class_id = ? ORDER BY CASE area WHEN \'pruefung\' THEN -1 WHEN \'eigene\' THEN 2 WHEN \'lehrer\' THEN 1 ELSE 0 END, sort').all(cls.id);
+  // Reihenfolge alphanumerisch wie im Dateimanager: 2.4.3 vor 2.4.10, 9_ vor 10_
+  const AREA = { pruefung: -1, bibliothek: 0, lehrer: 1, eigene: 2 };
+  const sections = db.prepare('SELECT * FROM sections WHERE class_id = ?').all(cls.id)
+    .sort((a, b) => (AREA[a.area] ?? 0) - (AREA[b.area] ?? 0) || natural(a.sort, b.sort));
   const result = [];
   const running = exams.runningExam(cls.id);
   for (const sec of sections) {
@@ -342,7 +348,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
       if (sec.area === 'eigene') continue;
       items = db
         .prepare(
-          `SELECT s.id, s.title, s.path, s.kind, s.due_date AS dueDate, v.git_commit AS gitCommit, v.created_at AS versionAt,
+          `SELECT s.id, s.title, s.path, s.kind, s.sort AS sortKey, s.due_date AS dueDate, v.git_commit AS gitCommit, v.created_at AS versionAt,
              (SELECT json_array_length(v.fields_json)) AS fieldCount, json_extract(v.meta_json, '$.html') AS html,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id) AS copies,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'abgegeben') AS submitted,
@@ -354,7 +360,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
     } else {
       items = db
         .prepare(
-          `SELECT c.id AS copyId, s.id, s.title, s.kind, s.due_date AS dueDate, c.status,
+          `SELECT c.id AS copyId, s.id, s.title, s.kind, s.sort AS sortKey, s.due_date AS dueDate, c.status,
                   (SELECT json_extract(v2.meta_json, '$.html') FROM versions v2 WHERE v2.id = c.version_id) AS html, c.update_available AS updateAvailable, c.score, c.max_score AS maxScore,
                   c.submitted_at AS submittedAt, c.corrected_at AS correctedAt, s.removed,
                   (SELECT COUNT(*) FROM feedback f WHERE f.copy_id = c.id AND f.seen_at IS NULL) AS feedbackNew
@@ -367,6 +373,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
         )
         .all(sec.id, req.user.id);
     }
+    if (sec.area !== 'eigene') items.sort((x, y) => natural(String(x.sortKey ?? '').replace(/^_+/, ''), String(y.sortKey ?? '').replace(/^_+/, '')) || x.id - y.id);
     if (sec.area === 'pruefung') {
       for (const it of items) {
         it.examState = exams.examState(it.id);

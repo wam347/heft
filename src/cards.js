@@ -153,24 +153,35 @@ function markCopy(user, deck) {
   db.prepare("UPDATE copies SET score = ?, max_score = ?, result_at = datetime('now') WHERE id = ?").run(st.learned, st.total, deck.copy.id);
 }
 
+// alphanumerisch wie im Dateimanager: 2.4.3 vor 2.4.10
+const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+const natural = (a, b) => collator.compare(String(a ?? ''), String(b ?? ''));
+
 function decksFor(user, classId) {
   const out = [];
   const teacher = auth.teachesClass(user, classId);
-  const sheets = teacher
-    ? db.prepare("SELECT s.id FROM sheets s WHERE s.class_id = ? AND s.kind = 'karten' AND s.removed = 0 ORDER BY s.sort").all(classId)
-    : db.prepare("SELECT s.id FROM sheets s JOIN copies c ON c.sheet_id = s.id AND c.student_id = ? WHERE s.class_id = ? AND s.kind = 'karten' AND s.removed = 0 ORDER BY s.sort").all(user.id, classId);
+  // Stapel aus dem Material: mit Ordner (für den Baum wie im Lernportfolio), sortiert nach Ordner und Dateiname
+  const SEL = "SELECT s.id, s.sort, sec.folder, sec.title AS section, sec.area FROM sheets s JOIN sections sec ON sec.id = s.section_id";
+  const sheets = (teacher
+    ? db.prepare(`${SEL} WHERE s.class_id = ? AND s.kind = 'karten' AND s.removed = 0`).all(classId)
+    : db.prepare(`${SEL} JOIN copies c ON c.sheet_id = s.id AND c.student_id = ? WHERE s.class_id = ? AND s.kind = 'karten' AND s.removed = 0 AND sec.area <> 'lehrer'`).all(user.id, classId))
+    .sort((a, b) => (a.area === 'lehrer') - (b.area === 'lehrer') || natural(a.folder, b.folder) || natural(a.sort.replace(/^_+/, ''), b.sort.replace(/^_+/, '')));
   for (const s of sheets) {
     const d = loadDeck(user, `s${s.id}`);
-    if (d) out.push({ key: d.key, title: d.title, kind: d.kind, ...stats(user.id, d) });
+    if (d) out.push({ key: d.key, title: d.title, kind: d.kind, folder: s.folder || '', section: s.section || '', ...stats(user.id, d) });
   }
-  for (const r of db.prepare('SELECT id FROM decks WHERE user_id = ? AND class_id = ? ORDER BY id').all(user.id, classId)) {
+  const own = [];
+  for (const r of db.prepare('SELECT id FROM decks WHERE user_id = ? AND class_id = ?').all(user.id, classId)) {
     const d = loadDeck(user, `d${r.id}`);
-    out.push({ key: d.key, title: d.title, kind: d.kind, shared: d.shared, ...stats(user.id, d) });
+    own.push({ key: d.key, title: d.title, kind: d.kind, shared: d.shared, ...stats(user.id, d) });
   }
-  for (const r of db.prepare('SELECT id FROM decks WHERE shared = 1 AND class_id = ? AND user_id <> ? ORDER BY title COLLATE NOCASE').all(classId, user.id)) {
+  out.push(...own.sort((a, b) => natural(a.title, b.title)));
+  const others = [];
+  for (const r of db.prepare('SELECT id FROM decks WHERE shared = 1 AND class_id = ? AND user_id <> ?').all(classId, user.id)) {
     const d = loadDeck(user, `d${r.id}`);
-    if (d) out.push({ key: d.key, title: d.title, kind: d.kind, owner: d.owner, ...stats(user.id, d) });
+    if (d) others.push({ key: d.key, title: d.title, kind: d.kind, owner: d.owner, ...stats(user.id, d) });
   }
+  out.push(...others.sort((a, b) => natural(a.title, b.title) || natural(a.owner, b.owner)));
   return out;
 }
 

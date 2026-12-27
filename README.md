@@ -288,6 +288,7 @@ Karten ein, fügen eine Liste aus Excel ein oder markieren im Heft etwas mit dem
 wird zum Bild auf der Karte). Gelernt wird nach dem Karteikasten: 5 Fächer, gewusst → ein Fach weiter (nächste Wiederholung
 nach 1, 2, 4, 8, 16 Tagen), nicht gewusst → zurück ins erste Fach. 🔊 liest die Karte vor. In der Statusmatrix steht je
 Schüler „gelernt / gesamt“ (gelernt = mindestens Fach 4). Fällige Karten erscheinen unter „Heute dran“.
+Im Reiter *Lernkarten* stehen die Stapel aus dem Material als aufklappbarer Ordnerbaum wie im Lernportfolio. Überall gilt die alphanumerische Reihenfolge wie im Dateimanager (2.4.3 vor 2.4.10).
 
 **Drucken** (🖨 bei jedem Stapel): *Karten zum Ausschneiden* (8 je Blatt, beidseitig an der langen Kante drucken – die
 Rückseiten sind gespiegelt und liegen genau hinter den Vorderseiten), *Karten zum Falten* (einseitig, links Frage, rechts
