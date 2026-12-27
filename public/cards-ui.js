@@ -9,6 +9,48 @@ const shuffle = (a) => {
 };
 const BOX_LABEL = ['neu', 'Fach 1', 'Fach 2', 'Fach 3', 'Fach 4', 'Fach 5'];
 
+// Drucken: drei Arten zur Auswahl
+function printMenu(h, key) {
+  const link = (art, label, hint) => h('a', { href: `/api/karten/${key}/druck.pdf?art=${art}`, target: '_blank', title: hint }, label);
+  return h('details', { class: 'printmenu' }, h('summary', { class: 'btn', title: 'Lernkarten drucken' }, '🖨 Drucken'),
+    h('div', { class: 'menu' },
+      link('karten', '✂ Karten zum Ausschneiden', 'beidseitig drucken (an der langen Kante wenden): Vorderseite und Rückseite liegen genau aufeinander'),
+      link('falten', '📄 Karten zum Falten', 'einseitig drucken: links Vorderseite, rechts Rückseite – in der Mitte falten'),
+      link('liste', '☰ Als Liste', 'alle Karten als Tabelle zum Lernen auf Papier')));
+}
+
+// Stapel in die eigenen Stapel kopieren (Lehrkraft: auch in eine andere Klasse und gleich für diese freigeben)
+async function copyDialog(d, { api, h, toast }) {
+  let classes = [];
+  try { classes = await api('/classes'); } catch {}
+  if (!Array.isArray(classes)) classes = [];
+  classes = classes.filter((c) => !c.archived);
+  const dlg = h('dialog', { class: 'vdlg' });
+  const sel = h('select', {}, classes.map((c) => h('option', { value: c.id, ...(c.id === d.classId ? { selected: '' } : {}) }, c.name)));
+  const title = h('input', { value: d.kind === 'own' ? `${d.title} (Kopie)` : d.title, maxlength: 80 });
+  const teacherAny = classes.some((c) => c.myRole === 'teacher');
+  const share = h('input', { type: 'checkbox' });
+  dlg.append(
+    h('h3', {}, '📋 Stapel kopieren'),
+    h('p', { class: 'muted small' }, `${d.cards.length} Karten. Die Kopie gehört dir und lässt sich bearbeiten.`),
+    h('label', {}, 'Name', title),
+    classes.length > 1 ? h('label', {}, 'In Klasse', sel) : null,
+    teacherAny ? h('label', { class: 'chk' }, share, ' gleich mit der Klasse teilen (nur als Lehrkraft der Zielklasse)') : null,
+    h('div', { class: 'row', style: 'margin-top:1rem;justify-content:flex-end' },
+      h('button', { onclick: () => dlg.close() }, 'Abbrechen'),
+      h('button', { class: 'primary', onclick: async () => {
+        try {
+          const r = await api(`/karten/${d.key}/kopie`, { body: { classId: Number(sel.value) || d.classId, title: title.value, share: share.checked } });
+          dlg.close();
+          toast('Kopie angelegt.');
+          location.hash = `#/karten/${r.key}/bearbeiten`;
+        } catch (x) { toast(x.message, true); }
+      } }, 'Kopieren')));
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
+}
+
 function boxBar(h, st) {
   return h('div', { class: 'boxbar', title: BOX_LABEL.map((l, i) => `${l}: ${st.boxes[i]}`).join(' · ') },
     st.boxes.map((n, i) => (n ? h('i', { class: `b${i}`, style: `flex:${n}` }) : null)));
@@ -20,17 +62,22 @@ export async function decksView(cls, { api, h, toast }) {
   const wrap = h('div', { class: 'decks' });
   const teacherDecks = r.decks.filter((d) => d.kind === 'sheet');
   const own = r.decks.filter((d) => d.kind === 'own');
+  const others = r.decks.filter((d) => d.kind === 'shared');
   const row = (d) => h('li', {},
     h('div', { class: 'title' }, h('a', { href: `#/karten/${d.key}` }, '🃏 ', d.title),
-      h('div', { class: 'muted small' }, `${d.total} Karten · ${d.learned} gelernt${d.due ? ` · ${d.due} fällig` : ''}`)),
+      d.kind === 'own' && d.shared ? h('span', { class: 'badge points', style: 'margin-left:.4rem', title: 'Alle in der Klasse können diesen Stapel lernen' }, '👥 geteilt') : null,
+      h('div', { class: 'muted small' }, `${d.total} Karten · ${d.learned} gelernt${d.due ? ` · ${d.due} fällig` : ''}${d.owner ? ` · von ${d.owner}` : ''}`)),
     boxBar(h, d),
     h('a', { class: 'btn primary', href: `#/karten/${d.key}` }, d.due ? `Lernen (${d.due})` : 'Üben'),
+    printMenu(h, d.key),
     d.kind === 'own' ? h('a', { class: 'btn', href: `#/karten/${d.key}/bearbeiten`, title: 'Karten bearbeiten' }, '✎') : null);
   wrap.append(
     h('h2', {}, 'Lernkarten der Lehrkraft'),
     teacherDecks.length ? h('ul', { class: 'sheet-list' }, teacherDecks.map(row)) : h('p', { class: 'muted small' }, 'Noch keine. Lehrkräfte legen sie als Datei mit „Lernkarten“ im Namen ins Material-Repo (CSV oder Excel: Vorderseite; Rückseite; Hinweis).'),
     h('h2', {}, 'Meine Lernkarten'),
     own.length ? h('ul', { class: 'sheet-list' }, own.map(row)) : h('p', { class: 'muted small' }, 'Lege einen eigenen Stapel an – oder markiere im Heft etwas mit dem Lasso und wähle „🃏 Lernkarte“.'),
+    others.length ? h('h2', {}, 'Geteilt in der Klasse') : null,
+    others.length ? h('ul', { class: 'sheet-list' }, others.map(row)) : null,
     h('button', { class: 'primary', onclick: async () => {
       const title = prompt('Name des Stapels:', 'Fachbegriffe');
       if (!title) return;
@@ -70,6 +117,9 @@ export async function viewCards(key, { api, h, toast, crumbs, $app }) {
     boxBar(h, d.stats),
     h('div', { class: 'row', style: 'margin-top:.4rem' },
       d.editable ? h('a', { class: 'btn', href: `#/karten/${key}/bearbeiten` }, '✎ Karten bearbeiten') : null,
+      printMenu(h, key),
+      h('button', { title: 'Diesen Stapel in deine eigenen Stapel kopieren', onclick: () => copyDialog(d, { api, h, toast }) }, '📋 Kopieren'),
+      d.kind === 'shared' && d.owner ? h('span', { class: 'muted small' }, `geteilt von ${d.owner}`) : null,
       h('button', { title: 'Lernstand dieses Stapels löschen und von vorne beginnen', onclick: async () => {
         if (!confirm('Lernstand zurücksetzen? Alle Karten sind dann wieder neu.')) return;
         await api(`/karten/${key}/zuruecksetzen`, { body: {} });
@@ -186,6 +236,14 @@ export async function editDeck(key, { api, h, toast, crumbs, $app }) {
     title,
     h('div', { class: 'row', style: 'margin:.5rem 0' },
       h('a', { class: 'btn primary', href: `#/karten/${key}`, onclick: () => save() }, '▶ Lernen'),
+      h('label', { class: 'chk', title: 'Alle in der Klasse sehen den Stapel unter „Geteilt in der Klasse“ und können ihn lernen und kopieren – ändern kannst nur du.' },
+        h('input', { type: 'checkbox', ...(d.shared ? { checked: '' } : {}), onchange: async (e) => {
+          try {
+            const r = await api(`/decks/${id}`, { method: 'PUT', body: { shared: e.target.checked } });
+            toast(r.shared ? 'Mit der Klasse geteilt.' : 'Nicht mehr geteilt.');
+          } catch (x) { e.target.checked = !e.target.checked; toast(x.message, true); }
+        } }), ' 👥 mit der Klasse teilen'),
+      printMenu(h, key),
       state,
       h('span', { style: 'flex:1' }),
       h('button', { class: 'danger', onclick: async () => {

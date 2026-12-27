@@ -524,6 +524,16 @@ async function exportCopy(copyId) {
 const STATUS = { offen: 'offen', begonnen: 'begonnen', abgegeben: 'abgegeben', korrigiert: 'korrigiert' };
 
 // Das ganze Heft eines Schülers in einer Klasse: Deckblatt mit Inhaltsverzeichnis, dann alle Blätter.
+// Ausbildungsberuf aus dem Klassennamen raten, falls bei der Klasse nichts eingetragen ist
+function guessBeruf(name) {
+  const n = String(name || '').toUpperCase();
+  if (/^TAI/.test(n)) return 'Staatlich geprüfte/r Technische/r Assistent/in für Informatik';
+  if (/^IT|^FISI/.test(n)) return 'Fachinformatiker/in für Systemintegration';
+  if (/^ZM/.test(n)) return 'Zerspanungsmechaniker/in';
+  if (/^IM/.test(n)) return 'Industriemechaniker/in';
+  return '';
+}
+
 async function exportHeft(studentId, classId) {
   const student = db.prepare('SELECT * FROM users WHERE id = ?').get(studentId);
   const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(classId);
@@ -575,21 +585,31 @@ async function exportHeft(studentId, classId) {
     return Math.max(1, sp.length);
   };
 
-  // Inhaltsverzeichnis vorbereiten
-  const perPage = 34;
-  const tocEntries = [];
-  let lastSection = null;
+  // ---------- Gliederung: Deckblatt, Gesamtinhalt, je Lernfeld/Fach eine Inhaltsseite ----------
+  // Lernfeld = oberste Ordnerebene; Unterordner erscheinen als Zwischenüberschrift
+  const groups = [];
   for (const c of copies) {
-    if (c.section !== lastSection) {
-      tocEntries.push({ heading: c.section });
-      lastSection = c.section;
+    const parts = String(c.section || 'Allgemein').split(' › ');
+    const key = parts[0].trim() || 'Allgemein';
+    let g = groups.find((x) => x.title === key);
+    if (!g) groups.push((g = { title: key, entries: [] }));
+    const sub = parts.slice(1).join(' › ');
+    if (sub && g.lastSub !== sub) {
+      g.entries.push({ heading: sub });
+      g.lastSub = sub;
     }
-    tocEntries.push({ copy: c });
+    g.entries.push({ copy: c });
   }
-  const tocPages = Math.max(1, Math.ceil(tocEntries.length / perPage));
-  let pageNo = tocPages + 1;
-  for (const e of tocEntries) {
-    if (e.copy) {
+  const PER = 30; // Zeilen je Inhaltsseite
+  const overallPer = 28;
+  const overallPages = Math.max(1, Math.ceil(groups.length / overallPer));
+  let pageNo = 1 + overallPages; // Deckblatt + Gesamtinhalt (0-basiert gezählt unten)
+  for (const g of groups) {
+    g.tocPages = Math.max(1, Math.ceil(g.entries.length / PER));
+    g.tocStart = pageNo;
+    pageNo += g.tocPages;
+    for (const e of g.entries) {
+      if (!e.copy) continue;
       e.page = pageNo;
       pageNo += pageCount(e.copy);
     }
@@ -597,62 +617,109 @@ async function exportHeft(studentId, classId) {
 
   const ink = rgb(0.1, 0.12, 0.16);
   const quiet = rgb(0.4, 0.43, 0.48);
-  for (let p = 0; p < tocPages; p++) {
+  const blue = rgb(0, 0.267, 0.58);
+  const red = rgb(0.82, 0, 0.1);
+  const center = (page, text, y, size, font, color = ink) =>
+    page.drawText(text, { x: (A4.w - font.widthOfTextAtSize(text, size)) / 2, y, size, font, color });
+  const fit = (text, font, size, width) => {
+    let t = String(text);
+    while (t.length > 3 && font.widthOfTextAtSize(t, size) > width) t = t.slice(0, -2);
+    return t === String(text) ? t : t.trimEnd() + '…';
+  };
+  const links = []; // { page, rect, target: () => pageIndex }
+
+  // Deckblatt
+  {
     const page = out.addPage([A4.w, A4.h]);
-    let y = A4.h - 70;
-    if (p === 0) {
-      page.drawText('Heft', { x: 56, y, size: 28, font: fonts.bold, color: ink });
-      y -= 30;
-      page.drawText(`${student.display_name} · ${cls.name}${cls.school_year ? ' · ' + cls.school_year : ''}`, {
-        x: 56, y, size: 13, font: fonts.regular, color: ink,
-      });
-      y -= 18;
-      page.drawText(`Exportiert am ${new Date().toLocaleDateString('de-DE')}`, { x: 56, y, size: 10, font: fonts.regular, color: quiet });
-      y -= 36;
-      page.drawText('Inhalt', { x: 56, y, size: 14, font: fonts.bold, color: ink });
+    page.drawRectangle({ x: 0, y: A4.h - 14, width: A4.w, height: 14, color: blue });
+    try {
+      const logo = await out.embedPng(fs.readFileSync(path.join(__dirname, 'assets', 'jbs-logo.png')));
+      const w = 250, h = (logo.height / logo.width) * w;
+      page.drawImage(logo, { x: (A4.w - w) / 2, y: A4.h - 120 - h, width: w, height: h });
+    } catch {}
+    center(page, 'Johann-Bierwirth-Schule', A4.h - 430, 26, fonts.bold, blue);
+    center(page, 'Memmingen', A4.h - 456, 14, fonts.regular, quiet);
+    page.drawLine({ start: { x: 140, y: A4.h - 490 }, end: { x: A4.w - 140, y: A4.h - 490 }, thickness: 1.2, color: red });
+    center(page, 'Heft', A4.h - 545, 34, fonts.bold, ink);
+    center(page, fit(student.display_name, fonts.regular, 20, A4.w - 120), A4.h - 585, 20, fonts.regular, ink);
+    const beruf = cls.beruf || guessBeruf(cls.archived_name || cls.name);
+    const clsLine = `Klasse ${cls.archived_name || cls.name}${cls.school_year ? ` · Schuljahr ${cls.school_year}` : ''}`;
+    center(page, clsLine, A4.h - 640, 14, fonts.bold, blue);
+    if (beruf) {
+      center(page, 'Ausbildungsberuf', A4.h - 672, 10, fonts.regular, quiet);
+      center(page, fit(beruf, fonts.bold, 13, A4.w - 80), A4.h - 690, 13, fonts.bold, ink);
+    }
+    center(page, `Stand ${new Date().toLocaleDateString('de-DE')}`, 70, 10, fonts.regular, quiet);
+  }
+
+  // Gesamtinhalt: Lernfelder/Fächer
+  for (let p = 0; p < overallPages; p++) {
+    const page = out.addPage([A4.w, A4.h]);
+    let y = A4.h - 80;
+    page.drawText('Inhalt', { x: 56, y, size: 24, font: fonts.bold, color: blue });
+    y -= 22;
+    page.drawText(`${student.display_name} · ${cls.archived_name || cls.name}`, { x: 56, y, size: 11, font: fonts.regular, color: quiet });
+    y -= 34;
+    for (const g of groups.slice(p * overallPer, (p + 1) * overallPer)) {
+      const n = g.entries.filter((e) => e.copy).length;
+      page.drawText(fit(g.title, fonts.bold, 12.5, 360), { x: 56, y, size: 12.5, font: fonts.bold, color: ink });
+      page.drawText(`${n} ${n === 1 ? 'Blatt' : 'Blätter'}`, { x: 420, y, size: 9.5, font: fonts.regular, color: quiet });
+      const num = String(g.tocStart + 1);
+      page.drawText(num, { x: A4.w - 56 - fonts.regular.widthOfTextAtSize(num, 12), y, size: 12, font: fonts.regular, color: ink });
+      links.push({ page: 1 + p, rect: [50, y - 5, A4.w - 50, y + 14], target: () => g.tocStart });
       y -= 24;
     }
-    for (const e of tocEntries.slice(p * perPage, (p + 1) * perPage)) {
-      if (e.heading) {
-        y -= 6;
-        page.drawText(e.heading, { x: 56, y, size: 11.5, font: fonts.bold, color: ink });
-      } else {
-        const title = e.copy.title.length > 60 ? e.copy.title.slice(0, 59) + '…' : e.copy.title;
-        page.drawText(title, { x: 70, y, size: 10.5, font: fonts.regular, color: ink });
+  }
+
+  // je Lernfeld: Inhaltsseite(n), dann die Blätter
+  const startOf = new Map();
+  for (const g of groups) {
+    for (let p = 0; p < g.tocPages; p++) {
+      const page = out.addPage([A4.w, A4.h]);
+      const pageIdx = out.getPageCount() - 1;
+      let y = A4.h - 80;
+      page.drawRectangle({ x: 0, y: A4.h - 14, width: A4.w, height: 14, color: blue });
+      page.drawText(fit(g.title, fonts.bold, 22, A4.w - 112), { x: 56, y, size: 22, font: fonts.bold, color: blue });
+      y -= 20;
+      page.drawText(p ? 'Inhalt (Fortsetzung)' : 'Inhalt', { x: 56, y, size: 11, font: fonts.regular, color: quiet });
+      y -= 30;
+      for (const e of g.entries.slice(p * PER, (p + 1) * PER)) {
+        if (e.heading) {
+          y -= 4;
+          page.drawText(fit(e.heading, fonts.bold, 11, A4.w - 112), { x: 56, y, size: 11, font: fonts.bold, color: ink });
+          y -= 18;
+          continue;
+        }
+        page.drawText(fit(e.copy.title, fonts.regular, 10.5, 300), { x: 70, y, size: 10.5, font: fonts.regular, color: ink });
         const pts = e.copy.max_score != null && e.copy.score != null ? ` · ${fmtNum(e.copy.score)}/${fmtNum(e.copy.max_score)} P.` : '';
-        page.drawText((STATUS[e.copy.status] || '') + pts, { x: 380, y, size: 9, font: fonts.regular, color: quiet });
-        const num = String(e.page);
+        page.drawText((STATUS[e.copy.status] || '') + pts, { x: 385, y, size: 9, font: fonts.regular, color: quiet });
+        const num = String(e.page + 1);
         page.drawText(num, { x: A4.w - 56 - fonts.regular.widthOfTextAtSize(num, 10.5), y, size: 10.5, font: fonts.regular, color: ink });
-        // Bereich für den Link merken (ganze Zeile)
-        e.link = { tocPage: p, rect: [64, y - 4, A4.w - 52, y + 12] };
+        e.linkAt = { page: pageIdx, rect: [64, y - 4, A4.w - 52, y + 12] };
+        y -= 18;
       }
-      y -= 18;
+    }
+    for (const e of g.entries) {
+      if (!e.copy) continue;
+      startOf.set(e.copy.id, out.getPageCount());
+      if (e.copy.kind === 'board') await appendBoard(out, e.copy.boardId, fonts);
+      else await appendCopy(out, e.copy.id, fonts);
+      if (e.linkAt) links.push({ page: e.linkAt.page, rect: e.linkAt.rect, target: ((id) => () => startOf.get(id))(e.copy.id) });
     }
   }
 
-  const startOf = new Map();
-  for (const c of copies) {
-    startOf.set(c.id, out.getPageCount());
-    if (c.kind === 'board') await appendBoard(out, c.boardId, fonts);
-    else await appendCopy(out, c.id, fonts);
-  }
-
-  // Inhaltsverzeichnis anklickbar machen und Lesezeichen anlegen
+  // Inhaltsverzeichnisse anklickbar machen, Lesezeichen anlegen
   const pages = out.getPages();
-  for (const e of tocEntries) {
-    if (!e.copy || !e.link) continue;
-    const target = pages[startOf.get(e.copy.id)];
-    if (!target) continue;
-    const annot = out.context.register(
-      out.context.obj({
-        Type: 'Annot',
-        Subtype: 'Link',
-        Rect: e.link.rect,
-        Border: [0, 0, 0],
-        Dest: [target.ref, 'XYZ', null, null, null],
-      })
-    );
-    pages[e.link.tocPage].node.addAnnot(annot);
+  for (const l of links) {
+    const target = pages[l.target()];
+    if (!target || !pages[l.page]) continue;
+    const annot = out.context.register(out.context.obj({ Type: 'Annot', Subtype: 'Link', Rect: l.rect, Border: [0, 0, 0], Dest: [target.ref, 'XYZ', null, null, null] }));
+    pages[l.page].node.addAnnot(annot);
+  }
+  const tocEntries = [];
+  for (const g of groups) {
+    tocEntries.push({ heading: g.title });
+    for (const e of g.entries) if (e.copy) tocEntries.push({ copy: e.copy });
   }
   addOutline(out, tocEntries, startOf);
 
@@ -704,4 +771,5 @@ async function exportSolution(pdfBuf, fields) {
   return Buffer.from(await doc.save());
 }
 
-module.exports = { exportCopy, exportHeft, exportBoard, exportSolution };
+module.exports = {
+  guessBeruf, exportCopy, exportHeft, exportBoard, exportSolution };

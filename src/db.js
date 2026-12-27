@@ -190,5 +190,8 @@ addColumn('classes', 'sharing_locked', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('classes', 'archived', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('classes', 'archived_at', 'TEXT');
 addColumn('classes', 'archived_name', 'TEXT');
+// Ausbildungsberuf (Deckblatt des Heft-PDFs)
+addColumn('classes', 'beruf', 'TEXT');
 
+db.addColumn = addColumn;
 module.exports = db;

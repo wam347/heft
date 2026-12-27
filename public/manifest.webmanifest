@@ -1,7 +1,7 @@
 {
-  "name": "Heft",
-  "short_name": "Heft",
-  "description": "Online-Notizbuch für den Unterricht",
+  "name": "JBS",
+  "short_name": "JBS",
+  "description": "JBS Memmingen – digitales Heft für den Unterricht",
   "lang": "de",
   "start_url": "/",
   "scope": "/",

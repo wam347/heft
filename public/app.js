@@ -3,6 +3,7 @@ import { openViewer, openBoard } from './viewer.js';
 import * as offline from './offline.js';
 import * as pushc from './push.js';
 import { decksView, viewCards, editDeck } from './cards-ui.js';
+import { vocabView, stopVocab } from './vocab-ui.js';
 import { viewLive } from './live-ui.js';
 import { weatherBox, webSearch } from './weather.js';
 import { watchClassroom, stopClassroom, toolsView, progressView, schoolYearView } from './classroom-ui.js';
@@ -100,6 +101,7 @@ function renderUser() {
         presentSource?.close();
         presentSource = null;
         stopClassroom();
+        stopVocab();
         questionSource?.close();
         questionSource = null;
         questionItems = [];
@@ -927,7 +929,7 @@ function credTable(rows) {
 
 function classTabs(cls, active, teacher) {
   const tabs = [['heft', teacher ? 'Notizbuch' : 'Mein Heft']];
-  tabs.push(['karten', 'Lernkarten'], ['lernstand', 'Lernstand']);
+  tabs.push(['karten', 'Lernkarten'], ['vokabeln', 'Vokabeln'], ['lernstand', 'Lernstand']);
   if (teacher && !cls.archived) tabs.splice(1, 0, ['unterricht', 'Unterricht']);
   if (teacher) tabs.push(['status', 'Statusmatrix'], ['mitglieder', 'Mitglieder'], ['material', 'Material']);
   return h('nav', { class: 'tabs' }, tabs.map(([k, l]) => h('a', { href: `#/klasse/${cls.id}/${k}`, class: k === active ? 'active' : '' }, l)));
@@ -964,7 +966,7 @@ function dueControl(it) {
   return wrap;
 }
 
-async function viewClass(id, tab = 'heft') {
+async function viewClass(id, tab = 'heft', sub = '') {
   const nb = await api(`/classes/${id}/notebook`);
   const cls = nb.class;
   crumbs({ label: cls.name, href: `#/klasse/${cls.id}` });
@@ -975,6 +977,7 @@ async function viewClass(id, tab = 'heft') {
   if (tab === 'unterricht' && nb.teacher) return $app.replaceChildren(...head, await toolsView(cls, { h, api, toast }));
   if (tab === 'lernstand' && !cls.examRunning) return $app.replaceChildren(...head, await progressView(cls, { h, api }));
   if (tab === 'karten' && !cls.examRunning) return $app.replaceChildren(...head, await decksView(cls, { api, h, toast }));
+  if (tab === 'vokabeln' && !cls.examRunning) return $app.replaceChildren(...head, await vocabView(cls, { api, h, toast }, sub === 'ich' ? 'ich' : 'klasse'));
   if (tab === 'mitglieder' && nb.teacher) return $app.replaceChildren(...head, await membersView(cls));
   if (tab === 'material' && nb.teacher) return $app.replaceChildren(...head, await materialView(cls));
 
@@ -1458,8 +1461,24 @@ async function membersView(cls) {
     renderList(await api(`/classes/${cls.id}/members`));
   }
   renderList(members);
+  const daten = h('form', { class: 'card', onsubmit: async (e) => {
+    e.preventDefault();
+    try {
+      await api(`/classes/${cls.id}/daten`, { method: 'PUT', body: { schoolYear: daten.sy.value, beruf: daten.beruf.value } });
+      cls.schoolYear = daten.sy.value;
+      cls.beruf = daten.beruf.value;
+      toast('Klassendaten gespeichert.');
+    } catch (x) { toast(x.message, true); }
+  } },
+  h('h3', { style: 'margin-top:0' }, 'Klassendaten'),
+  h('p', { class: 'muted small' }, 'Stehen auf dem Deckblatt des Heft-PDFs.'),
+  h('div', { class: 'row' },
+    h('label', { style: 'flex:0 0 9rem;display:flex;flex-direction:column;gap:.2rem' }, 'Schuljahr', h('input', { name: 'sy', value: cls.schoolYear || '', placeholder: '2026/27' })),
+    h('label', { style: 'flex:1;min-width:16rem;display:flex;flex-direction:column;gap:.2rem' }, 'Ausbildungsberuf', h('input', { name: 'beruf', value: cls.beruf || '', placeholder: cls.berufGuess || 'z. B. Fachinformatiker/in für Systemintegration' })),
+    h('button', { class: 'primary', style: 'align-self:flex-end' }, 'Speichern')));
   return h('div', {},
     result,
+    daten,
     h('div', { class: 'card' }, addStudents),
     h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, 'Gemeinsame Klasse'), h('p', { class: 'muted small' }, 'Kolleginnen und Kollegen sehen dann Notizbuch, Statusmatrix und können korrigieren.'), addTeacher),
     h('h2', {}, 'Mitglieder'),
@@ -1738,7 +1757,7 @@ async function route() {
   const parts = hash.slice(2).split('/');
   try {
     if (parts[0] === 'login') return viewLogin();
-    if (parts[0] === 'klasse') return await viewClass(Number(parts[1]), parts[2] || 'heft');
+    if (parts[0] === 'klasse') return await viewClass(Number(parts[1]), parts[2] || 'heft', parts[3]);
     if (parts[0] === 'seite') {
       document.querySelector('main').className = 'wide';
       document.body.classList.add('viewing');

@@ -170,11 +170,15 @@ const step = (t) => console.log('✓', t);
   fs.writeFileSync(path.join(tmp, 'heft.pdf'), heft.buf);
   const { PDFDocument } = require('pdf-lib');
   const heftDoc = await PDFDocument.load(heft.buf);
-  // Deckblatt + 2 Arbeitsblätter + Selbstkontrolle + Webapp + 2 eigene Seiten
-  assert.equal(heftDoc.getPageCount(), 7);
-  assert.ok(heftDoc.getPage(1).getWidth() > 595.28 + 100, 'Notizfläche verbreitert die Seite');
+  // Deckblatt + Gesamtinhalt + Inhalt LF2 + 2 Arbeitsblätter + Selbstkontrolle + Webapp + Inhalt „Eigene Seiten“ + 2 eigene Seiten
+  assert.equal(heftDoc.getPageCount(), 10);
+  assert.ok(heftDoc.getPages().some((pg) => pg.getWidth() > 595.28 + 100), 'Notizfläche verbreitert die Seite');
+  const annots = (i) => heftDoc.getPage(i).node.Annots()?.size() || 0;
+  assert.equal(annots(1), 2, 'Gesamtinhalt: je Lernfeld ein Link');
+  assert.equal(annots(2), 4, 'Inhalt LF2: je Blatt ein Link');
+  assert.equal(annots(7), 1, 'Inhalt Eigene Seiten');
   assert.equal((await mehmet(`/api/classes/${cls.id}/heft.pdf?student=1`, { raw: true })).status, 403);
-  step('Eigene Seiten und Heft-Export (7 Seiten)');
+  step('Eigene Seiten und Heft-Export mit Deckblatt und Inhaltsseiten je Lernfeld (10 Seiten, verlinkt)');
   {
     // Papiervorlagen je Seite, Lesezeichen, erkannte Formen (gerade Kanten) im Export
     const tb = await mehmet(`/api/classes/${cls.id}/blank`, { body: { template: 'punktiert', title: 'Vorlagen' } });
@@ -255,6 +259,135 @@ const step = (t) => console.log('✓', t);
     fs.rmSync(kdir, { recursive: true });
     await teacher('/api/sync', { body: {} });
     step('Lernkarten: CSV und Excel aus dem Repo, Karteikasten, Fortschritt in der Statusmatrix, eigene Stapel');
+
+    // ---------- Lernkarten drucken und teilen ----------
+    {
+      const pdfText = (buf) => {
+        try { return require('child_process').execFileSync('pdftotext', ['-', '-'], { input: buf }).toString(); } catch { return null; }
+      };
+      const sd = await olena('/api/decks', { body: { classId: cls.id, title: 'Netzwerk-Begriffe', cards: [
+        { f: 'Gateway', b: 'Übergang in ein anderes Netz', h: 'meist der Router' },
+        { f: 'Subnetzmaske', b: 'trennt Netz- und Hostanteil' },
+        { f: 'Мережа', b: 'Netzwerk (ukrainisch) – ağ (türkisch)' },
+      ] } });
+      const art = async (a) => {
+        const r = await olena(`/api/karten/${sd.key}/druck.pdf?art=${a}`, { raw: true });
+        assert.equal(r.status, 200, a);
+        return { doc: await PDFDocument.load(r.buf), buf: r.buf };
+      };
+      const k1 = await art('karten');
+      assert.equal(k1.doc.getPageCount(), 2, 'Vorder- und Rückseiten');
+      assert.equal((await art('falten')).doc.getPageCount(), 1);
+      const li = await art('liste');
+      assert.equal(li.doc.getPageCount(), 1);
+      const lt = pdfText(li.buf);
+      if (lt != null) {
+        assert.ok(lt.includes('Мережа') && lt.includes('ağ'), 'Kyrillisch und Türkisch im PDF');
+        assert.ok(lt.includes('Hinweis: meist der Router'));
+      }
+      const kt = pdfText(k1.buf);
+      if (kt != null) assert.ok(kt.includes('Rückseite · 1') && kt.includes('Vorderseite · 3'));
+      // Rückseiten gespiegelt: Karte 1 steht auf der Rückseite rechts
+      assert.equal((await mehmet(`/api/karten/${sd.key}/druck.pdf`, { raw: true })).status, 404, 'privat: nicht druckbar für andere');
+      // teilen
+      assert.equal((await olena(`/api/decks/${sd.id}`, { method: 'PUT', body: { shared: true } })).shared, true);
+      const mk2 = await mehmet(`/api/karten?classId=${cls.id}`);
+      const shared = mk2.decks.find((x) => x.key === sd.key);
+      assert.equal(shared.kind, 'shared');
+      assert.equal(shared.owner, 'Olena Kovalenko');
+      const sdm = await mehmet(`/api/karten/${sd.key}`);
+      assert.equal(sdm.editable, false);
+      await mehmet(`/api/karten/${sd.key}/antwort`, { body: { card: sdm.cards[0].id, ok: true } });
+      assert.equal((await mehmet(`/api/karten/${sd.key}`)).stats.fresh, 2, 'eigener Lernstand im geteilten Stapel');
+      assert.equal((await olena(`/api/karten/${sd.key}`)).stats.fresh, 3, 'Lernstand der Besitzerin unberührt');
+      assert.equal((await mehmet(`/api/decks/${sd.id}`, { method: 'PUT', body: { title: 'gekapert' } })).code, 404, 'nur die Besitzerin ändert');
+      assert.equal((await mehmet(`/api/karten/${sd.key}/druck.pdf?art=liste`, { raw: true })).status, 200, 'geteilte Stapel druckbar');
+      const cp = await mehmet(`/api/karten/${sd.key}/kopie`, { body: {} });
+      const cpd = await mehmet(`/api/karten/${cp.key}`);
+      assert.equal(cpd.editable, true);
+      assert.equal(cpd.cards.length, 3);
+      assert.equal(cpd.title, 'Netzwerk-Begriffe');
+      // Stapel der Lehrkraft lässt sich ebenfalls kopieren; fremde Klasse nicht
+      assert.equal((await mehmet(`/api/karten/${sd.key}/kopie`, { body: { classId: 999999 } })).code, 403);
+      await olena(`/api/decks/${sd.id}`, { method: 'PUT', body: { shared: false } });
+      assert.equal((await mehmet(`/api/karten/${sd.key}`)).code, 404, 'nicht mehr geteilt');
+      assert.equal((await mehmet(`/api/karten/${cp.key}`)).cards.length, 3, 'Kopie bleibt');
+      await olena(`/api/decks/${sd.id}`, { method: 'DELETE' });
+      await mehmet(`/api/decks/${cp.id}`, { method: 'DELETE' });
+      step('Lernkarten drucken (Ausschneiden beidseitig, Falten, Liste; Kyrillisch/Türkisch), teilen mit der Klasse, kopieren');
+
+      // ---------- Vokabelbuch ----------
+      const v1 = await olena('/api/vokabeln', { body: { classId: cls.id, scope: 'klasse', term: 'DHCP', meaning: 'vergibt IP-Adressen automatisch', en: 'Dynamic Host Configuration Protocol', uk: 'протокол динамічної конфігурації вузла', tr: 'dinamik ana bilgisayar yapılandırma protokolü' } });
+      assert.ok(v1.id);
+      assert.equal((await olena('/api/vokabeln', { body: { classId: cls.id, scope: 'klasse' } })).code, 400, 'leerer Eintrag');
+      const r0 = (await mehmet(`/api/vokabeln/rev?classId=${cls.id}&scope=klasse`)).rev;
+      const vm = await mehmet(`/api/vokabeln?classId=${cls.id}&scope=klasse`);
+      assert.equal(vm.entries.length, 1, 'gemeinsame Liste für alle');
+      assert.equal(vm.entries[0].uk, 'протокол динамічної конфігурації вузла');
+      assert.equal((await mehmet(`/api/vokabeln/${v1.id}`, { method: 'PUT', body: { other: 'Port 67/68' } })).ok, true, 'alle dürfen verbessern');
+      assert.ok((await olena(`/api/vokabeln/rev?classId=${cls.id}&scope=klasse`)).rev > r0, 'Stand zählt hoch (live)');
+      const vo = (await olena(`/api/vokabeln?classId=${cls.id}&scope=klasse`)).entries[0];
+      assert.equal(vo.other, 'Port 67/68');
+      assert.equal(vo.updatedByName, 'Mehmet Yılmaz');
+      assert.equal((await mehmet(`/api/vokabeln/${v1.id}`, { method: 'DELETE' })).code, 403, 'löschen nur wer angelegt hat oder Lehrkraft');
+      // Liste einfügen (Tab oder Semikolon)
+      const imp = await mehmet('/api/vokabeln', { body: { classId: cls.id, scope: 'klasse', text: 'NAT;Adressumsetzung;Network Address Translation;;adres dönüşümü\nVLAN\tvirtuelles LAN\tvirtual LAN\tвіртуальна локальна мережа\n\n' } });
+      assert.equal(imp.ids.length, 2);
+      // persönliche Liste ist privat
+      await mehmet('/api/vokabeln', { body: { classId: cls.id, scope: 'ich', term: 'ACK', meaning: 'Bestätigung' } });
+      assert.equal((await mehmet(`/api/vokabeln?classId=${cls.id}&scope=ich`)).entries.length, 1);
+      assert.equal((await olena(`/api/vokabeln?classId=${cls.id}&scope=ich`)).entries.length, 0, 'persönlich = privat');
+      const mine = (await mehmet(`/api/vokabeln?classId=${cls.id}&scope=ich`)).entries[0];
+      assert.equal((await olena(`/api/vokabeln/${mine.id}`, { method: 'PUT', body: { term: 'x' } })).code, 403);
+      assert.equal((await olena(`/api/vokabeln/${mine.id}`, { method: 'DELETE' })).code, 403);
+      // in die eigene Liste übernehmen (doppelt wird übersprungen) und zurück in die Klassenliste
+      assert.equal((await mehmet('/api/vokabeln/kopie', { body: { ids: [v1.id, ...imp.ids], to: 'ich' } })).copied, 3);
+      assert.equal((await mehmet('/api/vokabeln/kopie', { body: { ids: [v1.id], to: 'ich' } })).copied, 0);
+      assert.equal((await mehmet(`/api/vokabeln?classId=${cls.id}&scope=ich`)).entries.length, 4);
+      assert.equal((await mehmet('/api/vokabeln/kopie', { body: { ids: [mine.id], to: 'klasse' } })).copied, 1);
+      assert.equal((await olena('/api/vokabeln/kopie', { body: { ids: [mine.id], to: 'ich' } })).copied, 0, 'fremde persönliche Einträge nicht kopierbar');
+      assert.equal((await olena(`/api/vokabeln?classId=${cls.id}&scope=klasse`)).entries.length, 4);
+      // fremde Klasse
+      assert.equal((await mehmet(`/api/vokabeln?classId=999999&scope=klasse`)).code, 403);
+      // Drucken (A4 quer, gewählte Spalten) und Excel
+      const vp = await olena(`/api/vokabeln/druck.pdf?classId=${cls.id}&scope=klasse`, { raw: true });
+      assert.equal(vp.status, 200);
+      fs.writeFileSync(path.join(tmp, 'vokabeln.pdf'), vp.buf);
+      const vpd = await PDFDocument.load(vp.buf);
+      assert.ok(vpd.getPage(0).getWidth() > vpd.getPage(0).getHeight(), 'quer');
+      const vt = pdfText(vp.buf);
+      if (vt != null) {
+        assert.ok(vt.includes('віртуальна') && vt.includes('dönüşümü') && vt.includes('Ukrainisch'), 'Kyrillisch und Türkisch');
+      }
+      const vp2 = pdfText((await olena(`/api/vokabeln/druck.pdf?classId=${cls.id}&scope=klasse&spalten=term,meaning`, { raw: true })).buf);
+      if (vp2 != null) assert.ok(!vp2.includes('Ukrainisch') && vp2.includes('Bedeutung'), 'nur gewählte Spalten');
+      const vx = await olena(`/api/vokabeln/export.xlsx?classId=${cls.id}&scope=klasse`, { raw: true });
+      assert.equal(vx.status, 200);
+      const vwb = new (require('exceljs').Workbook)();
+      await vwb.xlsx.load(vx.buf);
+      assert.equal(vwb.worksheets[0].getRow(1).getCell(4).value, 'Ukrainisch');
+      assert.equal(vwb.worksheets[0].rowCount, 5);
+      // Lernkarten aus Vokabeln
+      const vk = await mehmet('/api/vokabeln/lernkarten', { body: { classId: cls.id, scope: 'ich', back: ['meaning', 'uk'], title: 'Meine Vokabeln' } });
+      assert.equal(vk.count, 4);
+      const vkd = await mehmet(`/api/karten/${vk.key}`);
+      assert.ok(vkd.cards.find((c) => c.f === 'VLAN').b.includes('Ukrainisch: віртуальна локальна мережа'));
+      await mehmet(`/api/decks/${vk.id}`, { method: 'DELETE' });
+      // Lehrkraft darf alles löschen
+      assert.equal((await teacher(`/api/vokabeln/${v1.id}`, { method: 'DELETE' })).ok, true);
+      assert.equal((await olena(`/api/vokabeln?classId=${cls.id}&scope=klasse`)).entries.length, 3);
+      step('Vokabelbuch: gemeinsam (alle bearbeiten, live) und persönlich (privat), Liste einfügen, übernehmen, PDF quer, Excel, Lernkarten');
+
+      // Klassendaten: Ausbildungsberuf fürs Deckblatt
+      assert.equal((await olena(`/api/classes/${cls.id}/daten`, { method: 'PUT', body: { beruf: 'x' } })).code, 403);
+      const nbb = await teacher(`/api/classes/${cls.id}/notebook`);
+      assert.match(nbb.class.berufGuess, /Technische\/r Assistent\/in für Informatik/);
+      await teacher(`/api/classes/${cls.id}/daten`, { method: 'PUT', body: { beruf: 'Technische/r Assistent/in für Informatik', schoolYear: nbb.class.schoolYear } });
+      assert.equal((await teacher(`/api/classes/${cls.id}/notebook`)).class.beruf, 'Technische/r Assistent/in für Informatik');
+      const cov = pdfText((await olena(`/api/classes/${cls.id}/heft.pdf`, { raw: true })).buf);
+      if (cov != null) assert.ok(cov.includes('Johann-Bierwirth-Schule') && cov.includes('Technische/r Assistent/in für Informatik') && cov.includes('Klasse TAI11'));
+      step('Deckblatt: Schule, Logo, Klasse mit Schuljahr, Ausbildungsberuf (aus den Klassendaten)');
+    }
 
     // ---------- Präsentieren und Folgen ----------
     const dsT = (await teacher(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).find((i) => i.title === 'Dateisysteme');
@@ -1023,6 +1156,9 @@ const step = (t) => console.log('✓', t);
     assert.ok(nh.classes.some((c) => c.name === 'TAI12') && !nh.classes.some((c) => c.id === cls.id));
     assert.ok(nh.archived.some((c) => c.id === cls.id));
     assert.ok((await teacher(`/api/classes/${up.newClassId}/members`))._data.some((m) => m.username === st.created[0].username));
+    assert.equal((await olena(`/api/vokabeln?classId=${up.newClassId}&scope=klasse`)).entries.length, 3, "Vokabelbuch zieht mit um");
+    assert.equal((await mehmet(`/api/vokabeln?classId=${up.newClassId}&scope=ich`)).entries.length, 4, "persönliche Vokabeln auch");
+    assert.equal((await olena(`/api/vokabeln/${(await olena(`/api/vokabeln?classId=${cls.id}&scope=klasse`)).entries[0].id}`, { method: "PUT", body: { term: "x" } })).code, 403, "Archiv: nur lesen");
     // der Name TAI11 ist wieder frei (nächster Jahrgang)
     assert.ok((await teacher('/api/classes', { body: { name: 'TAI11' } })).id);
     const zip = await teacher(`/api/classes/${cls.id}/hefte.zip`, { raw: true });

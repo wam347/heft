@@ -72,8 +72,16 @@ function register(api) {
     db.transaction(() => {
       archivedAs = archive(cls);
       if (!onlyArchive) {
-        newId = db.prepare('INSERT INTO classes (name, school_year) VALUES (?, ?)').run(newName, year || nextYear(cls.school_year)).lastInsertRowid;
+        newId = db.prepare('INSERT INTO classes (name, school_year, beruf) VALUES (?, ?, ?)').run(newName, year || nextYear(cls.school_year), cls.beruf || null).lastInsertRowid;
         db.prepare('INSERT INTO memberships (user_id, class_id, role) SELECT user_id, ?, role FROM memberships WHERE class_id = ?').run(newId, cls.id);
+        // Vokabelbuch (gemeinsam und persönlich) und eigene Lernkarten-Stapel samt Lernstand ziehen mit um
+        db.prepare(`INSERT INTO vocab (class_id, owner_id, term, meaning, en, uk, tr, other, created_by, updated_by, created_at, updated_at)
+                    SELECT ?, owner_id, term, meaning, en, uk, tr, other, created_by, updated_by, created_at, updated_at FROM vocab WHERE class_id = ?`).run(newId, cls.id);
+        for (const d of db.prepare('SELECT * FROM decks WHERE class_id = ?').all(cls.id)) {
+          const nid = db.prepare('INSERT INTO decks (user_id, class_id, title, cards, shared) VALUES (?, ?, ?, ?, ?)').run(d.user_id, newId, d.title, d.cards, d.shared).lastInsertRowid;
+          db.prepare(`INSERT INTO card_progress (user_id, deck, card, box, due, right_n, wrong_n, last_at)
+                      SELECT user_id, ?, card, box, due, right_n, wrong_n, last_at FROM card_progress WHERE deck = ?`).run(`d${nid}`, `d${d.id}`);
+        }
       }
     })();
     // Material der neuen Klasse holen

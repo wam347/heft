@@ -1,6 +1,7 @@
 # Heft
 
 Online-Notizbuch für den Unterricht – eine selbst gehostete Alternative zum Microsoft Class Notebook.
+In der Oberfläche heißt die App **JBS** (oben „JBS Memmingen“, auf dem iPad-Home-Bildschirm „JBS“).
 Arbeitsblätter kommen per `git push`, Schüler beschreiben sie mit Stift oder Tastatur, Lehrkräfte korrigieren
 in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 
@@ -28,7 +29,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Benachrichtigungen | Aufs iPad/Handy/PC: neues Blatt, Abgabe morgen, Korrektur oder Rückmeldung da, Pinnwand-Nachricht (je Art abschaltbar) |
 | Punkte | Als Excel-Datei je Klasse: Übersicht in Prozent und ein Reiter pro Lernfeld |
 | Sicherung | Täglich automatisch in einen eigenen Ordner, 7 täglich + 4 wöchentlich + 6 monatlich |
-| Export | Ein Blatt oder das ganze Heft (Deckblatt, Inhaltsverzeichnis, Seitenzahlen) als PDF, Notizfläche verbreitert die Seite; Unicode-Schrift, also auch Ukrainisch und Türkisch |
+| Export | Ein Blatt oder das ganze Heft als PDF: Deckblatt (Johann-Bierwirth-Schule, Logo, Klasse mit Schuljahr, Ausbildungsberuf), Gesamtinhalt, je Lernfeld/Fach eine eigene Inhaltsseite – alle Einträge anklickbar, dazu Lesezeichen und Seitenzahlen; Notizfläche verbreitert die Seite; Unicode-Schrift, also auch Ukrainisch und Türkisch |
 
 **Noch nicht enthalten:** Upload im Browser (Material kommt über das Git-Repo).
 
@@ -284,6 +285,29 @@ wird zum Bild auf der Karte). Gelernt wird nach dem Karteikasten: 5 Fächer, gew
 nach 1, 2, 4, 8, 16 Tagen), nicht gewusst → zurück ins erste Fach. 🔊 liest die Karte vor. In der Statusmatrix steht je
 Schüler „gelernt / gesamt“ (gelernt = mindestens Fach 4). Fällige Karten erscheinen unter „Heute dran“.
 
+**Drucken** (🖨 bei jedem Stapel): *Karten zum Ausschneiden* (8 je Blatt, beidseitig an der langen Kante drucken – die
+Rückseiten sind gespiegelt und liegen genau hinter den Vorderseiten), *Karten zum Falten* (einseitig, links Frage, rechts
+Antwort, in der Mitte falten) oder *als Liste*. **Teilen:** Im Editor „👥 mit der Klasse teilen“ – dann sehen alle den
+Stapel unter „Geteilt in der Klasse“, lernen ihn mit eigenem Lernstand, drucken oder kopieren ihn; ändern kann nur, wem er
+gehört. **📋 Kopieren** legt jeden Stapel (auch die der Lehrkraft) als eigenen, bearbeitbaren Stapel an; Lehrkräfte können
+dabei eine andere eigene Klasse wählen und den Stapel dort gleich freigeben.
+
+### Vokabelbuch
+
+Reiter **Vokabeln** in jeder Klasse: eine Tabelle mit *Abkürzung / Begriff, Bedeutung, Englisch, Ukrainisch, Türkisch,
+Sonstiges*. Zwei Listen:
+
+- **👥 Klasse (gemeinsam):** alle aus der Klasse tragen ein und verbessern direkt in der Tabelle; Änderungen erscheinen bei
+  allen nach wenigen Sekunden (kurz gelb markiert). Löschen kann, wer den Eintrag angelegt hat, und die Lehrkraft.
+- **🔒 Meine Liste:** nur für mich. Einträge wandern mit „→ 🔒“ bzw. „→ 👥“ zwischen beiden Listen (Doppelte werden übersprungen).
+
+Suchen in allen Spalten, sortieren per Klick auf die Spaltenüberschrift, Spalten ein- und ausblenden (merkt sich das Gerät),
+🔊 liest Englisch, Ukrainisch und Türkisch in der jeweiligen Sprache vor. „Liste einfügen“ übernimmt Zeilen aus Excel
+(Tab oder `;`). 🖨 PDF druckt die sichtbaren Spalten auf A4 quer, ⬇ Excel exportiert alles, 🃏 Lernkarten macht aus den
+Einträgen einen eigenen Stapel (Vorderseite Begriff, Rückseite nach Wahl, z. B. Bedeutung + Ukrainisch). Während einer
+Prüfung ist der Reiter ausgeblendet, archivierte Klassen sind nur lesbar; beim Schuljahreswechsel ziehen Vokabelbuch und
+eigene Lernkarten (samt Lernstand) in die neue Klasse mit.
+
 ### Präsentieren und Folgen
 
 In der Vorschau eines Arbeitsblatts **▶ Präsentieren** (oder in der Klasse **▶ Tafel präsentieren** für eine leere Tafel, auf
@@ -335,6 +359,10 @@ aus dem passenden Ordner. Die alte Klasse wird zum Archiv („IT10A (2026/27)“
 Lesen; auf der Startseite steht es unter „📦 Archiv“. Der alte Name ist danach frei für den nächsten Jahrgang – deshalb von
 oben nach unten vorgehen (erst die Abschlussklassen). Im Archiv: **⤓ Alle Hefte als ZIP** (je Schüler eine PDF) und
 „Wieder aktivieren“.
+
+**Klassendaten** (Reiter Mitglieder): Schuljahr und Ausbildungsberuf fürs Deckblatt des Heft-PDFs. Ist kein Beruf
+eingetragen, wird er aus dem Klassennamen geraten (TAI → Technische/r Assistent/in für Informatik, IT → Fachinformatiker/in
+für Systemintegration, ZM/IM → Zerspanungs-/Industriemechaniker/in). Beim Hochstufen wird er übernommen.
 
 ### HTML-Arbeitsblätter (mit Claude erstellt)
 

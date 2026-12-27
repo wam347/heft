@@ -227,6 +227,7 @@ api.get('/classes', auth.requireUser, (req, res) => {
       name: c.name,
       schoolYear: c.school_year,
       myRole: c.my_role,
+      archived: !!c.archived,
       staff: staff.isStaffName(c.name),
       students: db.prepare("SELECT COUNT(*) n FROM memberships WHERE class_id = ? AND role = 'student'").get(c.id).n,
       teachers: db
@@ -235,6 +236,17 @@ api.get('/classes', auth.requireUser, (req, res) => {
         .map((t) => t.display_name),
     }))
   );
+});
+
+// Klassendaten: Schuljahr und Ausbildungsberuf
+api.put('/classes/:id/daten', auth.requireTeacher, (req, res) => {
+  const cls = classOr404(req, res);
+  if (!cls) return;
+  if (!auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Nur Lehrkräfte der Klasse.');
+  const schoolYear = String(req.body?.schoolYear ?? cls.school_year ?? '').trim().slice(0, 20);
+  const beruf = String(req.body?.beruf ?? cls.beruf ?? '').trim().slice(0, 120);
+  db.prepare('UPDATE classes SET school_year = ?, beruf = ? WHERE id = ?').run(schoolYear, beruf, cls.id);
+  res.json({ ok: true, schoolYear, beruf });
 });
 
 api.post('/classes', auth.requireTeacher, (req, res) => {
@@ -366,7 +378,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
     }
     if (items.length || sec.area === 'eigene') result.push({ id: sec.id, title: sec.title, area: sec.area, folder: sec.folder, items });
   }
-  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, sharingLocked: !!cls.sharing_locked, examRunning: running || null, archived: !!cls.archived }, teacher, sections: result });
+  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, beruf: cls.beruf || '', berufGuess: require('./export').guessBeruf(cls.archived_name || cls.name), sharingLocked: !!cls.sharing_locked, examRunning: running || null, archived: !!cls.archived }, teacher, sections: result });
 });
 
 // Leere Seite (kariert/liniert/blanko) im eigenen Heft anlegen.
@@ -965,6 +977,7 @@ require('./feedback').register(api);
 require('./search').register(api);
 require('./stickers').register(api);
 require('./cards').register(api);
+require('./vocab').register(api);
 require('./present').register(api);
 require('./live').register(api);
 require('./ocr').register(api);
