@@ -63,6 +63,7 @@ function isTeacherFolder(folder) {
 
 // Anzeigename: reine Ordnungsnummern ("01_", "02 ") weg, Kapitelnummern wie "2.4" oder "2.4.3_" bleiben stehen
 function displayTitle(name) {
+  name = String(name).replace(/^_+/, ''); // „_“ vorne (nicht in der Übersicht) gehört nicht zum Titel
   const m = /^(\d+(?:\.\d+)+)[\s_.-]*(.*)$/.exec(name);
   if (m) return `${m[1]} ${stripNumber(m[2] || '') || ''}`.trim();
   return stripNumber(name);
@@ -253,10 +254,12 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
   const kind = ext === '.webapp' ? 'webapp' : cards.isCardFile(name) ? 'karten' : 'pdf';
 
   let sheet = db.prepare('SELECT * FROM sheets WHERE path = ?').get(relPath);
+  const unlisted = name.startsWith('_') ? 1 : 0;
+  if (sheet && sheet.unlisted !== unlisted) db.prepare('UPDATE sheets SET unlisted = ? WHERE id = ?').run(unlisted, sheet.id);
   if (!sheet) {
     const id = db
-      .prepare('INSERT INTO sheets (class_id, section_id, kind, path, title, sort) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(cls.id, section.id, kind, relPath, displayTitle(base), name).lastInsertRowid;
+      .prepare('INSERT INTO sheets (class_id, section_id, kind, path, title, sort, unlisted) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(cls.id, section.id, kind, relPath, displayTitle(base), name, unlisted).lastInsertRowid;
     sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(id);
   } else if (sheet.removed) {
     db.prepare('UPDATE sheets SET removed = 0 WHERE id = ?').run(sheet.id);
@@ -432,8 +435,9 @@ async function syncAll() {
       const entries = [];
       const walk = (rel, depth) => {
         for (const d of listDir(path.join(classPath, rel))) {
-          // „_“ vorne = nicht ins Lernportfolio (Ordner und Dateien), außer dem Lehrerbereich „_Lehrer“
-          if (d.name.startsWith('_') && !(d.isDirectory() && /^_lehrer/i.test(d.name))) continue;
+          // „_“ vorne = nicht ins Lernportfolio (Ordner und Dateien), außer dem Lehrerbereich „_Lehrer“.
+          // Ausnahme „_Lernkarten …“: der Stapel kommt in den Reiter Lernkarten, steht aber nicht in der Übersicht.
+          if (d.name.startsWith('_') && !(d.isDirectory() && /^_lehrer/i.test(d.name)) && !(d.isFile() && require('./cards').isCardFile(d.name))) continue;
           if (d.isDirectory() && depth < 6) walk(rel ? `${rel}/${d.name}` : d.name, depth + 1);
           else if (d.isFile()) entries.push({ folder: rel, file: d.name });
         }

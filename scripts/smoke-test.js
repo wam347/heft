@@ -800,7 +800,16 @@ const step = (t) => console.log('✓', t);
     fs.mkdirSync(path.join(lf2, '_alt'), { recursive: true });
     fs.copyFileSync(pdfSrc, path.join(lf2, '_alt', 'Altes Blatt.pdf'));
     fs.copyFileSync(pdfSrc, path.join(lf2, '07_Bald privat.pdf'));
+    fs.writeFileSync(path.join(lf2, '_08_Lernkarten Versteckt.csv'), 'Vorderseite;Rückseite\nRAM;Arbeitsspeicher\nROM;Festwertspeicher\n');
     await teacher('/api/sync', { body: {} });
+    // „_Lernkarten …“: Stapel im Reiter Lernkarten, aber nicht in der Übersicht (auch nicht als Download)
+    const ldecks = (await olena(`/api/karten?classId=${cls.id}`)).decks;
+    const hid = ldecks.find((x) => x.title === 'Lernkarten Versteckt');
+    assert.ok(hid, '_Lernkarten-Stapel ist da (Titel ohne _ und ohne Ordnungsnummer)');
+    assert.equal(hid.total, 2);
+    for (const who of [olena, teacher]) {
+      assert.ok(!(await who(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).some((i) => /Versteckt/.test(i.title)), 'nicht in der Übersicht');
+    }
     const titles = async () => (await teacher(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).map((i) => i.title);
     let t = await titles();
     assert.ok(!t.some((x) => /Entwurf Speicher|Altes Blatt/.test(x)), '_ vorne wird übergangen');
@@ -808,10 +817,10 @@ const step = (t) => console.log('✓', t);
     fs.renameSync(path.join(lf2, '07_Bald privat.pdf'), path.join(lf2, '_07_Bald privat.pdf'));
     await teacher('/api/sync', { body: {} });
     assert.ok(!(await olena(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).some((i) => i.title === 'Bald privat'), 'umbenannt mit _ → bei Schülern weg');
-    for (const f of ['_Entwurf Speicher.pdf', '_07_Bald privat.pdf']) fs.rmSync(path.join(lf2, f));
+    for (const f of ['_Entwurf Speicher.pdf', '_07_Bald privat.pdf', '_08_Lernkarten Versteckt.csv']) fs.rmSync(path.join(lf2, f));
     fs.rmSync(path.join(lf2, '_alt'), { recursive: true });
     await teacher('/api/sync', { body: {} });
-    step('„_“ vor Datei- oder Ordnernamen: nicht ins Lernportfolio');
+    step('„_“ vor Datei- oder Ordnernamen: nicht ins Lernportfolio; „_Lernkarten …“ nur im Reiter Lernkarten');
   }
 
   // HTML-Arbeitsblatt mit versteckten Lösungen (data-k Base64, data-solcb) + Lösungs-PDF für Lehrkräfte

@@ -348,7 +348,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'abgegeben') AS submitted,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'korrigiert') AS corrected
            FROM sheets s LEFT JOIN versions v ON v.id = s.current_version_id
-           WHERE s.section_id = ? AND s.removed = 0 AND s.kind != 'blank' ORDER BY s.sort, s.id`
+           WHERE s.section_id = ? AND s.removed = 0 AND s.unlisted = 0 AND s.kind != 'blank' ORDER BY s.sort, s.id`
         )
         .all(sec.id);
     } else {
@@ -359,7 +359,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
                   c.submitted_at AS submittedAt, c.corrected_at AS correctedAt, s.removed,
                   (SELECT COUNT(*) FROM feedback f WHERE f.copy_id = c.id AND f.seen_at IS NULL) AS feedbackNew
            FROM copies c JOIN sheets s ON s.id = c.sheet_id
-           WHERE s.section_id = ? AND c.student_id = ?
+           WHERE s.section_id = ? AND c.student_id = ? AND s.unlisted = 0
              -- aus dem Material entfernte Blätter nur zeigen, wenn der Schüler schon daran gearbeitet hat
              AND (s.removed = 0 OR c.status != 'offen'
                   OR EXISTS (SELECT 1 FROM layers l WHERE l.copy_id = c.id AND length(l.data) > 60))

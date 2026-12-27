@@ -157,7 +157,9 @@ TAI11/                            ← Ordnername = Klassenname im Heft
 - **Parallelklassen:** Ein Ordner `IT10` gilt für die Klassen `IT10`, `IT10A`, `IT10B` … (Klassenname = Ordnername plus ein
   Buchstabe). Zusätzlich kann es einen Ordner `IT10A` mit Material nur für diese Klasse geben.
 - **Nicht ins Lernportfolio:** Ordner und Dateien, deren Name mit `_` beginnt, werden übergangen – auf jeder Ebene
-  (z. B. `_Vorlagen/`, `_alt/`, `_Entwurf Arbeitsspeicher.pptx`). Ausnahme: `_Lehrer` ist der Lehrerbereich. War die Datei
+  (z. B. `_Vorlagen/`, `_alt/`, `_Entwurf Arbeitsspeicher.pptx`). Ausnahmen: `_Lehrer` ist der Lehrerbereich;
+  eine Lernkarten-Datei mit `_` vorne (z. B. `_2.4.4 Lernkarten Arbeitsspeicher.csv`) wird als Stapel im Reiter
+  *Lernkarten* angeboten, steht aber nicht in der Übersicht. War die Datei
   schon im Lernportfolio, wird sie bei den Schülern ausgeblendet; ihre Kopien bleiben erhalten.
 - **Downloads:** Dateien, die das Heft nicht als Blatt anzeigt (z. B. Packet-Tracer `.pkt`, `.zip`, `.py`, `.vsdx`), erscheinen
   als Download im Abschnitt. Alles in einem Ordner `Downloads` (oder `Dateien`) wird ebenfalls nur zum Herunterladen

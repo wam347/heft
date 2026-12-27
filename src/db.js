@@ -132,6 +132,7 @@ addColumn('users', 'ldap', 'INTEGER NOT NULL DEFAULT 0'); // 1 = Passwort wird i
 // Selbstkontrolle: Lösungsfelder je Version, Punkte je Kopie
 addColumn('versions', 'fields_json', "TEXT NOT NULL DEFAULT '[]'");
 addColumn('versions', 'meta_json', "TEXT NOT NULL DEFAULT '{}'");
+addColumn('sheets', 'unlisted', 'INTEGER NOT NULL DEFAULT 0'); // 1 = nicht in der Übersicht (z. B. „_Lernkarten …“: nur im Reiter Lernkarten)
 addColumn('copies', 'score', 'REAL');
 addColumn('copies', 'max_score', 'REAL');
 addColumn('copies', 'results_json', 'TEXT');
