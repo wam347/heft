@@ -251,7 +251,8 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
   const hash = crypto.createHash('sha256').update(buf).update(EXTRACTOR).digest('hex');
   const base = name.slice(0, name.length - ext.length);
   const cards = require('./cards');
-  const kind = ext === '.webapp' ? 'webapp' : cards.isCardFile(name) ? 'karten' : 'pdf';
+  const vocab = require('./vocab');
+  const kind = ext === '.webapp' ? 'webapp' : cards.isCardFile(name) ? 'karten' : vocab.isVocabFile(name) ? 'vokabeln' : 'pdf';
 
   let sheet = db.prepare('SELECT * FROM sheets WHERE path = ?').get(relPath);
   const unlisted = name.startsWith('_') ? 1 : 0;
@@ -291,6 +292,11 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
     }
     if (meta.name) title = meta.name;
     info = `Webapp ${meta.app}`;
+  } else if (kind === 'vokabeln') {
+    const entries = await vocab.readVocabFile(buf, ext);
+    if (!entries.length) throw new Error('Keine Vokabeln gefunden – Spalten: Begriff; Bedeutung; Englisch; Ukrainisch; Türkisch; Sonstiges.');
+    meta = { entries };
+    info = `${entries.length} Vokabeln`;
   } else if (kind === 'karten') {
     const list = await cards.readDeckFile(buf, ext);
     if (!list.length) throw new Error('Keine Lernkarten gefunden – Spalten: Vorderseite; Rückseite (optional: Hinweis).');
@@ -437,7 +443,7 @@ async function syncAll() {
         for (const d of listDir(path.join(classPath, rel))) {
           // „_“ vorne = nicht ins Lernportfolio (Ordner und Dateien), außer dem Lehrerbereich „_Lehrer“.
           // Ausnahme „_Lernkarten …“: der Stapel kommt in den Reiter Lernkarten, steht aber nicht in der Übersicht.
-          if (d.name.startsWith('_') && !(d.isDirectory() && /^_lehrer/i.test(d.name)) && !(d.isFile() && require('./cards').isCardFile(d.name))) continue;
+          if (d.name.startsWith('_') && !(d.isDirectory() && /^_lehrer/i.test(d.name)) && !(d.isFile() && (require('./cards').isCardFile(d.name) || require('./vocab').isVocabFile(d.name)))) continue;
           if (d.isDirectory() && depth < 6) walk(rel ? `${rel}/${d.name}` : d.name, depth + 1);
           else if (d.isFile()) entries.push({ folder: rel, file: d.name });
         }
@@ -446,7 +452,7 @@ async function syncAll() {
       for (const { folder, file } of entries) {
         const ext = path.extname(file).toLowerCase();
         if (IGNORE_FILES.test(file)) continue;
-        const isCards = require('./cards').isCardFile(file);
+        const isCards = require('./cards').isCardFile(file) || require('./vocab').isVocabFile(file);
         const asDownload = !isCards && ((isDownloadFolder(folder) && !WEBAPP_EXT.includes(ext)) || ![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT, ...HTML_EXT].includes(ext));
         if (asDownload && fs.statSync(path.join(classPath, folder, file)).size > MAX_DOWNLOAD) {
           log('warn', `${classDir.name}/${folder}/${file}: größer als 200 MB, wird nicht angeboten.`);

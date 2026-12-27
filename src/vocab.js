@@ -28,7 +28,22 @@ CREATE TABLE IF NOT EXISTS vocab_rev (
 );
 `);
 
+db.addColumn('vocab', 'folder', "TEXT NOT NULL DEFAULT ''"); // Lernfeld/Kapitel (Ordner im Material), '' = ohne
+
+// Drei Listen je Klasse: „lehrkraft“ (aus dem Material-Repo, Datei mit „Vokabeln“/„Wortspeicher“ im Namen, nur lesen),
+// „klasse“ (gemeinsam, alle bearbeiten) und „ich“ (persönlich)
 const FIELDS = ['term', 'meaning', 'en', 'uk', 'tr', 'other'];
+const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+const natural = (a, b) => collator.compare(String(a ?? ''), String(b ?? ''));
+const isVocabFile = (name) => /(vokabel|wortspeicher|glossar)/i.test(name) && !/lernkarten/i.test(name) && /\.(csv|txt|xlsx)$/i.test(name);
+
+// Datei aus dem Material einlesen: Spalten Begriff; Bedeutung; Englisch; Ukrainisch; Türkisch; Sonstiges
+async function readVocabFile(buf, ext) {
+  const { parseCsv, parseXlsx } = require('./cards');
+  let rows = (ext === '.xlsx' ? await parseXlsx(buf) : parseCsv(buf.toString('utf8'))).filter((r) => r.some((c) => String(c).trim()));
+  if (rows.length && /^(abk|begriff|term|wort|fachbegriff|deutsch)/i.test(String(rows[0][0]).trim())) rows = rows.slice(1);
+  return rows.slice(0, MAX).map((r) => Object.fromEntries(FIELDS.map((f, i) => [f, clean(r[i]).trim()]))).filter((e) => e.term || e.meaning);
+}
 const LABELS = { term: 'Abkürzung / Begriff', meaning: 'Bedeutung', en: 'Englisch', uk: 'Ukrainisch', tr: 'Türkisch', other: 'Sonstiges' };
 const MAX = 3000; // Einträge je Liste
 const bad = (res, code, msg) => res.status(code).json({ error: msg });
@@ -43,30 +58,76 @@ function access(user, classId) {
 }
 
 const ownerOf = (scope, user) => (scope === 'ich' ? user.id : null);
+const SCOPES = ['lehrkraft', 'klasse', 'ich'];
+const scopeOf = (s) => (SCOPES.includes(s) ? s : 'klasse');
+
+// Vokabeln der Lehrkraft: aus allen Vokabel-Dateien der Klasse, sortiert nach Ordner und Dateiname
+function teacherList(classId, teacher) {
+  const rows = db
+    .prepare(
+      `SELECT s.id, s.title, s.sort, sec.folder, sec.title AS section, sec.area, v.meta_json
+       FROM sheets s JOIN sections sec ON sec.id = s.section_id JOIN versions v ON v.id = s.current_version_id
+       WHERE s.class_id = ? AND s.kind = 'vokabeln' AND s.removed = 0 ${teacher ? '' : "AND sec.area = 'bibliothek'"}`
+    )
+    .all(classId)
+    .sort((a, b) => natural(a.folder, b.folder) || natural(a.sort.replace(/^_+/, ''), b.sort.replace(/^_+/, '')));
+  const out = [];
+  for (const r of rows) {
+    const list = JSON.parse(r.meta_json || '{}').entries || [];
+    list.forEach((e, i) => out.push({ id: `s${r.id}-${i}`, ...Object.fromEntries(FIELDS.map((f) => [f, e[f] || ''])), folder: r.folder, source: r.title }));
+  }
+  return out;
+}
+const teacherRev = (classId) =>
+  db.prepare("SELECT group_concat(current_version_id || ':' || removed) r FROM sheets WHERE class_id = ? AND kind = 'vokabeln'").get(classId)?.r || '';
+
+// Lernfelder/Kapitel der Klasse zum Filtern: Ordner aus dem Material samt übergeordneten Ordnern
+function foldersOf(classId, teacher) {
+  const map = new Map();
+  for (const sec of db.prepare("SELECT folder, title, area FROM sections WHERE class_id = ? AND area IN ('bibliothek', 'lehrer')").all(classId)) {
+    if (!sec.folder || (sec.area === 'lehrer' && !teacher)) continue;
+    if (sec.area === 'lehrer') continue; // Lehrerbereich nicht als Lernfeld anbieten
+    const parts = sec.folder.split('/');
+    const titles = sec.title.split(' › ');
+    parts.forEach((_, k) => {
+      const f = parts.slice(0, k + 1).join('/');
+      if (!map.has(f)) map.set(f, { folder: f, title: titles[k] || parts[k], depth: k });
+    });
+  }
+  return [...map.values()].sort((a, b) => natural(a.folder, b.folder));
+}
+const inFolder = (entry, folder) => !folder || entry.folder === folder || String(entry.folder || '').startsWith(`${folder}/`);
+
+function entriesFor(user, a, classId, scope, folder) {
+  const list = scope === 'lehrkraft' ? teacherList(classId, a.teacher) : listOf(classId, ownerOf(scope, user));
+  return folder ? list.filter((e) => inFolder(e, folder)) : list;
+}
+const cleanFolder = (f) => String(f ?? '').slice(0, 300);
 const revKey = (owner) => owner || 0;
 function bump(classId, owner) {
   db.prepare('INSERT INTO vocab_rev (class_id, owner_id, rev) VALUES (?, ?, 1) ON CONFLICT (class_id, owner_id) DO UPDATE SET rev = rev + 1').run(classId, revKey(owner));
 }
 const revOf = (classId, owner) => db.prepare('SELECT rev FROM vocab_rev WHERE class_id = ? AND owner_id = ?').get(classId, revKey(owner))?.rev || 0;
 
-function list(classId, owner) {
+function listOf(classId, owner) {
   return db
     .prepare(
-      `SELECT v.id, v.term, v.meaning, v.en, v.uk, v.tr, v.other, v.created_by createdBy, v.updated_at updatedAt,
+      `SELECT v.id, v.term, v.meaning, v.en, v.uk, v.tr, v.other, v.folder, v.created_by createdBy, v.updated_at updatedAt,
               cu.display_name createdByName, uu.display_name updatedByName
        FROM vocab v LEFT JOIN users cu ON cu.id = v.created_by LEFT JOIN users uu ON uu.id = v.updated_by
        WHERE v.class_id = ? AND ${owner ? 'v.owner_id = ?' : 'v.owner_id IS NULL'}
        ORDER BY v.term COLLATE NOCASE, v.id`
     )
-    .all(...(owner ? [classId, owner] : [classId]));
+    .all(...(owner ? [classId, owner] : [classId]))
+    .sort((a, b) => natural(a.term, b.term) || a.id - b.id);
 }
 
-function insert(classId, owner, userId, row) {
+function insert(classId, owner, userId, row, folder) {
   const v = Object.fromEntries(FIELDS.map((f) => [f, clean(row?.[f])]));
   if (!FIELDS.some((f) => v[f].trim())) return null;
   return db
-    .prepare('INSERT INTO vocab (class_id, owner_id, term, meaning, en, uk, tr, other, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(classId, owner, v.term, v.meaning, v.en, v.uk, v.tr, v.other, userId, userId).lastInsertRowid;
+    .prepare('INSERT INTO vocab (class_id, owner_id, term, meaning, en, uk, tr, other, folder, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(classId, owner, v.term, v.meaning, v.en, v.uk, v.tr, v.other, cleanFolder(folder ?? row?.folder), userId, userId).lastInsertRowid;
 }
 
 // Eintrag laden und prüfen, ob der Benutzer ihn bearbeiten darf
@@ -134,32 +195,46 @@ async function printList(title, sub, rows, cols) {
 }
 
 function register(api) {
-  api.get('/vokabeln', auth.requireUser, (req, res) => {
-    const classId = Number(req.query.classId);
+  const ctx = (req, res, src) => {
+    const classId = Number(src.classId);
     const a = access(req.user, classId);
-    if (!a) return bad(res, 403, 'Kein Zugriff.');
-    const owner = ownerOf(req.query.scope, req.user);
-    const rev = revOf(classId, owner);
-    res.json({ rev, entries: list(classId, owner), readOnly: a.readOnly, teacher: a.teacher, me: req.user.id, fields: FIELDS, labels: LABELS });
+    if (!a) { bad(res, 403, 'Kein Zugriff.'); return null; }
+    return { classId, a, scope: scopeOf(src.scope), folder: cleanFolder(src.ordner || '') };
+  };
+  const scopeName = { lehrkraft: 'Vokabeln der Lehrkraft', klasse: 'gemeinsame Liste der Klasse', ich: 'meine Liste' };
+
+  api.get('/vokabeln', auth.requireUser, (req, res) => {
+    const c = ctx(req, res, req.query);
+    if (!c) return;
+    const { classId, a, scope } = c;
+    const rev = scope === 'lehrkraft' ? teacherRev(classId) : revOf(classId, ownerOf(scope, req.user));
+    res.json({
+      rev, scope, entries: entriesFor(req.user, a, classId, scope, ''),
+      readOnly: a.readOnly || scope === 'lehrkraft', archived: a.readOnly, teacher: a.teacher, me: req.user.id,
+      fields: FIELDS, labels: LABELS, folders: foldersOf(classId, a.teacher),
+      counts: { lehrkraft: teacherList(classId, a.teacher).length },
+    });
   });
 
   // kleiner Stand-Zähler zum Abfragen, ob sich die Liste geändert hat (live, ohne die ganze Liste zu laden)
   api.get('/vokabeln/rev', auth.requireUser, (req, res) => {
-    const classId = Number(req.query.classId);
-    if (!access(req.user, classId)) return bad(res, 403, 'Kein Zugriff.');
-    res.json({ rev: revOf(classId, ownerOf(req.query.scope, req.user)) });
+    const c = ctx(req, res, req.query);
+    if (!c) return;
+    res.json({ rev: c.scope === 'lehrkraft' ? teacherRev(c.classId) : revOf(c.classId, ownerOf(c.scope, req.user)) });
   });
 
   api.post('/vokabeln', auth.requireUser, (req, res) => {
-    const classId = Number(req.body?.classId);
-    const a = access(req.user, classId);
-    if (!a) return bad(res, 403, 'Kein Zugriff.');
+    const c = ctx(req, res, req.body || {});
+    if (!c) return;
+    const { classId, a, scope } = c;
     if (a.readOnly) return bad(res, 403, 'Archivierte Klasse – nur lesen.');
-    const owner = ownerOf(req.body?.scope, req.user);
+    if (scope === 'lehrkraft') return bad(res, 400, 'Vokabeln der Lehrkraft kommen aus dem Material-Repo (Datei mit „Vokabeln“ im Namen).');
+    const owner = ownerOf(scope, req.user);
     const count = db.prepare(`SELECT COUNT(*) n FROM vocab WHERE class_id = ? AND ${owner ? 'owner_id = ?' : 'owner_id IS NULL'}`).get(...(owner ? [classId, owner] : [classId])).n;
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : req.body?.text ? parseRows(req.body.text) : [req.body];
     if (count + rows.length > MAX) return bad(res, 400, `Höchstens ${MAX} Einträge je Liste.`);
-    const ids = db.transaction(() => rows.slice(0, MAX).map((r) => insert(classId, owner, req.user.id, r)).filter(Boolean))();
+    const folder = req.body?.folder;
+    const ids = db.transaction(() => rows.slice(0, MAX).map((r) => insert(classId, owner, req.user.id, r, folder)).filter(Boolean))();
     if (!ids.length) return bad(res, 400, 'Mindestens ein Feld ausfüllen.');
     bump(classId, owner);
     res.json({ ids, id: ids[0], rev: revOf(classId, owner) });
@@ -170,8 +245,9 @@ function register(api) {
     if (err) return bad(res, ...err);
     const v = {};
     for (const f of FIELDS) v[f] = req.body?.[f] !== undefined ? clean(req.body[f]) : e[f];
-    db.prepare("UPDATE vocab SET term = ?, meaning = ?, en = ?, uk = ?, tr = ?, other = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?")
-      .run(v.term, v.meaning, v.en, v.uk, v.tr, v.other, req.user.id, e.id);
+    const folder = req.body?.folder !== undefined ? cleanFolder(req.body.folder) : e.folder;
+    db.prepare("UPDATE vocab SET term = ?, meaning = ?, en = ?, uk = ?, tr = ?, other = ?, folder = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?")
+      .run(v.term, v.meaning, v.en, v.uk, v.tr, v.other, folder, req.user.id, e.id);
     bump(e.class_id, e.owner_id);
     res.json({ ok: true, rev: revOf(e.class_id, e.owner_id) });
   });
@@ -184,95 +260,115 @@ function register(api) {
     res.json({ ok: true, rev: revOf(e.class_id, e.owner_id) });
   });
 
-  // Einträge in die andere Liste übernehmen (gemeinsam → persönlich oder persönlich → gemeinsam)
+  // Einträge übernehmen: Lehrkraft → meine Liste oder Klasse, Klasse ↔ meine Liste (Lernfeld/Kapitel bleibt erhalten)
   api.post('/vokabeln/kopie', auth.requireUser, (req, res) => {
-    const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).slice(0, MAX);
+    const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).slice(0, MAX);
     const to = req.body?.to === 'klasse' ? 'klasse' : 'ich';
-    let classId = null, n = 0;
+    const touched = new Set();
+    let n = 0;
+    const sheetCache = new Map();
+    const resolve = (id) => {
+      const m = /^s(\d+)-(\d+)$/.exec(String(id));
+      if (m) {
+        const sid = Number(m[1]);
+        if (!sheetCache.has(sid)) {
+          const s = db.prepare("SELECT s.class_id, sec.folder, sec.area, v.meta_json FROM sheets s JOIN sections sec ON sec.id = s.section_id JOIN versions v ON v.id = s.current_version_id WHERE s.id = ? AND s.kind = 'vokabeln' AND s.removed = 0").get(sid);
+          sheetCache.set(sid, s || null);
+        }
+        const s = sheetCache.get(sid);
+        const e = s && (JSON.parse(s.meta_json || '{}').entries || [])[Number(m[2])];
+        return e ? { ...e, class_id: s.class_id, folder: s.folder, area: s.area, owner_id: null, fromTeacher: true } : null;
+      }
+      return db.prepare('SELECT * FROM vocab WHERE id = ?').get(Number(id));
+    };
     db.transaction(() => {
       for (const id of ids) {
-        const e = db.prepare('SELECT * FROM vocab WHERE id = ?').get(id);
+        const e = resolve(id);
         if (!e || (e.owner_id && e.owner_id !== req.user.id)) continue;
         const a = access(req.user, e.class_id);
-        if (!a || a.readOnly) continue;
+        if (!a || a.readOnly || (e.fromTeacher && e.area !== 'bibliothek' && !a.teacher)) continue;
         const owner = ownerOf(to, req.user);
         // schon vorhanden (gleicher Begriff und gleiche Bedeutung)? dann nicht doppelt
         const dupe = db.prepare(`SELECT 1 FROM vocab WHERE class_id = ? AND ${owner ? 'owner_id = ?' : 'owner_id IS NULL'} AND term = ? AND meaning = ?`)
-          .get(...(owner ? [e.class_id, owner] : [e.class_id]), e.term, e.meaning);
+          .get(...(owner ? [e.class_id, owner] : [e.class_id]), e.term || '', e.meaning || '');
         if (dupe) continue;
-        insert(e.class_id, owner, req.user.id, e);
-        classId = e.class_id;
+        insert(e.class_id, owner, req.user.id, e, e.folder || '');
+        touched.add(e.class_id);
         n++;
       }
     })();
-    if (classId) bump(classId, ownerOf(to, req.user));
+    for (const cid of touched) bump(cid, ownerOf(to, req.user));
     res.json({ ok: true, copied: n });
   });
 
   // Aus Vokabeln Lernkarten machen (eigener Stapel)
   api.post('/vokabeln/lernkarten', auth.requireUser, (req, res) => {
-    const classId = Number(req.body?.classId);
-    const a = access(req.user, classId);
-    if (!a) return bad(res, 403, 'Kein Zugriff.');
-    const owner = ownerOf(req.body?.scope, req.user);
+    const c = ctx(req, res, req.body || {});
+    if (!c) return;
     const back = (Array.isArray(req.body?.back) ? req.body.back : ['meaning']).filter((f) => FIELDS.includes(f) && f !== 'term');
     if (!back.length) back.push('meaning');
-    let rows = list(classId, owner);
+    let rows = entriesFor(req.user, c.a, c.classId, c.scope, c.folder);
     if (Array.isArray(req.body?.ids) && req.body.ids.length) {
-      const want = new Set(req.body.ids.map(Number));
-      rows = rows.filter((r) => want.has(r.id));
+      const want = new Set(req.body.ids.map(String));
+      rows = rows.filter((r) => want.has(String(r.id)));
     }
     const cards = rows
       .filter((r) => r.term.trim())
       .map((r) => ({ f: r.term, b: back.map((f) => (r[f] ? (back.length > 1 ? `${LABELS[f]}: ${r[f]}` : r[f]) : '')).filter(Boolean).join('\n') }))
-      .filter((c) => c.b);
+      .filter((x) => x.b);
     if (!cards.length) return bad(res, 400, 'Keine Einträge mit Begriff und gewählter Rückseite.');
-    const title = String(req.body?.title || '').trim().slice(0, 80) || `Vokabeln ${owner ? '(meine)' : '(Klasse)'}`;
-    const r = require('./cards');
-    const id = r.createDeck(req.user.id, classId, title, cards);
+    const title = String(req.body?.title || '').trim().slice(0, 80) || `Vokabeln (${scopeName[c.scope]})`;
+    const id = require('./cards').createDeck(req.user.id, c.classId, title, cards);
     res.json({ id, key: `d${id}`, count: cards.length });
   });
 
+  const folderTitle = (classId, teacher, folder) => {
+    if (!folder) return '';
+    const f = foldersOf(classId, teacher).find((x) => x.folder === folder);
+    return f ? foldersOf(classId, teacher).filter((x) => folder === x.folder || folder.startsWith(`${x.folder}/`)).map((x) => x.title).join(' › ') : folder;
+  };
+
   api.get('/vokabeln/druck.pdf', auth.requireUser, async (req, res, next) => {
     try {
-      const classId = Number(req.query.classId);
-      const a = access(req.user, classId);
-      if (!a) return bad(res, 403, 'Kein Zugriff.');
-      const owner = ownerOf(req.query.scope, req.user);
+      const c = ctx(req, res, req.query);
+      if (!c) return;
       let cols = String(req.query.spalten || '').split(',').filter((f) => FIELDS.includes(f));
       if (!cols.includes('term')) cols.unshift('term');
       if (cols.length < 2) cols = FIELDS.slice();
-      const rows = list(classId, owner);
-      const title = owner ? `Mein Vokabelbuch – ${a.cls.name}` : `Vokabelbuch der Klasse ${a.cls.name}`;
-      const sub = [owner ? req.user.display_name : 'gemeinsame Liste', `${rows.length} Einträge`, `Stand ${new Date().toLocaleDateString('de-DE')}`].join(' · ');
+      const rows = entriesFor(req.user, c.a, c.classId, c.scope, c.folder);
+      const title = c.scope === 'ich' ? `Mein Vokabelbuch – ${c.a.cls.name}` : c.scope === 'lehrkraft' ? `Vokabeln der Lehrkraft – ${c.a.cls.name}` : `Vokabelbuch der Klasse ${c.a.cls.name}`;
+      const ft = folderTitle(c.classId, c.a.teacher, c.folder);
+      const sub = [c.scope === 'ich' ? req.user.display_name : scopeName[c.scope], ft, `${rows.length} Einträge`, `Stand ${new Date().toLocaleDateString('de-DE')}`].filter(Boolean).join(' · ');
       const buf = await printList(title, sub, rows, cols);
       res.set('Content-Type', 'application/pdf');
-      res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(`Vokabelbuch ${a.cls.name}.pdf`)}`);
+      res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(`Vokabelbuch ${c.a.cls.name}.pdf`)}`);
       res.send(Buffer.from(buf));
     } catch (e) { next(e); }
   });
 
   api.get('/vokabeln/export.xlsx', auth.requireUser, async (req, res, next) => {
     try {
-      const classId = Number(req.query.classId);
-      const a = access(req.user, classId);
-      if (!a) return bad(res, 403, 'Kein Zugriff.');
-      const owner = ownerOf(req.query.scope, req.user);
+      const c = ctx(req, res, req.query);
+      if (!c) return;
       const ExcelJS = require('exceljs');
       const wb = new ExcelJS.Workbook();
       const ws = wb.addWorksheet('Vokabeln');
-      ws.columns = FIELDS.map((f) => ({ header: LABELS[f], key: f, width: f === 'meaning' ? 60 : 22 }));
+      ws.columns = [...FIELDS.map((f) => ({ header: LABELS[f], key: f, width: f === 'meaning' ? 60 : 22 })), { header: 'Lernfeld / Kapitel', key: 'kap', width: 30 }];
       ws.getRow(1).font = { bold: true, name: 'Calibri', color: { argb: 'FFFFFFFF' } };
       ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF004494' } };
-      for (const r of list(classId, owner)) ws.addRow(r);
+      const titles = new Map(foldersOf(c.classId, c.a.teacher).map((f) => [f.folder, f.title]));
+      for (const r of entriesFor(req.user, c.a, c.classId, c.scope, c.folder)) {
+        const kap = r.folder ? r.folder.split('/').map((_, k, arr) => titles.get(arr.slice(0, k + 1).join('/')) || arr[k]).join(' › ') : '';
+        ws.addRow({ ...r, kap });
+      }
       ws.eachRow((row) => { row.alignment = { vertical: 'top', wrapText: true }; });
       ws.views = [{ state: 'frozen', ySplit: 1 }];
-      ws.autoFilter = { from: 'A1', to: 'F1' };
+      ws.autoFilter = { from: 'A1', to: 'G1' };
       res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`Vokabelbuch ${a.cls.name}.xlsx`)}`);
+      res.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`Vokabelbuch ${c.a.cls.name}.xlsx`)}`);
       res.send(Buffer.from(await wb.xlsx.writeBuffer()));
     } catch (e) { next(e); }
   });
 }
 
-module.exports = { register, parseRows, FIELDS, LABELS };
+module.exports = { register, parseRows, readVocabFile, isVocabFile, FIELDS, LABELS };

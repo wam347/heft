@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS card_progress (
   PRIMARY KEY (user_id, deck, card)
 );
 `);
-db.addColumn('decks', 'shared', 'INTEGER NOT NULL DEFAULT 0'); // 1 = mit der Klasse geteilt
+db.addColumn('decks', 'shared', 'INTEGER NOT NULL DEFAULT 0'); // 1 = mit der Klasse geteilt (nur lesen)
+db.addColumn('decks', 'class_deck', 'INTEGER NOT NULL DEFAULT 0'); // 1 = Stapel der Klasse: alle fügen Karten hinzu, je Karte steht, wer sie eingestellt hat
 
 const INTERVAL = [0, 1, 2, 4, 8, 16]; // Tage bis zur nächsten Wiederholung je Fach
 const LEARNED = 4; // ab Fach 4 gilt eine Karte als gelernt
@@ -111,11 +112,24 @@ function loadDeck(user, key) {
   }
   const d = db.prepare('SELECT d.*, u.display_name owner FROM decks d JOIN users u ON u.id = d.user_id WHERE d.id = ?').get(id);
   if (!d) return null;
+  if (d.class_deck) {
+    if (!inClass(user, d.class_id)) return null;
+    const archived = !!db.prepare('SELECT archived FROM classes WHERE id = ?').get(d.class_id)?.archived;
+    const manage = d.user_id === user.id || auth.teachesClass(user, d.class_id);
+    return { key, kind: 'class', id, title: d.title, classId: d.class_id, cards: withNames(JSON.parse(d.cards)), editable: !archived, manage: manage && !archived, owner: d.owner, ownerId: d.user_id };
+  }
   if (d.user_id === user.id)
     return { key, kind: 'own', id, title: d.title, classId: d.class_id, cards: JSON.parse(d.cards), editable: true, shared: !!d.shared, owner: d.owner };
   // geteilter Stapel: alle aus der Klasse dürfen ihn lernen (mit eigenem Lernstand), aber nicht ändern
   if (!d.shared || !inClass(user, d.class_id)) return null;
   return { key, kind: 'shared', id, title: d.title, classId: d.class_id, cards: JSON.parse(d.cards), editable: false, shared: true, owner: d.owner };
+}
+
+// Karten eines Klassenstapels: Name dazu, wer die Karte eingestellt hat
+function withNames(cards) {
+  const ids = [...new Set(cards.map((c) => c.by).filter(Boolean))];
+  const names = new Map(ids.length ? db.prepare(`SELECT id, display_name FROM users WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids).map((u) => [u.id, u.display_name]) : []);
+  return cards.map((c) => (c.by ? { ...c, byName: names.get(c.by) || 'unbekannt' } : c));
 }
 
 const inClass = (user, classId) =>
@@ -171,15 +185,17 @@ function decksFor(user, classId) {
     if (d) out.push({ key: d.key, title: d.title, kind: d.kind, folder: s.folder || '', section: s.section || '', ...stats(user.id, d) });
   }
   const own = [];
-  for (const r of db.prepare('SELECT id FROM decks WHERE user_id = ? AND class_id = ?').all(user.id, classId)) {
+  for (const r of db.prepare('SELECT id FROM decks WHERE user_id = ? AND class_id = ? AND class_deck = 0').all(user.id, classId)) {
     const d = loadDeck(user, `d${r.id}`);
     own.push({ key: d.key, title: d.title, kind: d.kind, shared: d.shared, ...stats(user.id, d) });
   }
   out.push(...own.sort((a, b) => natural(a.title, b.title)));
   const others = [];
-  for (const r of db.prepare('SELECT id FROM decks WHERE shared = 1 AND class_id = ? AND user_id <> ?').all(classId, user.id)) {
+  for (const r of db.prepare('SELECT id FROM decks WHERE class_id = ? AND (class_deck = 1 OR (shared = 1 AND user_id <> ?))').all(classId, user.id)) {
     const d = loadDeck(user, `d${r.id}`);
-    if (d) others.push({ key: d.key, title: d.title, kind: d.kind, owner: d.owner, ...stats(user.id, d) });
+    if (!d) continue;
+    const people = d.kind === 'class' ? new Set(d.cards.map((c) => c.by).filter(Boolean)).size : 0;
+    others.push({ key: d.key, title: d.title, kind: d.kind, owner: d.owner, people, mine: d.ownerId === user.id, ...stats(user.id, d) });
   }
   out.push(...others.sort((a, b) => natural(a.title, b.title) || natural(a.owner, b.owner)));
   return out;
@@ -205,7 +221,7 @@ function cleanCards(list) {
     let id = typeof c.id === 'string' && /^[\w-]{4,24}$/.test(c.id) ? c.id : cardId(f || fi, i);
     while (seen.has(id)) id = id + 'x';
     seen.add(id);
-    out.push({ id, f, b, ...(fi ? { fi } : {}), ...(bi ? { bi } : {}), ...(clean(c?.h, 300) ? { h: clean(c.h, 300) } : {}) });
+    out.push({ id, f, b, ...(fi ? { fi } : {}), ...(bi ? { bi } : {}), ...(clean(c?.h, 300) ? { h: clean(c.h, 300) } : {}), ...(Number.isInteger(c?.by) ? { by: c.by } : {}) });
   }
   return out;
 }
@@ -218,7 +234,7 @@ async function printDeck(deck, mode) {
   const { doc, fonts } = ctx;
   const cache = new Map();
   const cls = db.prepare('SELECT name FROM classes WHERE id = ?').get(deck.classId);
-  const sub = [cls?.name, `${deck.cards.length} Karten`, deck.owner && deck.kind === 'shared' ? `von ${deck.owner}` : null, `Stand ${P.stamp()}`].filter(Boolean).join(' · ');
+  const sub = [cls?.name, `${deck.cards.length} Karten`, deck.owner && deck.kind === 'shared' ? `von ${deck.owner}` : deck.kind === 'class' ? `Stapel der Klasse, angelegt von ${deck.owner}` : null, `Stand ${P.stamp()}`].filter(Boolean).join(' · ');
 
   // eine Kartenseite in ein Rechteck setzen: Bild oben, Text so groß wie möglich, mittig
   async function side(page, x, y, w, h, c, which, no) {
@@ -347,7 +363,7 @@ function register(api) {
     const d = loadDeck(req.user, req.params.key);
     if (!d) return bad(res, 404, 'Stapel nicht gefunden.');
     const cls = db.prepare('SELECT name FROM classes WHERE id = ?').get(d.classId);
-    res.json({ key: d.key, title: d.title, classId: d.classId, className: cls?.name, editable: d.editable, kind: d.kind, shared: !!d.shared, owner: d.owner, cards: d.cards, progress: progressOf(req.user.id, d.key), stats: stats(req.user.id, d), today: today() });
+    res.json({ key: d.key, title: d.title, classId: d.classId, className: cls?.name, editable: d.editable, manage: !!d.manage, me: req.user.id, teacher: auth.teachesClass(req.user, d.classId), kind: d.kind, shared: !!d.shared, owner: d.owner, cards: d.cards, progress: progressOf(req.user.id, d.key), stats: stats(req.user.id, d), today: today() });
   });
 
   api.post('/karten/:key/antwort', auth.requireUser, (req, res) => {
@@ -408,11 +424,39 @@ function register(api) {
     if (!classId || !db.prepare('SELECT 1 FROM memberships WHERE user_id = ? AND class_id = ?').get(req.user.id, classId) && !auth.teachesClass(req.user, classId))
       return bad(res, 403, 'Kein Zugriff auf die Klasse.');
     const title = clean(req.body?.title, 80) || 'Lernkarten';
-    const cards = cleanCards(req.body?.cards || []) || [];
-    const id = db.prepare('INSERT INTO decks (user_id, class_id, title, cards) VALUES (?, ?, ?, ?)').run(req.user.id, classId, title, JSON.stringify(cards)).lastInsertRowid;
+    const classDeck = req.body?.classDeck ? 1 : 0;
+    if (classDeck && db.prepare('SELECT archived FROM classes WHERE id = ?').get(classId)?.archived) return bad(res, 403, 'Archivierte Klasse – nur lesen.');
+    const cards = (cleanCards(req.body?.cards || []) || []).map((c) => (classDeck ? { ...c, by: req.user.id } : c));
+    const id = db.prepare('INSERT INTO decks (user_id, class_id, title, cards, class_deck) VALUES (?, ?, ?, ?, ?)').run(req.user.id, classId, title, JSON.stringify(cards), classDeck).lastInsertRowid;
     res.json({ id, key: `d${id}` });
   });
   api.put('/decks/:id', auth.requireUser, (req, res) => {
+    const cd = loadDeck(req.user, `d${Number(req.params.id)}`);
+    if (cd?.kind === 'class') {
+      if (!cd.editable) return bad(res, 403, 'Archivierte Klasse – nur lesen.');
+      const teacher = auth.teachesClass(req.user, cd.classId);
+      const mayEdit = (c) => c.by === req.user.id || teacher || (!c.by && cd.ownerId === req.user.id);
+      const row = db.prepare('SELECT cards, title FROM decks WHERE id = ?').get(cd.id);
+      const current = JSON.parse(row.cards);
+      let cards = current;
+      if (req.body?.cards !== undefined) {
+        const sent = cleanCards(req.body.cards);
+        if (!sent) return bad(res, 400, 'Ungültige Karten.');
+        // zusammenführen: eigene Karten (bzw. als Lehrkraft alle) ändern oder löschen, neue anhängen, fremde bleiben stehen
+        const byId = new Map(sent.map((c) => [c.id, c]));
+        const known = new Set(current.map((c) => c.id));
+        cards = [];
+        for (const c of current) {
+          if (!mayEdit(c)) { cards.push(c); continue; }
+          const n = byId.get(c.id);
+          if (n) cards.push({ ...n, ...(c.by ? { by: c.by } : {}) });
+        }
+        for (const c of sent) if (!known.has(c.id)) cards.push({ ...c, by: req.user.id });
+      }
+      const title = req.body?.title !== undefined && cd.manage ? clean(req.body.title, 80) || row.title : row.title;
+      db.prepare("UPDATE decks SET title = ?, cards = ?, updated_at = datetime('now') WHERE id = ?").run(title, JSON.stringify(cards), cd.id);
+      return res.json({ ok: true, cards: withNames(cards) });
+    }
     const d = db.prepare('SELECT * FROM decks WHERE id = ? AND user_id = ?').get(Number(req.params.id), req.user.id);
     if (!d) return bad(res, 404, 'Stapel nicht gefunden.');
     const cards = req.body?.cards !== undefined ? cleanCards(req.body.cards) : JSON.parse(d.cards);
@@ -423,16 +467,24 @@ function register(api) {
     res.json({ ok: true, cards, shared: !!shared });
   });
   api.post('/decks/:id/karte', auth.requireUser, (req, res) => {
-    const d = db.prepare('SELECT * FROM decks WHERE id = ? AND user_id = ?').get(Number(req.params.id), req.user.id);
+    const cd = loadDeck(req.user, `d${Number(req.params.id)}`);
+    const d = cd?.kind === 'class' && cd.editable ? db.prepare('SELECT * FROM decks WHERE id = ?').get(cd.id) : db.prepare('SELECT * FROM decks WHERE id = ? AND user_id = ?').get(Number(req.params.id), req.user.id);
     if (!d) return bad(res, 404, 'Stapel nicht gefunden.');
     const list = JSON.parse(d.cards);
-    const add = cleanCards([{ ...req.body, id: crypto.randomBytes(5).toString('hex') }]);
+    const add = cleanCards([{ ...req.body, id: crypto.randomBytes(5).toString('hex'), ...(d.class_deck ? { by: req.user.id } : {}) }]);
     if (!add?.length) return bad(res, 400, 'Vorder- und Rückseite ausfüllen.');
     list.push(add[0]);
     db.prepare("UPDATE decks SET cards = ?, updated_at = datetime('now') WHERE id = ?").run(JSON.stringify(list), d.id);
     res.json({ ok: true, count: list.length });
   });
   api.delete('/decks/:id', auth.requireUser, (req, res) => {
+    const cd = loadDeck(req.user, `d${Number(req.params.id)}`);
+    if (cd?.kind === 'class') {
+      if (!cd.manage) return bad(res, 403, 'Löschen kann nur, wer den Stapel angelegt hat, oder die Lehrkraft.');
+      db.prepare('DELETE FROM decks WHERE id = ?').run(cd.id);
+      db.prepare('DELETE FROM card_progress WHERE deck = ?').run(`d${cd.id}`);
+      return res.json({ ok: true });
+    }
     const r = db.prepare('DELETE FROM decks WHERE id = ? AND user_id = ?').run(Number(req.params.id), req.user.id);
     if (!r.changes) return bad(res, 404, 'Stapel nicht gefunden.');
     db.prepare('DELETE FROM card_progress WHERE user_id = ? AND deck = ?').run(req.user.id, `d${req.params.id}`);
@@ -444,4 +496,4 @@ function createDeck(userId, classId, title, cards) {
   return db.prepare('INSERT INTO decks (user_id, class_id, title, cards) VALUES (?, ?, ?, ?)').run(userId, classId, title, JSON.stringify(cleanCards(cards) || [])).lastInsertRowid;
 }
 
-module.exports = { register, readDeckFile, isCardFile, decksFor, dueFor, createDeck, printDeck };
+module.exports = { register, readDeckFile, isCardFile, decksFor, dueFor, createDeck, printDeck, parseCsv, parseXlsx };

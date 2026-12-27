@@ -290,6 +290,12 @@ nach 1, 2, 4, 8, 16 Tagen), nicht gewusst → zurück ins erste Fach. 🔊 liest
 Schüler „gelernt / gesamt“ (gelernt = mindestens Fach 4). Fällige Karten erscheinen unter „Heute dran“.
 Im Reiter *Lernkarten* stehen die Stapel aus dem Material als aufklappbarer Ordnerbaum wie im Lernportfolio. Überall gilt die alphanumerische Reihenfolge wie im Dateimanager (2.4.3 vor 2.4.10).
 
+**Lernkarten der Klasse:** „+ Stapel der Klasse“ legt einen gemeinsamen Stapel an. Alle aus der Klasse fügen Karten hinzu
+(auch per Lasso), bei jeder Karte steht „eingestellt von …“, beim Stapel „angelegt von …“ und wie viele mitgemacht haben.
+Eigene Karten ändern oder löschen darf nur, wer sie eingestellt hat (die Lehrkraft alle); Titel ändern und den Stapel
+löschen nur, wer ihn angelegt hat, und die Lehrkraft. Jeder lernt mit eigenem Lernstand. Geteilte eigene Stapel stehen
+ebenfalls dort.
+
 **Drucken** (🖨 bei jedem Stapel): *Karten zum Ausschneiden* (8 je Blatt, beidseitig an der langen Kante drucken – die
 Rückseiten sind gespiegelt und liegen genau hinter den Vorderseiten), *Karten zum Falten* (einseitig, links Frage, rechts
 Antwort, in der Mitte falten) oder *als Liste*. **Teilen:** Im Editor „👥 mit der Klasse teilen“ – dann sehen alle den
@@ -300,7 +306,14 @@ dabei eine andere eigene Klasse wählen und den Stapel dort gleich freigeben.
 ### Vokabelbuch
 
 Reiter **Vokabeln** in jeder Klasse: eine Tabelle mit *Abkürzung / Begriff, Bedeutung, Englisch, Ukrainisch, Türkisch,
-Sonstiges*. Zwei Listen:
+Sonstiges* und *Lernfeld / Kapitel*. Oben lässt sich nach Lernfeld oder Kapitel filtern (ein Lernfeld schließt seine
+Kapitel ein); der Filter gilt auch für PDF, Excel und „🃏 Lernkarten“. Drei Listen:
+
+- **📚 Lehrkraft:** kommt aus dem Material-Repo – eine Datei mit `Vokabeln`, `Wortspeicher` oder `Glossar` im Namen
+  (`.csv`, `.txt`, `.xlsx`, Spalten `Begriff;Bedeutung;Englisch;Ukrainisch;Türkisch;Sonstiges`, Kopfzeile erlaubt) im
+  Kapitelordner, z. B. `LF2 IT-Technik/2.4 Komponenten/2.4.4 Vokabeln Arbeitsspeicher.csv`. Das Kapitel ergibt sich aus
+  dem Ordner. Die Datei steht nicht in der Übersicht des Lernportfolios. Nur lesen; mit „→ 🔒“ / „→ 👥“ übernehmen
+  Schüler Einträge (samt Kapitel) in ihre Liste oder in die Klassenliste.
 
 - **👥 Klasse (gemeinsam):** alle aus der Klasse tragen ein und verbessern direkt in der Tabelle; Änderungen erscheinen bei
   allen nach wenigen Sekunden (kurz gelb markiert). Löschen kann, wer den Eintrag angelegt hat, und die Lehrkraft.

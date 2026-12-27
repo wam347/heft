@@ -752,3 +752,16 @@ table.vocabtable .mini.x { color: #b00; }
 .vocab .selbar[hidden] { display: none; }
 table.vocabtable textarea { min-height: 0; margin: 0; }
 @media (max-width: 560px) { .brand .brand-long { display: none; } }
+/* Vokabelbuch: Lernfeld/Kapitel */
+.vocab .vadd.withfolder { grid-template-columns: minmax(110px, 1fr) minmax(200px, 2.6fr) repeat(4, minmax(90px, 1fr)) minmax(120px, 1.2fr) auto; }
+.vocab .vfolder { max-width: 300px; }
+table.vocabtable th.c-folder { width: 13%; }
+table.vocabtable td.c-folder { padding: .35rem .4rem; font-size: .85rem; }
+table.vocabtable td.c-folder select { width: 100%; font-size: .82rem; padding: .2rem; border: 0; background: transparent; }
+@media (max-width: 760px) { .vocab .vadd.withfolder { grid-template-columns: 1fr 1fr; } }
+/* Lernkarten der Klasse: wer hat die Karte eingestellt */
+.cardedit .by { display: block; margin-top: .2rem; font-size: .75rem; }
+.flashcard .face .by { position: absolute; left: .9rem; bottom: .6rem; font-size: .75rem; }
+table.vocabtable { min-width: 1150px; }
+table.vocabtable th.act, table.vocabtable td.act { width: 100px; }
+table.vocabtable td.act .mini { margin: 1px; }

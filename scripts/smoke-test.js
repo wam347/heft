@@ -389,6 +389,89 @@ const step = (t) => console.log('✓', t);
       assert.equal((await olena(`/api/vokabeln?classId=${cls.id}&scope=klasse`)).entries.length, 3);
       step('Vokabelbuch: gemeinsam (alle bearbeiten, live) und persönlich (privat), Liste einfügen, übernehmen, PDF quer, Excel, Lernkarten');
 
+      // Vokabeln der Lehrkraft aus dem Material (Wortspeicher-Datei im Kapitelordner), Filter nach Lernfeld/Kapitel
+      {
+        const kap = path.join(material, 'TAI11', '01_LF2 Betriebssysteme', '2.4 Speicher');
+        fs.mkdirSync(kap, { recursive: true });
+        fs.writeFileSync(path.join(kap, '2.4.4 Vokabeln Arbeitsspeicher.csv'), 'Begriff;Bedeutung;Englisch;Ukrainisch;Türkisch;Sonstiges\nder Arbeitsspeicher;speichert Daten, solange der PC an ist;RAM;оперативна пам’ять;bellek;DDR5\ndie Taktfrequenz;Takte pro Sekunde;clock rate;тактова частота;saat hızı;MHz\n');
+        fs.writeFileSync(path.join(material, 'TAI11', '01_LF2 Betriebssysteme', 'Wortspeicher Dateisysteme.xlsx'), Buffer.alloc(0));
+        const syn = await teacher('/api/sync', { body: {} });
+        assert.ok(syn);
+        const lv = await olena(`/api/vokabeln?classId=${cls.id}&scope=lehrkraft`);
+        assert.equal(lv.readOnly, true);
+        assert.equal(lv.entries.length, 2, 'Wortspeicher eingelesen (leere Excel-Datei übergangen)');
+        assert.equal(lv.entries[0].term, 'der Arbeitsspeicher');
+        assert.equal(lv.entries[0].folder, '01_LF2 Betriebssysteme/2.4 Speicher');
+        assert.ok(lv.folders.some((f) => f.folder === '01_LF2 Betriebssysteme' && f.depth === 0) && lv.folders.some((f) => f.title === '2.4 Speicher' && f.depth === 1), 'Lernfelder und Kapitel zum Filtern');
+        assert.equal(lv.counts.lehrkraft, 2);
+        // nicht in der Übersicht des Lernportfolios
+        assert.ok(!(await olena(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).some((i) => /Vokabeln|Wortspeicher/.test(i.title)));
+        assert.equal((await olena('/api/vokabeln', { body: { classId: cls.id, scope: 'lehrkraft', term: 'x' } })).code, 400, 'Lehrkraft-Liste nur aus dem Material');
+        // übernehmen: in meine Liste und in die Klassenliste, mit Lernfeld/Kapitel
+        assert.equal((await olena('/api/vokabeln/kopie', { body: { ids: [lv.entries[0].id], to: 'ich' } })).copied, 1);
+        const ol = (await olena(`/api/vokabeln?classId=${cls.id}&scope=ich`)).entries;
+        assert.equal(ol[0].folder, '01_LF2 Betriebssysteme/2.4 Speicher', 'Kapitel bleibt erhalten');
+        assert.equal((await olena('/api/vokabeln/kopie', { body: { ids: [lv.entries[1].id], to: 'klasse' } })).copied, 1);
+        // eigene Einträge einem Kapitel zuordnen
+        const ne = await olena('/api/vokabeln', { body: { classId: cls.id, scope: 'ich', term: 'SSD', meaning: 'Flash-Speicher', folder: '01_LF2 Betriebssysteme' } });
+        await olena(`/api/vokabeln/${ne.id}`, { method: 'PUT', body: { folder: '01_LF2 Betriebssysteme/2.4 Speicher' } });
+        assert.equal((await olena(`/api/vokabeln?classId=${cls.id}&scope=ich`)).entries.find((e) => e.term === 'SSD').folder, '01_LF2 Betriebssysteme/2.4 Speicher');
+        // Filter beim Drucken, in Excel und bei Lernkarten (Lernfeld schließt Kapitel ein)
+        const ordner = encodeURIComponent('01_LF2 Betriebssysteme');
+        const ft = pdfText((await olena(`/api/vokabeln/druck.pdf?classId=${cls.id}&scope=lehrkraft&ordner=${ordner}`, { raw: true })).buf);
+        if (ft != null) assert.ok(ft.includes('Taktfrequenz') && ft.includes('Vokabeln der Lehrkraft'));
+        const fx = await olena(`/api/vokabeln/export.xlsx?classId=${cls.id}&scope=ich&ordner=${encodeURIComponent('01_LF2 Betriebssysteme/2.4 Speicher')}`, { raw: true });
+        const fwb = new (require('exceljs').Workbook)();
+        await fwb.xlsx.load(fx.buf);
+        assert.equal(fwb.worksheets[0].rowCount, 3, 'nur das Kapitel');
+        assert.equal(fwb.worksheets[0].getRow(2).getCell(7).value, 'LF2 Betriebssysteme › 2.4 Speicher');
+        const lk = await olena('/api/vokabeln/lernkarten', { body: { classId: cls.id, scope: 'lehrkraft', ordner: '01_LF2 Betriebssysteme/2.4 Speicher', back: ['meaning'] } });
+        assert.equal(lk.count, 2);
+        await olena(`/api/decks/${lk.id}`, { method: 'DELETE' });
+        fs.rmSync(kap, { recursive: true });
+        fs.rmSync(path.join(material, 'TAI11', '01_LF2 Betriebssysteme', 'Wortspeicher Dateisysteme.xlsx'));
+        await teacher('/api/sync', { body: {} });
+        assert.equal((await olena(`/api/vokabeln?classId=${cls.id}&scope=lehrkraft`)).entries.length, 0, 'Datei entfernt → weg');
+        assert.equal((await olena(`/api/vokabeln?classId=${cls.id}&scope=ich`)).entries.length, 2, 'übernommene bleiben');
+        for (const e of (await olena(`/api/vokabeln?classId=${cls.id}&scope=ich`)).entries) await olena(`/api/vokabeln/${e.id}`, { method: 'DELETE' });
+        const kl = (await olena(`/api/vokabeln?classId=${cls.id}&scope=klasse`)).entries.find((e) => e.term === 'die Taktfrequenz');
+        await teacher(`/api/vokabeln/${kl.id}`, { method: 'DELETE' });
+        step('Vokabeln der Lehrkraft aus dem Material (Wortspeicher), übernehmen mit Kapitel, Filter nach Lernfeld/Kapitel');
+      }
+
+      // Lernkarten der Klasse: alle fügen Karten hinzu, je Karte steht, wer sie eingestellt hat
+      {
+        const cdk = await olena('/api/decks', { body: { classId: cls.id, title: 'Netzwerk gemeinsam', classDeck: true, cards: [{ f: 'Hub', b: 'verteilt an alle' }] } });
+        const md = await mehmet(`/api/karten/${cdk.key}`);
+        assert.equal(md.kind, 'class');
+        assert.equal(md.editable, true);
+        assert.equal(md.manage, false);
+        assert.equal(md.cards[0].byName, 'Olena Kovalenko');
+        // Mehmet fügt eine Karte hinzu und versucht, Olenas Karte zu ändern/zu löschen → bleibt stehen
+        await mehmet(`/api/decks/${cdk.id}`, { method: 'PUT', body: { title: 'gekapert', cards: [{ ...md.cards[0], b: 'falsch' }, { id: 'mehmet0001', f: 'Switch', b: 'leitet gezielt weiter' }] } });
+        let od = await olena(`/api/karten/${cdk.key}`);
+        assert.equal(od.title, 'Netzwerk gemeinsam', 'Titel nur, wer angelegt hat');
+        assert.equal(od.cards.length, 2);
+        assert.equal(od.cards.find((c) => c.f === 'Hub').b, 'verteilt an alle', 'fremde Karte unverändert');
+        assert.equal(od.cards.find((c) => c.f === 'Switch').byName, 'Mehmet Yılmaz');
+        await mehmet(`/api/decks/${cdk.id}`, { method: 'PUT', body: { cards: [] } });
+        assert.equal((await olena(`/api/karten/${cdk.key}`)).cards.length, 1, 'eigene Karte gelöscht, fremde bleibt');
+        // per Lasso (POST karte) geht es auch
+        await mehmet(`/api/decks/${cdk.id}/karte`, { body: { f: 'Router', b: 'verbindet Netze' } });
+        // Lehrkraft darf alle Karten ändern
+        od = await teacher(`/api/karten/${cdk.key}`);
+        await teacher(`/api/decks/${cdk.id}`, { method: 'PUT', body: { cards: od.cards.map((c) => (c.f === 'Router' ? { ...c, b: 'verbindet Netzwerke' } : c)) } });
+        assert.equal((await mehmet(`/api/karten/${cdk.key}`)).cards.find((c) => c.f === 'Router').b, 'verbindet Netzwerke');
+        const ldk = (await mehmet(`/api/karten?classId=${cls.id}`)).decks.find((x) => x.key === cdk.key);
+        assert.equal(ldk.kind, 'class');
+        assert.equal(ldk.owner, 'Olena Kovalenko');
+        assert.equal(ldk.people, 2);
+        assert.ok(!(await mehmet(`/api/karten?classId=${cls.id}`)).decks.some((x) => x.key === cdk.key && x.kind === 'own'));
+        assert.equal((await mehmet(`/api/decks/${cdk.id}`, { method: 'DELETE' })).code, 403, 'löschen nur, wer angelegt hat, oder Lehrkraft');
+        assert.equal((await olena(`/api/decks/${cdk.id}`, { method: 'DELETE' })).ok, true);
+        step('Lernkarten der Klasse: alle fügen Karten hinzu, „eingestellt von …“, fremde Karten geschützt, Lehrkraft darf alles');
+      }
+
       // Klassendaten: Ausbildungsberuf fürs Deckblatt
       assert.equal((await olena(`/api/classes/${cls.id}/daten`, { method: 'PUT', body: { beruf: 'x' } })).code, 403);
       const nbb = await teacher(`/api/classes/${cls.id}/notebook`);
