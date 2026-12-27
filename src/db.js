@@ -195,4 +195,37 @@ addColumn('classes', 'archived_name', 'TEXT');
 addColumn('classes', 'beruf', 'TEXT');
 
 db.addColumn = addColumn;
+
+addColumn('sheets', 'due_date', 'TEXT'); // Abgabetermin (Zieldatum)
+
+// Einmalige Datenänderungen (laufen genau einmal je Datenbank)
+db.exec('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)');
+db.once = (key, fn) => {
+  if (db.prepare('SELECT 1 FROM app_meta WHERE key = ?').get(key)) return false;
+  db.transaction(() => {
+    fn();
+    db.prepare("INSERT INTO app_meta (key, value) VALUES (?, datetime('now'))").run(key);
+  })();
+  return true;
+};
+
+// Ende des bayerischen Schuljahres: letzter Schultag vor den Sommerferien = letzter Freitag bis einschließlich 31. Juli
+// (2027: Fr 30.07.). Ist er schon vorbei, gilt das nächste Schuljahr. Mit SCHULJAHRESENDE=JJJJ-MM-TT fest einstellbar.
+db.schoolYearEnd = (now = new Date()) => {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(process.env.SCHULJAHRESENDE || '') && process.env.SCHULJAHRESENDE >= now.toISOString().slice(0, 10)) return process.env.SCHULJAHRESENDE;
+  const lastFriday = (y) => {
+    const d = new Date(Date.UTC(y, 6, 31));
+    d.setUTCDate(31 - ((d.getUTCDay() + 2) % 7)); // 5 = Freitag
+    return d.toISOString().slice(0, 10);
+  };
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const end = lastFriday(now.getFullYear());
+  return today <= end ? end : lastFriday(now.getFullYear() + 1);
+};
+// Dez 2026: alle Arbeitsblätter (Bibliothek, PDF/PowerPoint/HTML und Webapps) bekommen einmalig das Schuljahresende
+// 30.07.2027 als Zieldatum; die Lehrkraft passt es je Blatt an
+db.once('zieldatum-2027-07-30', () => {
+  db.prepare(`UPDATE sheets SET due_date = '2027-07-30' WHERE removed = 0 AND kind IN ('pdf', 'webapp')
+              AND section_id IN (SELECT id FROM sections WHERE area = 'bibliothek')`).run();
+});
 module.exports = db;

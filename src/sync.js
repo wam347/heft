@@ -258,9 +258,11 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
   const unlisted = name.startsWith('_') ? 1 : 0;
   if (sheet && sheet.unlisted !== unlisted) db.prepare('UPDATE sheets SET unlisted = ? WHERE id = ?').run(unlisted, sheet.id);
   if (!sheet) {
+    // neue Arbeitsblätter: Zieldatum zunächst Ende des Schuljahres (die Lehrkraft passt es an)
+    const due = section.area === 'bibliothek' && (kind === 'pdf' || kind === 'webapp') ? db.schoolYearEnd() : null;
     const id = db
-      .prepare('INSERT INTO sheets (class_id, section_id, kind, path, title, sort, unlisted) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(cls.id, section.id, kind, relPath, displayTitle(base), name, unlisted).lastInsertRowid;
+      .prepare('INSERT INTO sheets (class_id, section_id, kind, path, title, sort, unlisted, due_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(cls.id, section.id, kind, relPath, displayTitle(base), name, unlisted, due).lastInsertRowid;
     sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(id);
   } else if (sheet.removed) {
     db.prepare('UPDATE sheets SET removed = 0 WHERE id = ?').run(sheet.id);

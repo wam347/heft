@@ -60,6 +60,9 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d{2}:\d{2}$/;
 const today = () => new Date().toISOString().slice(0, 10);
 const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+// Abgabetermine erscheinen bei den Terminen erst 3 Wochen vorher – sonst stünden alle Blätter mit dem
+// voreingestellten Schuljahresende das ganze Jahr in der Liste
+const TERMIN_TAGE = 21;
 const clean = (s, max) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 function normUrl(u) {
@@ -162,9 +165,9 @@ function homeData(user) {
         `SELECT s.id sheetId, s.title, s.due_date date, cl.name className, s.class_id classId, c.id copyId, c.status
          FROM sheets s JOIN copies c ON c.sheet_id = s.id AND c.student_id = ? JOIN classes cl ON cl.id = s.class_id
          WHERE s.due_date IS NOT NULL AND s.removed = 0 AND s.class_id IN (${inList(studentIds)})
-           AND (s.due_date >= ? OR c.status IN ('offen','begonnen'))`
+           AND (s.due_date >= ? OR c.status IN ('offen','begonnen')) AND s.due_date <= ?`
       )
-      .all(user.id, ...studentIds, daysAgo(14));
+      .all(user.id, ...studentIds, daysAgo(14), daysAgo(-TERMIN_TAGE));
     for (const d of due) out.termine.push({ ...d, kind: 'abgabe', done: ['abgegeben', 'korrigiert'].includes(d.status) });
   }
   if (teachIds.length) {
@@ -174,9 +177,9 @@ function homeData(user) {
            (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status IN ('abgegeben','korrigiert')) doneCount,
            (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id) total
          FROM sheets s JOIN classes cl ON cl.id = s.class_id
-         WHERE s.due_date IS NOT NULL AND s.removed = 0 AND s.due_date >= ? AND s.class_id IN (${inList(teachIds)})`
+         WHERE s.due_date IS NOT NULL AND s.removed = 0 AND s.due_date >= ? AND s.due_date <= ? AND s.class_id IN (${inList(teachIds)})`
       )
-      .all(daysAgo(7), ...teachIds);
+      .all(daysAgo(7), daysAgo(-TERMIN_TAGE), ...teachIds);
     for (const d of due) out.termine.push({ ...d, kind: 'abgabe' });
   }
   out.termine.sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));

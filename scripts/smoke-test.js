@@ -1078,6 +1078,20 @@ const step = (t) => console.log('✓', t);
     const ht = await teacher('/api/home');
     assert.ok(ht.cockpit && Array.isArray(ht.cockpit.toCorrect) && ht.cockpit.toCorrectTotal >= 0);
     assert.ok(ht.termine.some((t) => t.kind === 'abgabe' && t.total > 0));
+    {
+      // neue Arbeitsblätter: Zieldatum = Ende des bayerischen Schuljahres (letzter Freitag bis 31. Juli)
+      const now = new Date();
+      const lastFri = (y) => { const d = new Date(Date.UTC(y, 6, 31)); while (d.getUTCDay() !== 5) d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
+      const todayS = now.toISOString().slice(0, 10);
+      const end = todayS <= lastFri(now.getFullYear()) ? lastFri(now.getFullYear()) : lastFri(now.getFullYear() + 1);
+      const its = (await teacher(`/api/classes/${cls.id}/notebook`)).sections.filter((x) => x.area === 'bibliothek').flatMap((x) => x.items);
+      const other = its.filter((i) => ['pdf', 'webapp'].includes(i.kind) && i.id !== skItem.id);
+      assert.ok(other.length > 2 && other.every((i) => i.dueDate === end), `Zieldatum ${end} voreingestellt`);
+      assert.ok(its.filter((i) => ['file', 'karten'].includes(i.kind)).every((i) => !i.dueDate), 'Downloads und Lernkarten ohne Zieldatum');
+      // die vielen Blätter mit Schuljahresende stehen nicht bei den Terminen (erst 3 Wochen vorher)
+      const daysLeft = (Date.parse(end) - Date.parse(todayS)) / 864e5;
+      if (daysLeft > 21) assert.ok(!(await olena('/api/home')).termine.some((t) => t.kind === 'abgabe' && t.date === end), 'Schuljahresende nicht in den Terminen');
+    }
     assert.equal((await mehmet('/api/home')).todos.length, 0);
     step('Startseite: Termine, ToDos, Links, Pinnwand, Abgabetermine, Lehrer-Cockpit, Rechte');
 

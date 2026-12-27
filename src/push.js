@@ -141,12 +141,22 @@ function dueReminders(nowDate = new Date()) {
     )
     .all(tomorrow);
   let n = 0;
+  // je Schüler: bis zu zwei Blätter einzeln, mehr als eine Sammelnachricht (z. B. am Schuljahresende)
+  const byStudent = new Map();
   for (const r of rows) {
     const key = `due:${r.sheetId}:${r.student_id}:${tomorrow}`;
     if (db.prepare('SELECT 1 FROM push_sent WHERE key = ?').get(key)) continue;
     db.prepare('INSERT INTO push_sent (key) VALUES (?)').run(key);
-    fire([r.student_id], 'blatt', { title: 'Abgabe morgen', body: r.title, url: `/#/blatt/${r.copyId}`, tag: `due-${r.sheetId}` });
-    n++;
+    if (!byStudent.has(r.student_id)) byStudent.set(r.student_id, []);
+    byStudent.get(r.student_id).push(r);
+  }
+  for (const [sid, list] of byStudent) {
+    if (list.length <= 2) {
+      for (const r of list) fire([sid], 'blatt', { title: 'Abgabe morgen', body: r.title, url: `/#/blatt/${r.copyId}`, tag: `due-${r.sheetId}` });
+    } else {
+      fire([sid], 'blatt', { title: `Abgabe morgen: ${list.length} Blätter`, body: list.slice(0, 3).map((r) => r.title).join(', ') + (list.length > 3 ? ' …' : ''), url: '/#/', tag: `due-${tomorrow}` });
+    }
+    n += list.length;
   }
   db.prepare("DELETE FROM push_sent WHERE at < datetime('now','-60 days')").run();
   return n;

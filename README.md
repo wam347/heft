@@ -231,8 +231,11 @@ Finger ohne Zoom-Geste. Die Werkzeuge erscheinen nicht im Ausdruck und sind auch
 
 Kopfband mit „Weiter, wo du warst“ (letztes Blatt, zuletzt gelesene Seite), Terminen, ToDos, wichtigen Links und
 Pinnwand. Lehrkräfte tragen Termine, Links und Pinnwand-Nachrichten pro Klasse ein, jeder kann eigene Termine, ToDos
-und Links ergänzen. Abgabetermine setzt die Lehrkraft im Notizbuch direkt am Blatt (📅 Termin). Sie erscheinen bei den
-Schülern am Blatt und als Termin. Lehrkräfte sehen zusätzlich „Zu korrigieren“ und „Wer hängt hinterher?“ (offene
+und Links ergänzen. Abgabetermine setzt die Lehrkraft im Notizbuch direkt am Blatt (📅 Termin). Neue Arbeitsblätter
+(PDF/PowerPoint/HTML, Webapps) bekommen zunächst das Ende des bayerischen Schuljahres – den letzten Freitag bis
+einschließlich 31. Juli, 2027 also den 30.07. (fest einstellbar mit `SCHULJAHRESENDE=JJJJ-MM-TT`). Bestehende Blätter
+wurden einmalig auf den 30.07.2027 gesetzt. Termine erscheinen bei den Schülern am Blatt und – ab drei Wochen vorher –
+bei den Terminen; sind am Vortag mehr als zwei Blätter fällig, kommt eine Sammel-Benachrichtigung. Lehrkräfte sehen zusätzlich „Zu korrigieren“ und „Wer hängt hinterher?“ (offene
 Blätter nach dem Abgabetermin oder seit über 14 Tagen). Farben und Logo nach der JBS-CI (RAL-Datei).
 
 Rechts im Kopfband steht das **Wetter** am Standort des Geräts (Open-Meteo, ohne Anmeldung; ist der Standort nicht
