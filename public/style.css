@@ -719,7 +719,7 @@ dialog.vdlg .vbacks label { flex-direction: row !important; align-items: center;
 .vocab .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 99px; overflow: hidden; background: var(--card, #fff); }
 .vocab .seg a { padding: .45rem .9rem; color: inherit; text-decoration: none; font-size: .92rem; }
 .vocab .seg a.on { background: var(--jbs-blau); color: #fff; }
-.vocab .vadd { display: grid; grid-template-columns: repeat(6, minmax(110px, 1fr)) auto; gap: .35rem; margin: .6rem 0 .3rem; }
+.vocab .vadd { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(200px, 2.6fr) repeat(4, minmax(100px, 1fr)) auto; gap: .35rem; margin: .6rem 0 .3rem; }
 .vocab .vadd input { min-width: 0; }
 .vocab .vimport { margin: .2rem 0 .6rem; font-size: .92rem; }
 .vocab .vimport textarea { width: 100%; margin: .4rem 0; font-family: inherit; }
@@ -731,7 +731,9 @@ details.colpick .menu { left: 0; right: auto; min-width: 180px; }
 details.colpick .menu label { padding: .35rem .5rem; cursor: pointer; }
 .vocab .selbar { display: flex; gap: .5rem; align-items: center; padding: .45rem .7rem; background: #eef3fa; border-radius: 8px; margin-bottom: .5rem; flex-wrap: wrap; }
 .vocab .vscroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--card, #fff); }
-table.vocabtable { width: 100%; border-collapse: collapse; min-width: 820px; }
+table.vocabtable { width: 100%; border-collapse: collapse; min-width: 960px; table-layout: fixed; }
+/* Bedeutung ist die zentrale Erklärung: deutlich breiter */
+table.vocabtable th.c-term { width: 13%; } table.vocabtable th.c-meaning { width: 34%; }
 table.vocabtable th { position: sticky; top: 0; background: #f3f6fa; text-align: left; font-size: .82rem; color: var(--jbs-blau); padding: .5rem .5rem; cursor: pointer; user-select: none; white-space: nowrap; border-bottom: 1px solid var(--line); }
 table.vocabtable td { border-bottom: 1px solid var(--line); padding: 0; vertical-align: top; position: relative; }
 table.vocabtable td + td { border-left: 1px solid #eef0f3; }

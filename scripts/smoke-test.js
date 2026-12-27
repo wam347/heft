@@ -168,15 +168,26 @@ const step = (t) => console.log('✓', t);
   const heft = await olena(`/api/classes/${cls.id}/heft.pdf`, { raw: true });
   assert.equal(heft.status, 200);
   fs.writeFileSync(path.join(tmp, 'heft.pdf'), heft.buf);
-  const { PDFDocument } = require('pdf-lib');
+  const { PDFDocument, PDFName } = require('pdf-lib');
   const heftDoc = await PDFDocument.load(heft.buf);
   // Deckblatt + Gesamtinhalt + Inhalt LF2 + 2 Arbeitsblätter + Selbstkontrolle + Webapp + Inhalt „Eigene Seiten“ + 2 eigene Seiten
   assert.equal(heftDoc.getPageCount(), 10);
   assert.ok(heftDoc.getPages().some((pg) => pg.getWidth() > 595.28 + 100), 'Notizfläche verbreitert die Seite');
   const annots = (i) => heftDoc.getPage(i).node.Annots()?.size() || 0;
   assert.equal(annots(1), 2, 'Gesamtinhalt: je Lernfeld ein Link');
-  assert.equal(annots(2), 4, 'Inhalt LF2: je Blatt ein Link');
-  assert.equal(annots(7), 1, 'Inhalt Eigene Seiten');
+  assert.equal(annots(2), 6, 'Inhalt LF2: je Blatt ein Link, dazu ↑ Gesamtinhalt oben und ↑ Inhalt unten');
+  assert.equal(annots(7), 3, 'Inhalt Eigene Seiten');
+  {
+    // Lesezeichen: ganz oben Deckblatt und Inhalt, das Lernfeld springt auf seine Inhaltsseite
+    const ol = heftDoc.catalog.lookup(PDFName.of('Outlines'));
+    const first = ol.lookup(PDFName.of('First'));
+    assert.equal(first.lookup(PDFName.of('Title')).decodeText(), 'Deckblatt');
+    const second = first.lookup(PDFName.of('Next'));
+    assert.equal(second.lookup(PDFName.of('Title')).decodeText(), 'Inhalt');
+    const lf = second.lookup(PDFName.of('Next'));
+    assert.equal(lf.lookup(PDFName.of('Title')).decodeText(), 'LF2 Betriebssysteme');
+    assert.equal(lf.lookup(PDFName.of('Dest')).get(0).toString(), heftDoc.getPage(2).ref.toString(), 'Lernfeld → seine Inhaltsseite');
+  }
   assert.equal((await mehmet(`/api/classes/${cls.id}/heft.pdf?student=1`, { raw: true })).status, 403);
   step('Eigene Seiten und Heft-Export mit Deckblatt und Inhaltsseiten je Lernfeld (10 Seiten, verlinkt)');
   {

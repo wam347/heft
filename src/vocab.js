@@ -99,7 +99,7 @@ async function printList(title, sub, rows, cols) {
   const { doc, fonts } = ctx;
   const W = 841.89, H = 595.28; // A4 quer
   const x0 = 30, total = W - 60;
-  const weights = { term: 1.1, meaning: 1.8, en: 1.2, uk: 1.3, tr: 1.2, other: 1.1 };
+  const weights = { term: 1.1, meaning: 3, en: 1.2, uk: 1.3, tr: 1.2, other: 1.1 }; // Bedeutung = zentrale Erklärung
   const sum = cols.reduce((a, f) => a + weights[f], 0);
   const widths = cols.map((f) => (weights[f] / sum) * total);
   const size = 9, lh = 11.5;
@@ -261,7 +261,7 @@ function register(api) {
       const ExcelJS = require('exceljs');
       const wb = new ExcelJS.Workbook();
       const ws = wb.addWorksheet('Vokabeln');
-      ws.columns = FIELDS.map((f) => ({ header: LABELS[f], key: f, width: f === 'meaning' ? 40 : 24 }));
+      ws.columns = FIELDS.map((f) => ({ header: LABELS[f], key: f, width: f === 'meaning' ? 60 : 22 }));
       ws.getRow(1).font = { bold: true, name: 'Calibri', color: { argb: 'FFFFFFFF' } };
       ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF004494' } };
       for (const r of list(classId, owner)) ws.addRow(r);

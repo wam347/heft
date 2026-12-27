@@ -183,7 +183,7 @@ export async function vocabView(cls, { api, h, toast }, scope = 'klasse') {
   const fresh = {};
   const addRow = h('div', { class: 'vadd' },
     FIELDS.map((f) => {
-      const inp = h('input', { placeholder: L[f], lang: LANG[f] || null, 'aria-label': `Neu: ${L[f]}` });
+      const inp = h('input', { placeholder: f === 'term' ? 'Begriff / Abk.' : L[f], lang: LANG[f] || null, 'aria-label': `Neu: ${L[f]}` });
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
       fresh[f] = inp;
       return inp;

@@ -417,15 +417,17 @@ function appendWebapp(out, copy, fonts) {
 }
 
 // Lesezeichen (Inhaltsverzeichnis in der Seitenleiste des PDF-Programms): Abschnitt → Blätter
-function addOutline(out, tocEntries, startOf) {
+// front: Lesezeichen ganz oben (Deckblatt, Inhalt); eine Überschrift mit page springt auf diese Seite
+// (Inhaltsseite des Lernfelds), sonst auf das erste Blatt darunter
+function addOutline(out, tocEntries, startOf, front = []) {
   const pages = out.getPages();
   const ctx = out.context;
   const groups = [];
   for (const e of tocEntries) {
-    if (e.heading) groups.push({ title: e.heading, items: [] });
+    if (e.heading) groups.push({ title: e.heading, page: e.page, items: [] });
     else if (e.copy && groups.length) groups[groups.length - 1].items.push(e.copy);
   }
-  if (!groups.length) return;
+  if (!groups.length && !front.length) return;
   const rootRef = ctx.nextRef();
   const dest = (idx) => ctx.obj([pages[idx].ref, 'XYZ', null, null, null]);
   const linkSiblings = (nodes) => {
@@ -438,7 +440,8 @@ function addOutline(out, tocEntries, startOf) {
     const ref = ctx.nextRef();
     const first = g.items.find((c) => startOf.has(c.id));
     const dict = ctx.obj({ Title: PDFHexString.fromText(g.title), Parent: rootRef });
-    if (first) dict.set(PDFName.of('Dest'), dest(startOf.get(first.id)));
+    if (g.page != null && pages[g.page]) dict.set(PDFName.of('Dest'), dest(g.page));
+    else if (first) dict.set(PDFName.of('Dest'), dest(startOf.get(first.id)));
     const kids = g.items
       .filter((c) => startOf.has(c.id))
       .map((c) => ({
@@ -454,6 +457,8 @@ function addOutline(out, tocEntries, startOf) {
     for (const k of kids) ctx.assign(k.ref, k.dict);
     return { ref, dict };
   });
+  const head = front.filter((f) => pages[f.page]).map((f) => ({ ref: ctx.nextRef(), dict: ctx.obj({ Title: PDFHexString.fromText(f.title), Parent: rootRef, Dest: dest(f.page) }) }));
+  top.unshift(...head);
   linkSiblings(top);
   for (const t of top) ctx.assign(t.ref, t.dict);
   ctx.assign(
@@ -720,17 +725,33 @@ async function exportHeft(studentId, classId) {
   }
   const tocEntries = [];
   for (const g of groups) {
-    tocEntries.push({ heading: g.title });
+    tocEntries.push({ heading: g.title, page: g.tocStart });
     for (const e of g.entries) if (e.copy) tocEntries.push({ copy: e.copy });
   }
-  addOutline(out, tocEntries, startOf);
+  addOutline(out, tocEntries, startOf, [{ title: 'Deckblatt', page: 0 }, { title: 'Inhalt', page: 1 }]);
 
-  // Seitenzahlen unten rechts
+  // Seitenzahlen unten rechts; unten links „↑ Inhalt“ (zurück zum Inhaltsverzeichnis)
   const total = out.getPageCount();
+  const tocLink = (page, rect) => page.node.addAnnot(out.context.register(out.context.obj({ Type: 'Annot', Subtype: 'Link', Rect: rect, Border: [0, 0, 0], Dest: [pages[1].ref, 'XYZ', null, null, null] })));
   out.getPages().forEach((page, i) => {
     const t = `${i + 1} / ${total}`;
     page.drawText(t, { x: page.getWidth() - 40 - fonts.regular.widthOfTextAtSize(t, 8), y: 16, size: 8, font: fonts.regular, color: quiet });
+    if (i >= 2) {
+      page.drawText('↑ Inhalt', { x: 40, y: 16, size: 8, font: fonts.regular, color: blue });
+      tocLink(page, [36, 12, 40 + fonts.regular.widthOfTextAtSize('↑ Inhalt', 8) + 4, 26]);
+    }
   });
+  // auf den Inhaltsseiten der Lernfelder zusätzlich oben rechts
+  for (const g of groups) {
+    for (let p = 0; p < g.tocPages; p++) {
+      const page = pages[g.tocStart + p];
+      if (!page) continue;
+      const label = '↑ Gesamtinhalt';
+      const w = fonts.regular.widthOfTextAtSize(label, 9.5);
+      page.drawText(label, { x: A4.w - 56 - w, y: A4.h - 44, size: 9.5, font: fonts.regular, color: blue });
+      tocLink(page, [A4.w - 60 - w, A4.h - 48, A4.w - 52, A4.h - 32]);
+    }
+  }
   out.setTitle(`Heft ${student.display_name} – ${cls.name}`);
   out.setAuthor(student.display_name);
   return Buffer.from(await out.save());
