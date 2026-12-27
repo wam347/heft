@@ -317,6 +317,15 @@ den 🔴 Laserpointer und alles, was die Lehrkraft schreibt. Wer selbst scrollt,
 **⤓ In mein Heft** übernimmt das Tafelbild auf das eigene Blatt (bei einer Tafel als eigene Seite). **■ Beenden** schließt
 die Präsentation bei allen.
 
+Bei Blättern mit Selbstkontrolle stehen auf dem Tafelbild auch die **Felder für die Maschinenschrift** und die Ankreuzfelder:
+Was die Lehrkraft eintippt oder ankreuzt, sehen alle sofort, und „⤓ In mein Heft“ füllt damit die noch leeren Felder im
+eigenen Blatt. **💡 Lösungen einblenden** zeigt die Lösungen in den Feldern (in Lösungsfarbe) – auch bei allen, die folgen;
+vorher bekommen die Geräte der Schüler die Lösungen gar nicht. „🙈 Lösungen ausblenden“ nimmt sie wieder weg.
+
+**Original zum Ausfüllen:** In der Vorschau (Lehrkraft) „⌨ Original zum Ausfüllen (PDF)“, im Blatt (Schüler) unter „⤓ PDF“ –
+das leere Original mit echten PDF-Formularfeldern an den Stellen der Selbstkontrolle (Textfelder, Ankreuzfelder), ohne
+Lösungen. Lässt sich in jedem PDF-Programm (Acrobat, Vorschau, Edge, iPad) ausfüllen. Bei Prüfungen gibt es das für Schüler nicht.
+
 ### Live-Blick und Frage-Knopf
 
 Im Notizbuch bei jedem Arbeitsblatt **👁 Live**: Miniaturen aller Schülerblätter, die sich alle 3 Sekunden aktualisieren –

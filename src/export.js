@@ -487,6 +487,7 @@ async function appendBoard(out, boardId, fonts) {
     }
   }
   const imgs = await embedImages(out, layer);
+  const fields = board.version_id ? JSON.parse(db.prepare('SELECT fields_json FROM versions WHERE id = ?').get(board.version_id)?.fields_json || '[]') : [];
   sizes.forEach((size, i) => {
     const lp = layer.pages[i];
     const notesW = usedNotesWidth(size.w, lp);
@@ -495,6 +496,7 @@ async function appendBoard(out, boardId, fonts) {
     else if (!board.version_id) drawTemplate(page, lp?.tpl || board.template, 0, size.w, size.h);
     if (notesW) page.drawLine({ start: { x: size.w, y: 0 }, end: { x: size.w, y: size.h }, thickness: 0.75, color: rgb(0.75, 0.78, 0.84) });
     drawLayer(page, lp, size.h, fonts.regular, imgs);
+    if (fields.length) drawFields(page, i, fields, layer.answers || {}, null, size.h, fonts.regular);
   });
   return sizes.length;
 }
@@ -735,6 +737,40 @@ async function exportHeft(studentId, classId) {
 }
 
 // Blatt mit eingetragenen Lösungen (rot) – für Lehrkräfte zum Drucken
+// Original-PDF mit ausfüllbaren Formularfeldern (Maschinenschrift, Ankreuzfelder) an den Stellen der Selbstkontrolle.
+// Ohne Lösungen – zum Herunterladen und Ausfüllen in jedem PDF-Programm.
+async function exportFillable(pdfBuf, fields) {
+  const doc = await PDFDocument.load(pdfBuf, { ignoreEncryption: true });
+  const form = doc.getForm();
+  const pages = doc.getPages();
+  const used = new Set();
+  fields.forEach((f, n) => {
+    const page = pages[f.page];
+    if (!page || !(f.w > 2) || !(f.h > 2)) return;
+    const H = page.getSize().height;
+    let name = `Feld ${n + 1}`;
+    while (used.has(name)) name += '_';
+    used.add(name);
+    const box = { x: f.x, y: H - f.y - f.h, width: f.w, height: f.h, borderWidth: 0, backgroundColor: rgb(0.93, 0.96, 1) };
+    if (f.type === 'check') {
+      const s = Math.min(f.w, f.h);
+      const cb = form.createCheckBox(name);
+      cb.addToPage(page, { ...box, x: f.x + (f.w - s) / 2, y: H - f.y - (f.h + s) / 2, width: s, height: s, borderWidth: 1, borderColor: rgb(0.45, 0.5, 0.6), textColor: rgb(0.12, 0.37, 0.82) });
+      return;
+    }
+    const tf = form.createTextField(name);
+    const multi = f.type === 'frei' || f.lh || f.h > 30;
+    if (multi) tf.enableMultiline();
+    tf.disableSpellChecking();
+    tf.addToPage(page, { ...box, textColor: rgb(0.12, 0.37, 0.82) });
+    const size = f.lh ? Math.min(13, f.lh * 0.55) : Math.max(8, Math.min(12, f.h * 0.6));
+    tf.setFontSize(multi ? Math.min(size, 11) : size);
+  });
+  // PDF-Programme zeichnen die Eingaben selbst (auch Umlaute, Kyrillisch, Türkisch)
+  form.acroForm.dict.set(PDFName.of('NeedAppearances'), doc.context.obj(true));
+  return Buffer.from(await doc.save());
+}
+
 async function exportSolution(pdfBuf, fields) {
   const doc = await PDFDocument.load(pdfBuf, { ignoreEncryption: true });
   doc.registerFontkit(fontkit);
@@ -772,4 +808,4 @@ async function exportSolution(pdfBuf, fields) {
 }
 
 module.exports = {
-  guessBeruf, exportCopy, exportHeft, exportBoard, exportSolution };
+  guessBeruf, exportCopy, exportHeft, exportBoard, exportSolution, exportFillable };

@@ -422,6 +422,53 @@ const step = (t) => console.log('✓', t);
     assert.equal((await olena(`/api/boards/${tk2.boardId}`)).can, 'edit');
     await teacher(`/api/present/${cls.id}/stop`, { body: {} });
     step('Präsentieren und Folgen: Tafelbild auf dem Blatt, nur ansehen, übernehmen, beenden');
+    {
+      // Selbstkontrolle präsentieren: Felder für Maschinenschrift, Lösungen einblenden
+      const skT = (await teacher(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).find((i) => i.title === 'Selbstkontrolle Dateisysteme');
+      const ps = await teacher('/api/present/start', { body: { classId: cls.id, sheetId: skT.id } });
+      const bt = await teacher(`/api/boards/${ps.boardId}`);
+      assert.equal(bt.fields.length, 9, 'Felder auf dem Tafelbild');
+      assert.ok(bt.fields.some((f) => f.solution), 'Lehrkraft sieht die Lösungen');
+      const bs = await oezge(`/api/boards/${ps.boardId}`);
+      assert.equal(bs.fields.length, 9);
+      assert.ok(bs.fields.every((f) => f.solution === undefined), 'Schüler ohne Lösungen');
+      assert.equal(bs.presenting.solutions, false);
+      const tf = bt.fields.find((f) => f.type === 'text');
+      const cf = bt.fields.find((f) => f.type === 'check');
+      await teacher(`/api/boards/${ps.boardId}/ops`, { body: { ops: [{ id: `a:${tf.id}`, page: tf.page, kind: 'a', data: { v: 'NTFS' } }, { id: `a:${cf.id}`, page: cf.page, kind: 'a', data: { v: true } }] } });
+      assert.equal((await teacher(`/api/boards/${ps.boardId}/ops`, { body: { ops: [{ id: 'kaputt', page: 0, kind: 'a', data: { v: 'x' } }] } })).code, 400);
+      const la = (await oezge(`/api/boards/${ps.boardId}`)).layer.answers;
+      assert.equal(la[tf.id], 'NTFS', 'Einträge der Lehrkraft sehen alle');
+      assert.equal(la[cf.id], true);
+      assert.equal((await oezge(`/api/present/${cls.id}/loesung`, { body: { on: true } })).code, 403);
+      assert.equal((await teacher(`/api/present/${cls.id}/loesung`, { body: { on: true } })).on, true);
+      const bs2 = await oezge(`/api/boards/${ps.boardId}`);
+      assert.equal(bs2.presenting.solutions, true);
+      assert.ok(bs2.fields.some((f) => f.solution), 'eingeblendet: Schüler sehen die Lösungen');
+      // Tafelbild als PDF enthält die Einträge
+      assert.equal((await teacher(`/api/boards/${ps.boardId}/export.pdf`, { raw: true })).status, 200);
+      // übernehmen: Einträge der Lehrkraft füllen leere Felder im eigenen Blatt
+      const tk3 = await oezge(`/api/present/${cls.id}/take`, { body: { boardId: ps.boardId } });
+      assert.ok(tk3.copyId);
+      assert.equal((await oezge(`/api/copies/${tk3.copyId}`)).layers.student.data.answers[tf.id], 'NTFS');
+      await teacher(`/api/present/${cls.id}/loesung`, { body: { on: false } });
+      assert.ok((await oezge(`/api/boards/${ps.boardId}`)).fields.every((f) => f.solution === undefined), 'wieder ausgeblendet');
+      await teacher(`/api/present/${cls.id}/stop`, { body: {} });
+
+      // Original-PDF zum Herunterladen mit ausfüllbaren Feldern (ohne Lösungen)
+      const fpT = await teacher(`/api/sheets/${skT.id}/file.pdf?felder=1`, { raw: true });
+      assert.equal(fpT.status, 200);
+      const form = (await PDFDocument.load(fpT.buf)).getForm();
+      assert.equal(form.getFields().length, 9, 'je Feld ein Formularfeld');
+      assert.equal(form.getFields().filter((x) => x.constructor.name === 'PDFCheckBox').length, bt.fields.filter((f) => f.type === 'check').length);
+      assert.ok(!fpT.buf.toString('latin1').includes(tf.solution), 'keine Lösungen im ausfüllbaren PDF');
+      fs.writeFileSync(path.join(tmp, 'ausfuellbar.pdf'), fpT.buf);
+      const fpS = await oezge(`/api/copies/${tk3.copyId}/file.pdf?felder=1`, { raw: true });
+      assert.equal(fpS.status, 200);
+      assert.equal((await PDFDocument.load(fpS.buf)).getForm().getFields().length, 9);
+      assert.equal((await mehmet(`/api/copies/${tk3.copyId}/file.pdf?felder=1`, { raw: true })).status, 404, 'fremde Kopie');
+      step('Präsentieren mit Feldern: Lehrkraft tippt ein, alle sehen es, Lösungen einblenden; Original-PDF zum Ausfüllen');
+    }
 
     // ---------- Live-Blick und Frage-Knopf ----------
     const oz = (await oezge(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).find((i) => i.id === dsT.id);

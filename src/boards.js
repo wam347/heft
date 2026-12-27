@@ -82,8 +82,14 @@ function pagesOf(board) {
 // Elemente → Ebene im Format des Viewers ({pages:[{strokes,texts,nw}]})
 function layerOf(board) {
   const pages = pagesOf(board).map(() => ({ strokes: [], texts: [], images: [], tapes: [], nw: 0 }));
+  const answers = {}; // Einträge in den Feldern (Maschinenschrift, Ankreuzfelder) des Arbeitsblatts
   const items = db.prepare('SELECT * FROM board_items WHERE board_id = ? AND deleted = 0 ORDER BY rev').all(board.id);
   for (const it of items) {
+    if (it.kind === 'a') {
+      const v = JSON.parse(it.data).v;
+      if (typeof v === 'string' || typeof v === 'boolean') answers[it.id.slice(2)] = v;
+      continue;
+    }
     const p = pages[it.page];
     if (!p) continue;
     const data = JSON.parse(it.data);
@@ -97,7 +103,18 @@ function layerOf(board) {
       if (data.bm) p.bm = 1;
     }
   }
-  return { pages };
+  return { pages, answers };
+}
+
+// Felder des Arbeitsblatts auf der Seite: Lehrkräfte mit Lösungen; Schüler ohne – außer die Lehrkraft blendet sie
+// beim Präsentieren gerade ein
+function fieldsFor(board, role) {
+  if (!board.version_id) return [];
+  const fields = JSON.parse(db.prepare('SELECT fields_json FROM versions WHERE id = ?').get(board.version_id)?.fields_json || '[]');
+  if (role === 'teacher') return fields;
+  const st = require('./present').stateFor(board.class_id);
+  if (st && st.boardId === board.id && st.solutions) return fields;
+  return require('./pptx').publicFields(fields);
 }
 
 function describe(board, user, role) {
@@ -132,7 +149,8 @@ function validItem(it) {
     Number.isInteger(it.page) &&
     it.page >= 0 &&
     it.page < 200 &&
-    ['s', 't', 'm', 'i', 'b'].includes(it.kind) &&
+    ['s', 't', 'm', 'i', 'b', 'a'].includes(it.kind) &&
+    (it.kind !== 'a' || /^a:[\w-]{1,40}$/.test(it.id)) &&
     (it.deleted || (it.data && typeof it.data === 'object'))
   );
 }
@@ -205,6 +223,7 @@ function register(api) {
       pages: pagesOf(b),
       pdfUrl: b.version_id ? `/api/boards/${b.id}/file.pdf` : null,
       layer: layerOf(b),
+      fields: fieldsFor(b, r.role),
       classmates: r.role === 'owner' || r.role === 'teacher' ? members : [],
       locked: classLocked(b.class_id),
     });

@@ -14,7 +14,7 @@ const classesOf = (userId) => new Set(db.prepare('SELECT class_id FROM membershi
 function publicState(st) {
   if (!st) return null;
   const cls = db.prepare('SELECT name FROM classes WHERE id = ?').get(st.classId);
-  return { classId: st.classId, className: cls?.name, boardId: st.boardId, title: st.title, teacherName: st.teacherName, teacherId: st.teacherId, page: st.page, frac: st.frac };
+  return { classId: st.classId, className: cls?.name, boardId: st.boardId, title: st.title, teacherName: st.teacherName, teacherId: st.teacherId, page: st.page, frac: st.frac, solutions: !!st.solutions };
 }
 function listFor(userId, classes) {
   return [...states.values()].filter((s) => classes.has(s.classId) && s.teacherId !== userId).map(publicState);
@@ -94,7 +94,7 @@ function register(api) {
       }
     }
     const prev = states.get(classId);
-    states.set(classId, { classId, boardId, teacherId: req.user.id, teacherName: req.user.display_name, title, page: 0, frac: 0, laser: null });
+    states.set(classId, { classId, boardId, teacherId: req.user.id, teacherName: req.user.display_name, title, page: 0, frac: 0, laser: null, solutions: false });
     if (prev && prev.boardId !== boardId) toFollowers(classId, { type: 'end', next: boardId });
     sendList();
     res.json({ boardId, classId });
@@ -129,6 +129,17 @@ function register(api) {
     st.laser = b.off ? null : { page: Number(b.page) || 0, x: Number(b.x) || 0, y: Number(b.y) || 0 };
     toFollowers(st.classId, { type: 'laser', ...(st.laser || { off: true }) });
     res.json({ ok: true });
+  });
+
+  // Lösungen einblenden: alle, die folgen, sehen die Lösungen in den Feldern (Lösungsfarbe)
+  api.post('/present/:classId/loesung', auth.requireUser, (req, res) => {
+    const st = presenter(req, res);
+    if (!st) return;
+    st.solutions = !!req.body?.on;
+    const b = db.prepare('SELECT version_id FROM boards WHERE id = ?').get(st.boardId);
+    const fields = st.solutions && b?.version_id ? JSON.parse(db.prepare('SELECT fields_json FROM versions WHERE id = ?').get(b.version_id)?.fields_json || '[]') : null;
+    toFollowers(st.classId, { type: 'solutions', on: st.solutions, fields });
+    res.json({ ok: true, on: st.solutions });
   });
 
   api.post('/present/:classId/stop', auth.requireUser, (req, res) => {
@@ -182,6 +193,12 @@ function register(api) {
           for (const k of ['strokes', 'texts', 'images']) dp[k] = [...(dp[k] || []), ...(p[k] || []).map(fresh)];
           dp.nw = Math.max(dp.nw || 0, p.nw || 0);
         });
+        // Einträge der Lehrkraft in den Feldern übernehmen – eigene Antworten bleiben stehen
+        data.answers = data.answers && typeof data.answers === 'object' ? data.answers : {};
+        for (const [fid, v] of Object.entries(layer.answers || {})) {
+          const mine = data.answers[fid];
+          if (mine === undefined || mine === '' || mine === false) data.answers[fid] = v;
+        }
         db.prepare(
           `INSERT INTO layers (copy_id, kind, data, updated_at, updated_by, rev) VALUES (?, 'student', ?, ?, ?, 1)
            ON CONFLICT (copy_id, kind) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by, rev = layers.rev + 1`
@@ -197,7 +214,7 @@ function register(api) {
     const ins = db.prepare('INSERT INTO board_items (board_id, id, page, kind, data, deleted, rev, author_id) VALUES (?, ?, ?, ?, ?, 0, 1, ?)');
     db.transaction(() => {
       for (const it of db.prepare('SELECT * FROM board_items WHERE board_id = ? AND deleted = 0').all(boardId)) {
-        ins.run(nb, it.kind === 'm' ? it.id : rid(), it.page, it.kind, it.data, req.user.id);
+        ins.run(nb, it.kind === 'm' || it.kind === 'a' ? it.id : rid(), it.page, it.kind, it.data, req.user.id);
       }
       db.prepare('UPDATE boards SET rev = 1 WHERE id = ?').run(nb);
     })();

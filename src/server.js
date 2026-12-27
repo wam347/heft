@@ -655,14 +655,27 @@ api.put('/copies/:id/html-state', auth.requireUser, (req, res) => {
   res.json({ ok: true, updatedAt: ts, status });
 });
 
-api.get('/sheets/:id/file.pdf', auth.requireTeacher, (req, res) => {
+// Original-PDF; mit ?felder=1 als ausfüllbares PDF (Formularfelder an den Stellen der Selbstkontrolle)
+async function sendOriginal(res, file, fieldsJson, title, withFields) {
+  const fields = JSON.parse(fieldsJson || '[]');
+  if (!withFields || !fields.length) return res.sendFile(file);
+  const pdf = await require('./export').exportFillable(fs.readFileSync(file), fields);
+  res.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${title} - zum Ausfüllen.pdf`)}`);
+  res.type('application/pdf').send(pdf);
+}
+
+api.get('/sheets/:id/file.pdf', auth.requireTeacher, async (req, res) => {
   const row = db
-    .prepare('SELECT s.class_id, v.pdf_file FROM sheets s JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
+    .prepare('SELECT s.class_id, s.title, v.pdf_file, v.fields_json FROM sheets s JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
     .get(Number(req.params.id));
   if (!row || !auth.teachesClass(req.user, row.class_id)) return bad(res, 404, 'Nicht gefunden.');
   const file = row.pdf_file ? path.join(cfg.PDF_DIR, row.pdf_file) : null;
   if (!file || !fs.existsSync(file)) return bad(res, 404, 'Kein PDF zu diesem Blatt.');
-  res.sendFile(file);
+  try {
+    await sendOriginal(res, file, row.fields_json, row.title, req.query.felder === '1');
+  } catch (e) {
+    bad(res, 500, `PDF nicht erzeugt: ${e.message}`);
+  }
 });
 
 // ---------- Schülerkopien ----------
@@ -773,13 +786,21 @@ api.get('/copies/:id/launch', auth.requireUser, (req, res) => {
   }
 });
 
-api.get('/copies/:id/file.pdf', auth.requireUser, (req, res) => {
-  const { copy } = copyOr404(req, res);
+api.get('/copies/:id/file.pdf', auth.requireUser, async (req, res) => {
+  const { copy, role } = copyOr404(req, res);
   if (!copy) return;
-  const v = db.prepare('SELECT pdf_file FROM versions WHERE id = ?').get(copy.version_id);
+  const v = db.prepare('SELECT pdf_file, fields_json FROM versions WHERE id = ?').get(copy.version_id);
   const file = v && v.pdf_file ? path.join(cfg.PDF_DIR, v.pdf_file) : null;
   if (!file || !fs.existsSync(file)) return bad(res, 404, 'Kein PDF zu diesem Blatt.');
-  res.sendFile(file);
+  const withFields = req.query.felder === '1';
+  // Prüfungen: Schüler bekommen nie eine Datei zum Herunterladen
+  if (withFields && role === 'student' && exams.isExamSheet(copy.sheet_id)) return bad(res, 403, 'Prüfungen lassen sich nicht herunterladen.');
+  const title = db.prepare('SELECT title FROM sheets WHERE id = ?').get(copy.sheet_id)?.title || 'Arbeitsblatt';
+  try {
+    await sendOriginal(res, file, v.fields_json, title, withFields);
+  } catch (e) {
+    bad(res, 500, `PDF nicht erzeugt: ${e.message}`);
+  }
 });
 
 function validLayer(data) {

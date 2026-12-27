@@ -211,7 +211,7 @@ export async function openBoard(root, boardId, ctx) {
     pages: b.pages,
     pdfUrl: b.pdfUrl,
     layers: { student: { data: b.layer }, teacher: { data: { pages: [] } } },
-    fields: [],
+    fields: b.fields || [],
     results: null,
   }, ctx);
 }
@@ -290,7 +290,8 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
   // Selbstkontrolle
   const fields = data.fields || [];
   const results = data.results || null;
-  let showSolutions = false;
+  // Folgen: Hat die Lehrkraft die Lösungen schon eingeblendet?
+  let showSolutions = !!(board?.presenting && board.can === 'view' && board.presenting.solutions);
   if (!layers.student.answers || typeof layers.student.answers !== 'object') layers.student.answers = {};
   const answersRef = () => {
     if (!layers.student.answers || typeof layers.student.answers !== 'object') layers.student.answers = {};
@@ -447,6 +448,12 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         m.set(`nw:${i}`, { page: i, kind: 'm', json: JSON.stringify(md) });
       }
     });
+    // Einträge in den Feldern des Arbeitsblatts (Maschinenschrift, Ankreuzfelder)
+    for (const [fid, v] of Object.entries(layer.answers || {})) {
+      if (v === '' || v === false || v == null) continue;
+      const f = fields.find((x) => x.id === fid);
+      m.set(`a:${fid}`, { page: f ? f.page : 0, kind: 'a', json: JSON.stringify({ v }) });
+    }
     return m;
   }
   let synced = board ? itemsOf(layers.student) : null;
@@ -476,6 +483,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       const r = await api(`/boards/${board.id}/changes?since=${seenRev}`);
       const cur = itemsOf(layers.student);
       const touched = new Set();
+      const answerPages = new Set();
       let relayout = false;
       if (r.pageCount > pages.length && isBlank) {
         while (pages.length < r.pageCount) pages.push({ w: 595.28, h: 841.89 });
@@ -488,6 +496,18 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         const local = cur.get(it.id);
         const pending = (local && synced.get(it.id)?.json !== local.json) || (!local && synced.has(it.id));
         if (pending) continue;
+        if (it.kind === 'a') {
+          const fid = it.id.slice(2);
+          if (it.deleted) {
+            delete answersRef()[fid];
+            synced.delete(it.id);
+          } else {
+            answersRef()[fid] = it.data.v;
+            synced.set(it.id, { page: it.page, kind: 'a', json: JSON.stringify({ v: it.data.v }) });
+          }
+          answerPages.add(it.page);
+          continue;
+        }
         const pg = layers.student.pages[it.page];
         if (!pg) continue;
         if (it.kind === 'm') {
@@ -527,6 +547,17 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         touched.add(it.page);
       }
       seenRev = r.rev;
+      // Felder neu zeichnen – nicht in dem Feld, in dem gerade geschrieben wird
+      for (const i of answerPages) {
+        const box = pageEls[i]?.fieldBox;
+        if (box && !box.contains(document.activeElement)) renderFields(i);
+        else if (box) for (const inp of box.querySelectorAll('[data-fid]')) {
+          if (inp === document.activeElement) continue;
+          const v = answersRef()[inp.dataset.fid];
+          if (inp.type === 'checkbox') inp.checked = !!v;
+          else inp.value = v ?? '';
+        }
+      }
       if (relayout === 'all') return buildPages();
       if (relayout instanceof Set) for (const i of relayout) layoutPage(i);
       for (const i of touched) {
@@ -767,12 +798,18 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       if (role === 'teacher' || results) {
         actions.push(h('button', {
           class: showSolutions ? 'on' : '',
-          onclick: () => {
+          title: presenting ? 'Lösungen in den Feldern zeigen – auch bei allen, die folgen' : null,
+          onclick: async () => {
             showSolutions = !showSolutions;
             renderToolbar();
             pageEls.forEach((_, i) => renderFields(i));
+            if (presenting) {
+              try {
+                await api(`/present/${data.classId}/loesung`, { body: { on: showSolutions } });
+              } catch (x) { toast(x.message, true); }
+            }
           },
-        }, showSolutions ? 'Lösung ausblenden' : 'Lösung einblenden'));
+        }, showSolutions ? '🙈 Lösungen ausblenden' : '💡 Lösungen einblenden'));
       }
     }
     if (board && presenting) {
@@ -836,7 +873,15 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
           h('button', { title: 'Nächster Schüler', disabled: idx >= siblings.length - 1, onclick: () => (location.hash = `#/blatt/${siblings[idx + 1].id}`) }, '›'));
       }
     }
-    if (!(data.exam && role === 'student')) actions.push(h('a', { class: 'btn', href: board ? `/api/boards/${copyId}/export.pdf` : `/api/copies/${copyId}/export.pdf`, target: '_blank', rel: 'noopener', title: 'Als PDF herunterladen' }, '⤓ PDF'));
+    if (!(data.exam && role === 'student')) {
+      const exportUrl = board ? `/api/boards/${copyId}/export.pdf` : `/api/copies/${copyId}/export.pdf`;
+      if (!board && data.sheet.kind === 'pdf' && fields.length) {
+        actions.push(h('details', { class: 'printmenu' }, h('summary', { class: 'btn', title: 'Als PDF herunterladen' }, '⤓ PDF'),
+          h('div', { class: 'menu' },
+            h('a', { href: exportUrl, target: '_blank', rel: 'noopener' }, '📝 Mit meinen Einträgen'),
+            h('a', { href: `/api/copies/${copyId}/file.pdf?felder=1`, title: 'Das leere Original mit Feldern zum Eintippen – lässt sich in jedem PDF-Programm ausfüllen' }, '⌨ Original zum Ausfüllen'))));
+      } else actions.push(h('a', { class: 'btn', href: exportUrl, target: '_blank', rel: 'noopener', title: 'Als PDF herunterladen' }, '⤓ PDF'));
+    }
     groups.push(h('div', { class: 'group' }, actions));
     groups.push($save);
     $toolbar.replaceChildren(...groups);
@@ -1844,7 +1889,8 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     const box = pageEls[i]?.fieldBox;
     if (!box) return;
     box.replaceChildren();
-    const canAnswer = role === 'student' && editable();
+    // gemeinsame Seite / Präsentation: wer die Seite bearbeiten darf, schreibt in die Felder (für alle sichtbar)
+    const canAnswer = board ? editable() : role === 'student' && editable();
     for (const f of fields.filter((x) => x.page === i)) {
       const ok = results ? results[f.id] : undefined;
       const wrap = h('div', {
@@ -1856,7 +1902,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       const lineStyle = f.lh ? `;line-height:${f.lh * scale}px;padding-top:0;padding-bottom:0` : '';
       let input;
       if (f.type === 'check') {
-        input = h('input', { type: 'checkbox', disabled: !canAnswer, style: `width:${Math.min(f.w, f.h) * 0.7 * scale}px;height:${Math.min(f.w, f.h) * 0.7 * scale}px` });
+        input = h('input', { type: 'checkbox', 'data-fid': f.id, disabled: !canAnswer, style: `width:${Math.min(f.w, f.h) * 0.7 * scale}px;height:${Math.min(f.w, f.h) * 0.7 * scale}px` });
         input.checked = !!answersRef()[f.id];
         input.addEventListener('change', () => {
           answersRef()[f.id] = input.checked;
@@ -1870,6 +1916,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
           title: f.type === 'rechnung' ? 'Rechenweg und Ergebnis eintragen, z. B. 2 × 4 + 0 = 8' : null,
           autocomplete: 'off',
           spellcheck: 'false',
+          'data-fid': f.id,
           readonly: !canAnswer,
           placeholder: canAnswer && f.type === 'zahl' && f.unit ? f.unit : null,
           style: `font-size:${fontSize}px${lineStyle}`,
@@ -2912,6 +2959,11 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         if (msg.type === 'pos') {
           lastPos = msg;
           if (follow) followTo(msg);
+        } else if (msg.type === 'solutions') {
+          if (msg.on && Array.isArray(msg.fields)) fields.splice(0, fields.length, ...msg.fields);
+          showSolutions = !!msg.on;
+          pageEls.forEach((_, i) => renderFields(i));
+          toast(msg.on ? 'Die Lehrkraft zeigt die Lösungen.' : 'Lösungen ausgeblendet.');
         } else if (msg.type === 'laser') {
           if (msg.off) hideLaser();
           else showLaser(msg.page, msg.x, msg.y);
