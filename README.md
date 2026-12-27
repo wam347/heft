@@ -306,8 +306,9 @@ dabei eine andere eigene Klasse wählen und den Stapel dort gleich freigeben.
 ### Vokabelbuch
 
 Reiter **Vokabeln** in jeder Klasse: eine Tabelle mit *Abkürzung / Begriff, Bedeutung, Englisch, Ukrainisch, Türkisch,
-Sonstiges* und *Lernfeld / Kapitel*. Oben lässt sich nach Lernfeld oder Kapitel filtern (ein Lernfeld schließt seine
-Kapitel ein); der Filter gilt auch für PDF, Excel und „🃏 Lernkarten“. Drei Listen:
+Sonstiges* und *Lernfeld / Kapitel*. Oben lässt sich nach Lernfeld, Kapitel oder Unterkapitel filtern (drei Ebenen, z. B.
+LF2 › 2.4 › 2.4.4; das Unterkapitel kommt aus der Nummer am Anfang der Dateinamen im Kapitelordner; ein Lernfeld schließt
+seine Kapitel ein); der Filter gilt auch für PDF, Excel und „🃏 Lernkarten“. Drei Listen:
 
 - **📚 Lehrkraft:** kommt aus dem Material-Repo – eine Datei mit `Vokabeln`, `Wortspeicher` oder `Glossar` im Namen
   (`.csv`, `.txt`, `.xlsx`, Spalten `Begriff;Bedeutung;Englisch;Ukrainisch;Türkisch;Sonstiges`, Kopfzeile erlaubt) im

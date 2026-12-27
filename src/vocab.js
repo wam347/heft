@@ -74,27 +74,47 @@ function teacherList(classId, teacher) {
   const out = [];
   for (const r of rows) {
     const list = JSON.parse(r.meta_json || '{}').entries || [];
-    list.forEach((e, i) => out.push({ id: `s${r.id}-${i}`, ...Object.fromEntries(FIELDS.map((f) => [f, e[f] || ''])), folder: r.folder, source: r.title }));
+    const folder = subChapter(r.folder, r.title);
+    list.forEach((e, i) => out.push({ id: `s${r.id}-${i}`, ...Object.fromEntries(FIELDS.map((f) => [f, e[f] || ''])), folder, source: r.title }));
   }
   return out;
 }
 const teacherRev = (classId) =>
   db.prepare("SELECT group_concat(current_version_id || ':' || removed) r FROM sheets WHERE class_id = ? AND kind = 'vokabeln'").get(classId)?.r || '';
 
-// Lernfelder/Kapitel der Klasse zum Filtern: Ordner aus dem Material samt übergeordneten Ordnern
-function foldersOf(classId, teacher) {
+// Lernfelder/Kapitel der Klasse zum Filtern: Ordner aus dem Material (LF › 3.4) und darunter die Unterkapitel aus den
+// Dateinamen (3.4.1 …) – drei Ebenen reichen. Ein Unterkapitel heißt intern „<Ordner>/#3.4.1“.
+const MAX_DEPTH = 2;
+const CHAPTER = /^(\d+\.\d+\.\d+)(?:\s+(.*))?$/;
+function subChapter(folder, title) {
+  const m = CHAPTER.exec(String(title || '').trim());
+  if (!m || !folder || folder.split('/').length > MAX_DEPTH) return folder || '';
+  return `${folder}/#${m[1]}`;
+}
+function foldersOf(classId) {
   const map = new Map();
-  for (const sec of db.prepare("SELECT folder, title, area FROM sections WHERE class_id = ? AND area IN ('bibliothek', 'lehrer')").all(classId)) {
-    if (!sec.folder || (sec.area === 'lehrer' && !teacher)) continue;
-    if (sec.area === 'lehrer') continue; // Lehrerbereich nicht als Lernfeld anbieten
+  const secs = db.prepare("SELECT id, folder, title FROM sections WHERE class_id = ? AND area = 'bibliothek'").all(classId);
+  for (const sec of secs) {
+    if (!sec.folder) continue;
     const parts = sec.folder.split('/');
     const titles = sec.title.split(' › ');
-    parts.forEach((_, k) => {
+    parts.slice(0, MAX_DEPTH + 1).forEach((_, k) => {
       const f = parts.slice(0, k + 1).join('/');
       if (!map.has(f)) map.set(f, { folder: f, title: titles[k] || parts[k], depth: k });
     });
+    if (parts.length > MAX_DEPTH) continue;
+    // Unterkapitel aus den Titeln der Blätter und Dateien im Ordner; Name = Nummer + erstes Arbeitsblatt
+    const sheets = db.prepare("SELECT title, kind FROM sheets WHERE section_id = ? AND removed = 0 ORDER BY CASE kind WHEN 'pdf' THEN 0 ELSE 1 END, sort").all(sec.id);
+    for (const sh of sheets) {
+      const m = CHAPTER.exec(String(sh.title).trim());
+      if (!m) continue;
+      const f = `${sec.folder}/#${m[1]}`;
+      if (map.has(f)) continue;
+      const name = String(m[2] || '').replace(/^(AB|Arbeitsblatt|Info|Infoblatt|Vokabeln|Wortspeicher|Glossar|Lernkarten)\b\s*/i, '').trim();
+      map.set(f, { folder: f, title: name ? `${m[1]} ${name}` : m[1], depth: parts.length });
+    }
   }
-  return [...map.values()].sort((a, b) => natural(a.folder, b.folder));
+  return [...map.values()].sort((a, b) => natural(a.folder.replace('/#', '/'), b.folder.replace('/#', '/')));
 }
 const inFolder = (entry, folder) => !folder || entry.folder === folder || String(entry.folder || '').startsWith(`${folder}/`);
 
@@ -211,7 +231,7 @@ function register(api) {
     res.json({
       rev, scope, entries: entriesFor(req.user, a, classId, scope, ''),
       readOnly: a.readOnly || scope === 'lehrkraft', archived: a.readOnly, teacher: a.teacher, me: req.user.id,
-      fields: FIELDS, labels: LABELS, folders: foldersOf(classId, a.teacher),
+      fields: FIELDS, labels: LABELS, folders: foldersOf(classId),
       counts: { lehrkraft: teacherList(classId, a.teacher).length },
     });
   });
@@ -272,12 +292,12 @@ function register(api) {
       if (m) {
         const sid = Number(m[1]);
         if (!sheetCache.has(sid)) {
-          const s = db.prepare("SELECT s.class_id, sec.folder, sec.area, v.meta_json FROM sheets s JOIN sections sec ON sec.id = s.section_id JOIN versions v ON v.id = s.current_version_id WHERE s.id = ? AND s.kind = 'vokabeln' AND s.removed = 0").get(sid);
+          const s = db.prepare("SELECT s.class_id, s.title, sec.folder, sec.area, v.meta_json FROM sheets s JOIN sections sec ON sec.id = s.section_id JOIN versions v ON v.id = s.current_version_id WHERE s.id = ? AND s.kind = 'vokabeln' AND s.removed = 0").get(sid);
           sheetCache.set(sid, s || null);
         }
         const s = sheetCache.get(sid);
         const e = s && (JSON.parse(s.meta_json || '{}').entries || [])[Number(m[2])];
-        return e ? { ...e, class_id: s.class_id, folder: s.folder, area: s.area, owner_id: null, fromTeacher: true } : null;
+        return e ? { ...e, class_id: s.class_id, folder: subChapter(s.folder, s.title), area: s.area, owner_id: null, fromTeacher: true } : null;
       }
       return db.prepare('SELECT * FROM vocab WHERE id = ?').get(Number(id));
     };
@@ -324,8 +344,8 @@ function register(api) {
 
   const folderTitle = (classId, teacher, folder) => {
     if (!folder) return '';
-    const f = foldersOf(classId, teacher).find((x) => x.folder === folder);
-    return f ? foldersOf(classId, teacher).filter((x) => folder === x.folder || folder.startsWith(`${x.folder}/`)).map((x) => x.title).join(' › ') : folder;
+    const f = foldersOf(classId).find((x) => x.folder === folder);
+    return f ? foldersOf(classId).filter((x) => folder === x.folder || folder.startsWith(`${x.folder}/`)).map((x) => x.title).join(' › ') : folder;
   };
 
   api.get('/vokabeln/druck.pdf', auth.requireUser, async (req, res, next) => {
@@ -356,7 +376,7 @@ function register(api) {
       ws.columns = [...FIELDS.map((f) => ({ header: LABELS[f], key: f, width: f === 'meaning' ? 60 : 22 })), { header: 'Lernfeld / Kapitel', key: 'kap', width: 30 }];
       ws.getRow(1).font = { bold: true, name: 'Calibri', color: { argb: 'FFFFFFFF' } };
       ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF004494' } };
-      const titles = new Map(foldersOf(c.classId, c.a.teacher).map((f) => [f.folder, f.title]));
+      const titles = new Map(foldersOf(c.classId).map((f) => [f.folder, f.title]));
       for (const r of entriesFor(req.user, c.a, c.classId, c.scope, c.folder)) {
         const kap = r.folder ? r.folder.split('/').map((_, k, arr) => titles.get(arr.slice(0, k + 1).join('/')) || arr[k]).join(' › ') : '';
         ws.addRow({ ...r, kap });

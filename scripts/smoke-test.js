@@ -401,8 +401,10 @@ const step = (t) => console.log('✓', t);
         assert.equal(lv.readOnly, true);
         assert.equal(lv.entries.length, 2, 'Wortspeicher eingelesen (leere Excel-Datei übergangen)');
         assert.equal(lv.entries[0].term, 'der Arbeitsspeicher');
-        assert.equal(lv.entries[0].folder, '01_LF2 Betriebssysteme/2.4 Speicher');
+        assert.equal(lv.entries[0].folder, '01_LF2 Betriebssysteme/2.4 Speicher/#2.4.4', 'Unterkapitel aus dem Dateinamen');
         assert.ok(lv.folders.some((f) => f.folder === '01_LF2 Betriebssysteme' && f.depth === 0) && lv.folders.some((f) => f.title === '2.4 Speicher' && f.depth === 1), 'Lernfelder und Kapitel zum Filtern');
+        assert.ok(lv.folders.some((f) => f.folder === '01_LF2 Betriebssysteme/2.4 Speicher/#2.4.4' && f.title === '2.4.4 Arbeitsspeicher' && f.depth === 2), 'Unterkapitel 2.4.4 zum Filtern');
+        assert.ok(!lv.folders.some((f) => f.depth > 2), 'nicht tiefer als drei Ebenen');
         assert.equal(lv.counts.lehrkraft, 2);
         // nicht in der Übersicht des Lernportfolios
         assert.ok(!(await olena(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).some((i) => /Vokabeln|Wortspeicher/.test(i.title)));
@@ -410,7 +412,7 @@ const step = (t) => console.log('✓', t);
         // übernehmen: in meine Liste und in die Klassenliste, mit Lernfeld/Kapitel
         assert.equal((await olena('/api/vokabeln/kopie', { body: { ids: [lv.entries[0].id], to: 'ich' } })).copied, 1);
         const ol = (await olena(`/api/vokabeln?classId=${cls.id}&scope=ich`)).entries;
-        assert.equal(ol[0].folder, '01_LF2 Betriebssysteme/2.4 Speicher', 'Kapitel bleibt erhalten');
+        assert.equal(ol[0].folder, '01_LF2 Betriebssysteme/2.4 Speicher/#2.4.4', 'Kapitel bleibt erhalten');
         assert.equal((await olena('/api/vokabeln/kopie', { body: { ids: [lv.entries[1].id], to: 'klasse' } })).copied, 1);
         // eigene Einträge einem Kapitel zuordnen
         const ne = await olena('/api/vokabeln', { body: { classId: cls.id, scope: 'ich', term: 'SSD', meaning: 'Flash-Speicher', folder: '01_LF2 Betriebssysteme' } });
@@ -424,7 +426,11 @@ const step = (t) => console.log('✓', t);
         const fwb = new (require('exceljs').Workbook)();
         await fwb.xlsx.load(fx.buf);
         assert.equal(fwb.worksheets[0].rowCount, 3, 'nur das Kapitel');
-        assert.equal(fwb.worksheets[0].getRow(2).getCell(7).value, 'LF2 Betriebssysteme › 2.4 Speicher');
+        assert.equal(fwb.worksheets[0].getRow(2).getCell(7).value, 'LF2 Betriebssysteme › 2.4 Speicher › 2.4.4 Arbeitsspeicher');
+        const fx2 = await olena(`/api/vokabeln/export.xlsx?classId=${cls.id}&scope=ich&ordner=${encodeURIComponent('01_LF2 Betriebssysteme/2.4 Speicher/#2.4.4')}`, { raw: true });
+        const fwb2 = new (require('exceljs').Workbook)();
+        await fwb2.xlsx.load(fx2.buf);
+        assert.equal(fwb2.worksheets[0].rowCount, 2, 'Filter auf das Unterkapitel 2.4.4');
         const lk = await olena('/api/vokabeln/lernkarten', { body: { classId: cls.id, scope: 'lehrkraft', ordner: '01_LF2 Betriebssysteme/2.4 Speicher', back: ['meaning'] } });
         assert.equal(lk.count, 2);
         await olena(`/api/decks/${lk.id}`, { method: 'DELETE' });
