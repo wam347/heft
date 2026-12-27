@@ -56,7 +56,18 @@ Jede Nacht um `BACKUP_TIME` (Standard 02:30, Zeitzone `TZ`, Standard Europe/Berl
 Ohne Angabe ist `/backup` ein eigenes Docker-Volume (`heft-backup`). Besser auf eine andere Platte legen: in Portainer
 `BACKUP_PATH=/mnt/platte2/heft-backup` setzen (der Ordner muss für Benutzer 1000 beschreibbar sein:
 `sudo chown -R 1000:1000 /mnt/platte2/heft-backup`). Zusätzlich empfiehlt sich eine Kopie außer Haus (z. B. Hetzner Storage Box).
-Unter **Konto** sieht der Admin die letzte Sicherung, kann sofort sichern und einzelne Datenbank-Sicherungen herunterladen.
+Die Karte **💾 Datensicherung** steht für Admins auf der Startseite (unter Lehrkräfte und Webapps) und unter **Einstellungen**:
+
+- **⬇ Sicherung herunterladen** – der jetzige Stand als eine Datei `lernportfolio-sicherung-JJJJ-MM-TT.tar.gz`
+  (Datenbank + alle PDFs, Bilder, Downloads, Sprachnachrichten).
+- **⬆ Sicherung einspielen …** – so eine Datei (oder eine Datenbank-Sicherung `heft-….sqlite.gz`) hochladen. Vorher wird
+  der jetzige Stand automatisch gesichert („vor dem Einspielen“), dann startet der Server neu (Docker:
+  `restart: unless-stopped`) und die Seite lädt nach ca. 10 Sekunden neu.
+- **Automatische Sicherungen** – jede einzeln herunterladen (⤓) oder zurückholen (↺ Einspielen); die Dateien kommen dabei
+  aus dem Sicherungsordner.
+
+Hinter einem Reverse Proxy (z. B. Nginx Proxy Manager) muss die erlaubte Upload-Größe für große Sicherungen reichen
+(`client_max_body_size`).
 `BACKUP_TIME=aus` schaltet die automatische Sicherung ab.
 
 **Wiederherstellen:** Stack stoppen, im Volume `/data` die Datei `heft.sqlite` durch die entpackte Sicherung ersetzen

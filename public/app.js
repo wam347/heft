@@ -824,7 +824,7 @@ async function viewHome() {
     );
     out.push(f);
   }
-  if (me.role === 'admin') out.push(await adminTeachers(), await adminWebapps());
+  if (me.role === 'admin') out.push(await adminTeachers(), await adminWebapps(), backupCard());
   $app.replaceChildren(...out);
 }
 
@@ -1701,7 +1701,7 @@ function pushCard() {
 
 // Sicherung (nur Admin)
 function backupCard() {
-  const card = h('section', { class: 'card', style: 'max-width:560px' }, h('h2', { style: 'margin-top:0;font-size:1.1rem' }, '💾 Automatische Sicherung'));
+  const card = h('section', { class: 'card', style: 'max-width:640px' }, h('h2', { style: 'margin-top:0;font-size:1.1rem' }, '💾 Datensicherung ', h('span', { class: 'muted small' }, '– nur für Administratoren')));
   const body = h('div', {}, h('p', { class: 'muted small' }, '…'));
   card.append(body);
   const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
@@ -1710,21 +1710,52 @@ function backupCard() {
     try { st = await api('/backup'); } catch (x) { body.replaceChildren(h('p', { class: 'error' }, x.message)); return; }
     const l = st.last;
     body.replaceChildren(
-      h('p', { class: 'small' }, `Täglich um ${st.time} Uhr nach ${st.dir} · aufbewahrt: 7 täglich, 4 wöchentlich, 6 monatlich.`),
+      h('p', { class: 'small' }, /^(aus|off|none)$/i.test(st.time) ? `Automatische Sicherung ist ausgeschaltet (BACKUP_TIME=aus) · Ordner ${st.dir}` : `Täglich um ${st.time} Uhr nach ${st.dir} · aufbewahrt: 7 täglich, 4 wöchentlich, 6 monatlich.`),
       h('p', { class: l?.ok ? 'small' : 'error' }, !l ? 'Noch keine Sicherung.' : l.ok
         ? `✓ Letzte Sicherung ${fmt(l.at.replace('T', ' ').slice(0, 19))} (${l.reason}) · Datenbank ${size(l.dbBytes)} · ${l.files} Dateien, davon ${l.copied} neu`
         : `✗ Letzte Sicherung fehlgeschlagen: ${l.error}`),
-      h('div', { class: 'row' }, h('button', { class: 'primary', disabled: st.running, onclick: async (e) => {
-        e.target.disabled = true;
-        e.target.textContent = 'Sichert …';
-        const r = await api('/backup/run', { body: {} }).catch((x) => ({ error: x.message }));
-        toast(r.ok ? 'Gesichert.' : r.error, !r.ok);
-        load();
-      } }, st.running ? 'Sichert …' : 'Jetzt sichern')),
-      st.list.length ? h('ul', { class: 'rows', style: 'margin-top:.6rem' }, st.list.map((f) => h('li', {},
+      h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.4rem' },
+        h('a', { class: 'btn primary', href: '/api/backup/komplett.tar.gz', title: 'Datenbank und alle Dateien (PDFs, Bilder, Downloads, Sprachnachrichten) als eine Datei' }, '⬇ Sicherung herunterladen'),
+        h('label', { class: 'btn', title: 'Eine heruntergeladene Sicherung (.tar.gz) oder eine Datenbank-Sicherung (.sqlite.gz) zurückholen' }, '⬆ Sicherung einspielen …',
+          h('input', { type: 'file', accept: '.gz,.tgz,.sqlite', hidden: '', onchange: (e) => {
+            const file = e.target.files[0];
+            e.target.value = '';
+            if (file) restore(file.name, () => fetch('/api/backup/einspielen', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file, credentials: 'same-origin' }));
+          } })),
+        h('button', { disabled: st.running, onclick: async (e) => {
+          e.target.disabled = true;
+          e.target.textContent = 'Sichert …';
+          const r = await api('/backup/run', { body: {} }).catch((x) => ({ error: x.message }));
+          toast(r.ok ? 'Gesichert.' : r.error, !r.ok);
+          load();
+        } }, st.running ? 'Sichert …' : '💾 Jetzt sichern')),
+      h('h3', { style: 'margin:1rem 0 .3rem;font-size:1rem' }, 'Automatische Sicherungen ', h('span', { class: 'muted small' }, `(${st.list.length})`)),
+      st.list.length ? h('ul', { class: 'rows' }, st.list.map((f) => h('li', {},
         h('div', { class: 'main' }, f.file, h('div', { class: 'meta' }, size(f.bytes))),
-        h('a', { class: 'btn', href: `/api/backup/download/${f.file}` }, '⤓')))) : '',
-      h('p', { class: 'muted small' }, 'Wiederherstellen: siehe README, Abschnitt „Sicherung“.'));
+        h('a', { class: 'btn', href: `/api/backup/download/${f.file}`, title: 'Herunterladen' }, '⤓'),
+        h('button', { title: 'Diesen Stand zurückholen', onclick: () => restore(f.file, () => fetch(`/api/backup/einspielen/${f.file}`, { method: 'POST', credentials: 'same-origin' })) }, '↺ Einspielen')))) : h('p', { class: 'muted small' }, 'Noch keine.'),
+      h('p', { class: 'muted small' }, 'Beim Einspielen wird zuerst der jetzige Stand gesichert, dann startet der Server neu (ca. 10 Sekunden). Alle müssen sich danach ggf. neu anmelden.'));
+  };
+  // Einspielen: nachfragen, hochladen, auf den Neustart warten, Seite neu laden
+  const restore = async (name, send) => {
+    if (!confirm(`Sicherung „${name}“ einspielen?\n\nDer jetzige Stand wird vorher gesichert und dann durch die Sicherung ersetzt. Der Server startet neu.`)) return;
+    const box = h('div', { class: 'banner info' }, `Spiele „${name}“ ein …`);
+    body.prepend(box);
+    try {
+      const r = await send();
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `Fehler ${r.status}`);
+      box.textContent = `Eingespielt (${j.users} Benutzer${j.files ? `, ${j.files} Dateien` : ''}). Server startet neu …`;
+      await new Promise((ok) => setTimeout(ok, 2500));
+      for (let i = 0; i < 60; i++) {
+        try { if ((await fetch('/api/me', { cache: 'no-store' })).status < 500) break; } catch {}
+        await new Promise((ok) => setTimeout(ok, 1500));
+      }
+      location.reload();
+    } catch (x) {
+      box.className = 'banner error';
+      box.textContent = `Einspielen fehlgeschlagen: ${x.message}`;
+    }
   };
   load();
   return card;

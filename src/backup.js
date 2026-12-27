@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { pipeline } = require('stream/promises');
+const { spawn } = require('child_process');
 const cfg = require('./config');
 const db = require('./db');
 
@@ -166,8 +167,156 @@ function schedule() {
   setInterval(tick, 5 * 60e3).unref();
 }
 
+// ---------- Herunterladen und Einspielen (wie bei Mainboard 3D) ----------
+const RESTORE_FILE = `${cfg.DB_FILE}.restore`;
+const tarRun = (args, opts = {}) =>
+  new Promise((resolve, reject) => {
+    const p = spawn('tar', args, { stdio: ['ignore', opts.stdout || 'ignore', 'pipe'] });
+    let err = '';
+    p.stderr.on('data', (d) => (err += d));
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim() || `tar: Fehler ${code}`))));
+    if (opts.onSpawn) opts.onSpawn(p);
+  });
+
+// Prüfen, ob eine Datei eine Datenbank des Lernportfolios ist
+function checkDb(file) {
+  const Database = require('better-sqlite3');
+  let t;
+  try {
+    t = new Database(file, { readonly: true, fileMustExist: true });
+    const tables = new Set(t.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name));
+    for (const need of ['users', 'classes', 'sheets', 'copies']) if (!tables.has(need)) throw new Error(`Tabelle ${need} fehlt`);
+    return t.prepare('SELECT COUNT(*) n FROM users').get().n;
+  } catch (e) {
+    throw new Error(`Das ist keine Sicherung des Lernportfolios (${e.message}).`);
+  } finally {
+    try { t?.close(); } catch {}
+  }
+}
+
+// Dateien (PDFs, Bilder, Downloads, Sprachnachrichten) aus einem Ordner zurückkopieren; vorhandene bleiben stehen
+function copyBack(src, dst) {
+  if (!fs.existsSync(src)) return 0;
+  let n = 0;
+  fs.mkdirSync(dst, { recursive: true });
+  for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
+    if (SKIP.has(ent.name) || ent.name.startsWith('heft.sqlite')) continue;
+    const s = path.join(src, ent.name);
+    const d = path.join(dst, ent.name);
+    if (ent.isDirectory()) n += copyBack(s, d);
+    else if (ent.isFile()) {
+      fs.copyFileSync(s, d);
+      n++;
+    }
+  }
+  return n;
+}
+
+// Neustart, damit die eingespielte Datenbank geladen wird (Docker startet den Container wieder: restart: unless-stopped)
+function restartSoon() {
+  if (process.env.HEFT_NO_RESTART === '1') return;
+  setTimeout(() => {
+    log('Neustart nach dem Einspielen');
+    process.exit(0);
+  }, 800);
+}
+
+async function restoreFrom(file, filesDir) {
+  const users = checkDb(file);
+  await run('vor dem Einspielen'); // Sicherheitskopie des jetzigen Stands
+  const files = filesDir ? copyBack(filesDir, cfg.DATA_DIR) : 0;
+  fs.copyFileSync(file, `${RESTORE_FILE}.part`);
+  fs.renameSync(`${RESTORE_FILE}.part`, RESTORE_FILE);
+  log(`Sicherung eingespielt (${users} Benutzer, ${files} Dateien) – Neustart`);
+  return { users, files };
+}
+
 function register(api, auth) {
   const bad = (res, code, msg) => res.status(code).json({ error: msg });
+
+  // Komplette Sicherung jetzt herunterladen: Datenbank + alle Dateien als .tar.gz
+  api.get('/backup/komplett.tar.gz', auth.requireAdmin, async (req, res) => {
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'heft-sicherung-'));
+    try {
+      await db.backup(path.join(tmp, 'heft.sqlite'));
+      const entries = fs.readdirSync(cfg.DATA_DIR).filter((n) => !SKIP.has(n) && !n.startsWith('heft.sqlite') && !n.startsWith('.'));
+      res.set('Content-Type', 'application/gzip');
+      res.set('Content-Disposition', `attachment; filename="lernportfolio-sicherung-${dayStr(new Date())}.tar.gz"`);
+      await tarRun(['-czf', '-', '-C', tmp, 'heft.sqlite', '-C', cfg.DATA_DIR, ...entries], {
+        stdout: 'pipe',
+        onSpawn: (p) => {
+          p.stdout.pipe(res);
+          req.on('close', () => p.kill());
+        },
+      });
+    } catch (e) {
+      log('Herunterladen fehlgeschlagen:', e.message);
+      if (!res.headersSent) bad(res, 500, e.message);
+      else res.destroy();
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // Sicherung einspielen: hochgeladene Datei (komplett .tar.gz, Datenbank .sqlite.gz oder .sqlite)
+  api.post('/backup/einspielen', auth.requireAdmin, async (req, res) => {
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'heft-einspielen-'));
+    try {
+      const up = path.join(tmp, 'upload');
+      await pipeline(req, fs.createWriteStream(up));
+      const head = Buffer.alloc(512);
+      const fd = fs.openSync(up, 'r');
+      fs.readSync(fd, head, 0, 512, 0);
+      fs.closeSync(fd);
+      let dbFile;
+      let filesDir = null;
+      if (head[0] === 0x1f && head[1] === 0x8b) {
+        // gzip: entweder tar (komplette Sicherung) oder eine gepackte Datenbank
+        const plain = path.join(tmp, 'plain');
+        await pipeline(fs.createReadStream(up), zlib.createGunzip(), fs.createWriteStream(plain));
+        const h2 = Buffer.alloc(512);
+        const fd2 = fs.openSync(plain, 'r');
+        fs.readSync(fd2, h2, 0, 512, 0);
+        fs.closeSync(fd2);
+        if (h2.toString('latin1', 257, 262) === 'ustar') {
+          const out = path.join(tmp, 'x');
+          fs.mkdirSync(out);
+          await tarRun(['-xf', plain, '-C', out, '--no-same-owner', '--no-same-permissions']);
+          dbFile = path.join(out, 'heft.sqlite');
+          filesDir = out;
+          if (!fs.existsSync(dbFile)) throw new Error('In der Datei fehlt heft.sqlite.');
+        } else dbFile = plain;
+      } else dbFile = up;
+      const r = await restoreFrom(dbFile, filesDir);
+      res.json({ ok: true, ...r, restart: true });
+      restartSoon();
+    } catch (e) {
+      bad(res, 400, e.message);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // eine automatische Sicherung aus der Liste zurückholen (Dateien aus dem Sicherungsordner werden ergänzt)
+  api.post('/backup/einspielen/:file', auth.requireAdmin, async (req, res) => {
+    const f = String(req.params.file);
+    const p = path.join(DIR, 'db', f);
+    if (!/^heft-\d{4}-\d{2}-\d{2}\.sqlite\.gz$/.test(f) || !fs.existsSync(p)) return bad(res, 404, 'Nicht gefunden.');
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'heft-einspielen-'));
+    try {
+      const plain = path.join(tmp, 'heft.sqlite');
+      await pipeline(fs.createReadStream(p), zlib.createGunzip(), fs.createWriteStream(plain));
+      const r = await restoreFrom(plain, path.join(DIR, 'dateien'));
+      res.json({ ok: true, ...r, restart: true });
+      restartSoon();
+    } catch (e) {
+      bad(res, 400, e.message);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   api.get('/backup', auth.requireAdmin, (req, res) => res.json(status()));
   api.post('/backup/run', auth.requireAdmin, async (req, res) => {
     const r = await run('von Hand');

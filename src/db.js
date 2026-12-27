@@ -9,6 +9,14 @@ fs.mkdirSync(cfg.IMG_DIR, { recursive: true });
 fs.mkdirSync(cfg.FILE_DIR, { recursive: true });
 fs.mkdirSync(cfg.AUDIO_DIR, { recursive: true });
 
+// Eingespielte Sicherung (vom Admin hochgeladen) vor dem Öffnen an die Stelle der Datenbank setzen
+const RESTORE = `${cfg.DB_FILE}.restore`;
+if (fs.existsSync(RESTORE)) {
+  for (const f of [cfg.DB_FILE, `${cfg.DB_FILE}-wal`, `${cfg.DB_FILE}-shm`]) fs.rmSync(f, { force: true });
+  fs.renameSync(RESTORE, cfg.DB_FILE);
+  console.log('[sicherung] eingespielte Sicherung übernommen');
+}
+
 const db = new Database(cfg.DB_FILE);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');

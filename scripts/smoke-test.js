@@ -1380,6 +1380,48 @@ const step = (t) => console.log('✓', t);
     step('Schuljahreswechsel: TAI11 → TAI12, alte Klasse im Archiv (nur lesen), Name frei, alle Hefte als ZIP');
   }
 
+  // ---------- Sicherung herunterladen und einspielen (Admin, wie bei Mainboard 3D) ----------
+  {
+    assert.equal((await teacher('/api/backup/komplett.tar.gz', { raw: true })).status, 403, 'nur Admin');
+    const full = await admin('/api/backup/komplett.tar.gz', { raw: true });
+    assert.equal(full.status, 200);
+    const tarFile = path.join(tmp, 'komplett.tar.gz');
+    fs.writeFileSync(tarFile, full.buf);
+    const listing = require('child_process').execFileSync('tar', ['-tzf', tarFile]).toString().split('\n');
+    assert.ok(listing.includes('heft.sqlite') && listing.some((l) => l.startsWith('pdf/')) && listing.some((l) => l.startsWith('audio/')), 'Datenbank und Dateien in einer Datei');
+    assert.ok(!listing.some((l) => /^(backup|material|tmp)\//.test(l)), 'ohne Sicherungs- und Materialordner');
+    // nach dem Herunterladen etwas ändern – das Einspielen holt den alten Stand zurück
+    const marker = await teacher('/api/classes', { body: { name: 'NACH-DER-SICHERUNG' } });
+    assert.ok(marker.id);
+    // ungültige Datei: abgelehnt, kein Neustart
+    const junk = await admin('/api/backup/einspielen', { bin: Buffer.from('kein backup'), type: 'application/octet-stream' });
+    assert.equal(junk.code, 400);
+    assert.match(junk.error, /keine Sicherung/);
+    assert.equal((await admin('/api/backup/einspielen/..%2Fheft.sqlite', { method: 'POST' })).code, 404);
+    assert.equal((await teacher('/api/backup/einspielen', { bin: full.buf, type: 'application/octet-stream' })).code, 403);
+    // einspielen → Server beendet sich (Docker startet ihn neu); hier starten wir ihn selbst wieder
+    const exited = new Promise((r) => server.once('exit', r));
+    const rs = await admin('/api/backup/einspielen', { bin: full.buf, type: 'application/octet-stream' });
+    assert.equal(rs.ok, true, rs.error);
+    assert.ok(rs.users >= 5 && rs.files > 0);
+    await exited;
+    startServer();
+    await waitForServer();
+    const classes = await teacher('/api/classes');
+    assert.ok(Array.isArray(classes._data) && !classes._data.some((c) => c.name === 'NACH-DER-SICHERUNG'), 'alter Stand zurück, Anmeldung gilt weiter');
+    const st2 = await admin('/api/backup');
+    assert.ok(st2.list.length >= 1 && st2.last.reason === 'vor dem Einspielen', 'vorher automatisch gesichert');
+    // automatische Sicherung aus der Liste zurückholen (enthält die Marker-Klasse)
+    const exited2 = new Promise((r) => server.once('exit', r));
+    const rs2 = await admin(`/api/backup/einspielen/${st2.list[0].file}`, { method: 'POST' });
+    assert.equal(rs2.ok, true, rs2.error);
+    await exited2;
+    startServer();
+    await waitForServer();
+    assert.ok((await teacher('/api/classes'))._data.some((c) => c.name === 'NACH-DER-SICHERUNG'), 'Stand aus der Liste eingespielt');
+    step('Sicherung herunterladen (Datenbank + Dateien) und einspielen – hochgeladen oder aus der Liste, vorher Sicherheitskopie');
+  }
+
   console.log(`\nAlle Tests bestanden. Export-Dateien: ${tmp}`);
   server.kill();
   if (gotenberg) gotenberg.close();
