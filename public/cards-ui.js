@@ -1,4 +1,5 @@
 // Lernkarten: Übersicht je Klasse, Lernen (Karteikasten), eigene Stapel bearbeiten
+import { foldable } from './folds.js';
 const img = (h, id) => h('img', { src: `/api/images/${id}`, alt: '', loading: 'lazy' });
 const shuffle = (a) => {
   for (let i = a.length - 1; i > 0; i--) {
@@ -103,16 +104,12 @@ export async function decksView(cls, { api, h, toast }) {
     collect(node);
     const due = all.reduce((a, d) => a + (d.due || 0), 0);
     const key = `karten-ordner:${cls.id}:${node.key}`;
-    let open = depth === 0;
-    try { const v = localStorage.getItem(key); if (v !== null) open = v === '1'; } catch {}
     const el = h('details', { class: `folder depth-${Math.min(depth, 3)}` },
       h('summary', {}, h('span', { class: 'ftitle' }, node.title),
         h('span', { class: `finfo${due ? ' todo' : ''}` }, due ? `${due} fällig` : `${all.length} Stapel`)),
       node.decks.length ? h('ul', { class: 'sheet-list' }, node.decks.map(row)) : null,
       ...[...node.children.values()].map((c) => folder(c, depth + 1)));
-    el.open = open;
-    el.addEventListener('toggle', () => { try { localStorage.setItem(key, el.open ? '1' : '0'); } catch {} });
-    return el;
+    return foldable(el, key);
   };
   const teacherTree = teacherDecks.length
     ? h('div', { class: 'tree' },

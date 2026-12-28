@@ -854,8 +854,7 @@ table.vocabtable td.act .mini { margin: 1px; }
 .jobcard .sheet-list .title { font-weight: 600; }
 .jobcard .sheet-list .title .small { font-weight: 400; }
 /* Vokabeln: Kapitelauswahl am Anfang */
-.vpicklist { display: flex; flex-direction: column; gap: .3rem; max-width: 640px; }
-.vpicklist button { justify-content: space-between; text-align: left; }
-.vpicklist .d0 { font-weight: 700; }
-.vpicklist .d1 { margin-left: 1.2rem; }
-.vpicklist .d2 { margin-left: 2.4rem; font-size: .9rem; padding: .3rem .8rem; }
+.vpick { max-width: 760px; }
+.vpick .sheet-list li { padding: 0; }
+.vpick .sheet-list button { width: 100%; justify-content: space-between; text-align: left; border: 0; background: none; padding: .55rem 1rem; }
+.vpick .sheet-list button:hover { background: var(--accent-soft); }

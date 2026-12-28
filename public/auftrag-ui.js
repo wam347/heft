@@ -1,4 +1,5 @@
 // Aufträge: Reiter mit Ordnerbaum, Start und Übersicht (Lehrkraft), Gruppenansicht mit sechs Phasen (Schüler), Leiste
+import { foldable } from './folds.js';
 import { beamer } from './classroom-ui.js';
 
 const deDate = (d) => String(d).split('-').reverse().join('.');
@@ -20,7 +21,7 @@ export function renderJobPill(ctx, jobs) {
 }
 
 // ---------- Ordnerbaum wie im Lernportfolio (LF › Kapitel › Auftrag) ----------
-// items: [{ folders: [{ key, title }], node }]; auf- und zugeklappt merkt sich der Browser
+// items: [{ folders: [{ key, title }], node }]; beim Start der App zugeklappt
 function jobTree(h, classId, items) {
   const root = { children: new Map(), items: [] };
   for (const it of items) {
@@ -36,13 +37,10 @@ function jobTree(h, classId, items) {
   const list = (n) => (n.items.length ? h('ul', { class: 'sheet-list' }, n.items.map((i) => i.node)) : null);
   const draw = (n, depth) => {
     const key = `heft-auftraege:${classId}:${n.key}`;
-    let open = true;
-    try { open = localStorage.getItem(key) !== '0'; } catch {}
     const c = count(n);
-    const d = h('details', { class: `folder depth-${Math.min(depth, 3)}`, open }, h('summary', {}, h('span', { class: 'ftitle' }, n.title), h('span', { class: 'finfo' }, `${c} ${c === 1 ? 'Eintrag' : 'Einträge'}`)),
+    const d = h('details', { class: `folder depth-${Math.min(depth, 3)}` }, h('summary', {}, h('span', { class: 'ftitle' }, n.title), h('span', { class: 'finfo' }, `${c} ${c === 1 ? 'Eintrag' : 'Einträge'}`)),
       list(n), [...n.children.values()].sort(cmp).map((x) => draw(x, depth + 1)));
-    d.addEventListener('toggle', () => { try { localStorage.setItem(key, d.open ? '1' : '0'); } catch {} });
-    return d;
+    return foldable(d, key);
   };
   return h('div', { class: 'tree' }, list(root), [...root.children.values()].sort(cmp).map((n) => draw(n, 0)));
 }

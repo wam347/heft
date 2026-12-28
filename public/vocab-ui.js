@@ -1,5 +1,7 @@
 // Vokabelbuch: drei Listen je Klasse – Vokabeln der Lehrkraft (aus dem Material, nur lesen),
 // gemeinsame Liste der Klasse (alle bearbeiten, live) und meine Liste. Filter nach Lernfeld/Kapitel.
+import { foldable } from './folds.js';
+
 const LANG = { term: 'de', meaning: 'de', en: 'en', uk: 'uk', tr: 'tr', other: '' };
 const SPEAK = { en: 'en-GB', uk: 'uk-UA', tr: 'tr-TR', term: 'de-DE', meaning: 'de-DE' };
 const HIDE_KEY = 'jbs-vokabeln-spalten';
@@ -222,14 +224,25 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
   // Kapitelauswahl, solange nichts gewählt ist: nur Kapitel, in denen etwas steht
   const picker = h('div', { class: 'vpick' });
   const renderPicker = () => {
-    const rowsOf = folders.map((f) => ({ f, n: entries.filter((e) => matches(e, f.folder)).length })).filter((x) => x.n);
+    // Baum LF › Kapitel › Unterkapitel; nur, wo etwas steht
+    const count = (f) => entries.filter((e) => matches(e, f)).length;
+    const list = folders.map((f) => ({ ...f, n: count(f.folder), kids: [] })).filter((f) => f.n);
+    const byKey = new Map(list.map((f) => [f.folder, f]));
+    const roots = [];
+    for (const f of list) (byKey.get(f.folder.slice(0, f.folder.lastIndexOf('/'))) || { kids: roots }).kids.push(f);
+    const pick = (label, n, f) => h('li', {}, h('button', { onclick: () => choose(f) }, h('span', {}, label), h('span', { class: 'badge' }, n)));
+    const draw = (f, depth) => {
+      if (!f.kids.length) return h('ul', { class: 'sheet-list' }, pick(f.title, f.n, f.folder));
+      return foldable(h('details', { class: `folder depth-${Math.min(depth, 3)}` },
+        h('summary', {}, h('span', { class: 'ftitle' }, f.title), h('span', { class: 'finfo' }, `${f.n} ${f.n === 1 ? 'Vokabel' : 'Vokabeln'}`)),
+        h('ul', { class: 'sheet-list' }, pick(depth ? 'Ganzes Kapitel' : 'Ganzes Lernfeld', f.n, f.folder)),
+        f.kids.map((x) => draw(x, depth + 1))), `vokabeln:${cls.id}:${scope}:${f.folder}`);
+    };
     const none = entries.filter((e) => !e.folder).length;
     picker.replaceChildren(
       h('p', {}, h('b', {}, 'Wähle ein Lernfeld oder Kapitel'), ' – oder suche oben nach einem Wort.'),
-      h('div', { class: 'vpicklist' },
-        ...rowsOf.map(({ f, n }) => h('button', { class: `d${Math.min(f.depth, 2)}`, onclick: () => choose(f.folder) }, h('span', {}, f.title), h('span', { class: 'badge' }, n))),
-        ...(none ? [h('button', { class: 'd0', onclick: () => choose(NONE) }, h('span', {}, 'Ohne Kapitel'), h('span', { class: 'badge' }, none))] : []),
-        h('button', { class: 'd0', onclick: () => choose('') }, h('span', {}, 'Alle anzeigen'), h('span', { class: 'badge' }, entries.length))));
+      h('div', { class: 'tree' }, roots.map((f) => draw(f, 0))),
+      h('ul', { class: 'sheet-list' }, none ? pick('Ohne Kapitel', none, NONE) : null, pick('Alle anzeigen', entries.length, '')));
   };
 
   const empty = h('p', { class: 'muted small', hidden: true }, teacherList
@@ -253,7 +266,8 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
       for (const tr of trs) if (!tr.isConnected) tbody.append(tr);
       for (const [id, r] of rows) if (!keep.has(id)) r.tr.remove();
     }
-    table.hidden = !list.length; // vor dem Messen sichtbar machen
+    table.hidden = !list.length;
+    if (table.parentElement) table.parentElement.hidden = !list.length; // vor dem Messen sichtbar machen
     if (tbody.isConnected) autosizeAll(tbody.querySelectorAll('textarea'));
     countEl.textContent = `${entries.length} Einträge${folder !== '' || filter ? ` · ${list.length} angezeigt` : ''}`;
     const start = folder === null && !filter && entries.length > 0;
@@ -371,7 +385,7 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
     h('p', { class: 'muted small' }, info),
     d.archived ? h('div', { class: 'banner info' }, 'Archiv – nur lesen.') : teacherList ? '' : h('div', {}, addRow, importBox),
     tools, selBar, picker,
-    h('div', { class: 'vscroll' }, table),
+    h('div', { class: 'vscroll', hidden: entries.length > 0 }, table),
     empty);
   render(true);
   return wrap;

@@ -6,6 +6,7 @@ import { decksView, viewCards, editDeck } from './cards-ui.js';
 import { vocabView, stopVocab } from './vocab-ui.js';
 import { viewLive } from './live-ui.js';
 import { weatherBox, webSearch } from './weather.js';
+import { foldable } from './folds.js';
 import { jobsView, viewJob } from './auftrag-ui.js';
 import { watchClassroom, stopClassroom, refreshPill, toolsView, progressView, schoolYearView } from './classroom-ui.js';
 import { openScanner, uploadScan, fitOnPage } from './scan.js';
@@ -1125,7 +1126,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
   $app.replaceChildren(...head, ...body);
 }
 
-// Aufklappbarer Ordner; Zustand je Klasse und Ordner im Browser gemerkt (Standard: oberste Ebene offen)
+// Aufklappbarer Ordner; Zustand je Klasse und Ordner (beim Start der App alles zugeklappt)
 function renderFolder(node, classId, teacher, depth) {
   const all = [];
   const collect = (n) => {
@@ -1134,13 +1135,6 @@ function renderFolder(node, classId, teacher, depth) {
   };
   collect(node);
   const key = `heft-ordner:${classId}:${node.key}`;
-  let open = depth === 0;
-  try {
-    const saved = localStorage.getItem(key);
-    if (saved !== null) open = saved === '1';
-  } catch {
-    /* privat */
-  }
   const open$ = all.filter((i) => ['offen', 'begonnen'].includes(i.status) && i.kind !== 'file').length;
   const info = teacher
     ? `${all.length} ${all.length === 1 ? 'Eintrag' : 'Einträge'}`
@@ -1149,15 +1143,7 @@ function renderFolder(node, classId, teacher, depth) {
     h('summary', {}, h('span', { class: 'ftitle' }, node.title), info ? h('span', { class: `finfo${!teacher && open$ ? ' todo' : ''}` }, info) : null),
     ...node.lists,
     ...[...node.children.values()].map((c) => renderFolder(c, classId, teacher, depth + 1)));
-  d.open = open;
-  d.addEventListener('toggle', () => {
-    try {
-      localStorage.setItem(key, d.open ? '1' : '0');
-    } catch {
-      /* privat */
-    }
-  });
-  return d;
+  return foldable(d, key);
 }
 
 // "LF2 IT-Technik › Hardware": übergeordnete Ordner klein davor

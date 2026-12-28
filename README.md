@@ -178,8 +178,8 @@ TAI11/                            ← Ordnername = Klassenname im Heft
   angeboten, auch PDF und Office-Dateien (z. B. Excel-Vorlagen). Die Statusmatrix zeigt, wer die Datei geladen hat.
   Nicht im Heft-PDF. Höchstens 200 MB je Datei; `README.md`, `Thumbs.db` u. Ä. werden übergangen.
 - **Unterordner** sind beliebig tief möglich (bis 6 Ebenen). Jeder Ordner mit Dateien wird ein eigener Abschnitt,
-  im Heft erscheint das Material als aufklappbarer Ordnerbaum (LF › Kapitel › …). Wer welchen Ordner auf- oder
-  zugeklappt hat, merkt sich der Browser. Ordnungsnummern wie `01_` werden nicht angezeigt, Kapitelnummern wie
+  im Heft erscheint das Material als aufklappbarer Ordnerbaum (LF › Kapitel › …). Beim Start der App sind alle Ordner
+  zugeklappt; was man öffnet, bleibt offen, bis die App neu geladen wird. Ordnungsnummern wie `01_` werden nicht angezeigt, Kapitelnummern wie
   `2.4` oder `2.4.3_` bleiben bei Ordnern, Blättern und Dateien stehen (`2.4.3_AB_Prozessor_LSG.pptx` → „2.4.3 AB Prozessor“). Ein Unterordner `_Lehrer` ist auch dort nur für Lehrkräfte sichtbar.
 
 ### Selbstkontrolle in PowerPoint
@@ -335,7 +335,7 @@ seine Kapitel ein); der Filter gilt auch für PDF, Excel und „🃏 Lernkarten�
   allen nach wenigen Sekunden (kurz gelb markiert). Löschen kann, wer den Eintrag angelegt hat, und die Lehrkraft.
 - **🔒 Meine Liste:** nur für mich. Einträge wandern mit „→ 🔒“ bzw. „→ 👥“ zwischen beiden Listen (Doppelte werden übersprungen).
 
-Das Vokabelbuch startet immer leer mit einer Kapitelauswahl (mit Anzahl der Einträge); „Alle anzeigen“ geht auch. Suchen in allen Spalten, sortieren per Klick auf die Spaltenüberschrift, Spalten ein- und ausblenden (merkt sich das Gerät),
+Das Vokabelbuch startet immer leer mit einem zugeklappten Kapitelbaum (mit Anzahl der Einträge); „Alle anzeigen“ geht auch. Suchen in allen Spalten, sortieren per Klick auf die Spaltenüberschrift, Spalten ein- und ausblenden (merkt sich das Gerät),
 🔊 liest Englisch, Ukrainisch und Türkisch in der jeweiligen Sprache vor. „Liste einfügen“ übernimmt Zeilen aus Excel
 (Tab oder `;`). 🖨 PDF druckt die sichtbaren Spalten auf A4 quer, ⬇ Excel exportiert alles, 🃏 Lernkarten macht aus den
 Einträgen einen eigenen Stapel (Vorderseite Begriff, Rückseite nach Wahl, z. B. Bedeutung + Ukrainisch). Während einer
