@@ -335,7 +335,7 @@ seine Kapitel ein); der Filter gilt auch für PDF, Excel und „🃏 Lernkarten�
   allen nach wenigen Sekunden (kurz gelb markiert). Löschen kann, wer den Eintrag angelegt hat, und die Lehrkraft.
 - **🔒 Meine Liste:** nur für mich. Einträge wandern mit „→ 🔒“ bzw. „→ 👥“ zwischen beiden Listen (Doppelte werden übersprungen).
 
-Suchen in allen Spalten, sortieren per Klick auf die Spaltenüberschrift, Spalten ein- und ausblenden (merkt sich das Gerät),
+Das Vokabelbuch startet immer leer mit einer Kapitelauswahl (mit Anzahl der Einträge); „Alle anzeigen“ geht auch. Suchen in allen Spalten, sortieren per Klick auf die Spaltenüberschrift, Spalten ein- und ausblenden (merkt sich das Gerät),
 🔊 liest Englisch, Ukrainisch und Türkisch in der jeweiligen Sprache vor. „Liste einfügen“ übernimmt Zeilen aus Excel
 (Tab oder `;`). 🖨 PDF druckt die sichtbaren Spalten auf A4 quer, ⬇ Excel exportiert alles, 🃏 Lernkarten macht aus den
 Einträgen einen eigenen Stapel (Vorderseite Begriff, Rückseite nach Wahl, z. B. Bedeutung + Ukrainisch). Während einer
@@ -391,7 +391,8 @@ wenn alle abgegeben haben.
 
 ### Aufträge: vom Ticket zur Doku
 
-Karte **🎫 Auftrag mit Kunden-Ticket** im Reiter *Unterricht*. Eine Klasse arbeitet in sechs Phasen: Ticket, Information,
+Eigener Reiter **Aufträge** neben dem Lernportfolio, geordnet als Ordnerbaum wie das Material (LF › Kapitel). Lehrkräfte bereiten
+dort vor, führen durch und finden frühere Aufträge; Schüler finden dort ihre Tickets und Dokus. Eine Klasse arbeitet in sechs Phasen: Ticket, Information,
 Planung, Ausführung, Kontrolle, Bewertung.
 
 1. **Vorbereiten:** Anwesenheit abhaken (grüner Punkt = heute schon in der App), Gruppen auslosen. Die App vermeidet Paare, die
@@ -404,8 +405,8 @@ Planung, Ausführung, Kontrolle, Bewertung.
 6. **✔ Abschließen:** Die Doku (Ticket, Planung, Ausführung, Kontrolle, Bewertung) steht bei allen aus der Gruppe im Lernportfolio
    und im Heft-PDF. Ohne Punkte und Note.
 
-**Nachzügler:** „kommt dazu“ steckt sie in die kleinste Gruppe, „arbeitet allein“ gibt ein eigenes Ticket mit allen Phasen. Unter
-*Frühere Aufträge* geht auch „nachholen lassen“. Die Anwesenheit wird nach 14 Tagen gelöscht.
+**Nachzügler:** „kommt dazu“ steckt sie in die kleinste Gruppe, „arbeitet allein“ gibt ein eigenes Ticket mit allen Phasen. Bei
+einem durchgeführten Auftrag geht auch „nachholen lassen“. Die Anwesenheit wird nach 14 Tagen gelöscht.
 
 **Ticketdatei** neben dem Arbeitsblatt im Material-Repo, der Name beginnt mit `_Auftrag`, z. B. `_Auftrag 2.4.4 Arbeitsspeicher.txt`:
 

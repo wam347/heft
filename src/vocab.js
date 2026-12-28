@@ -116,7 +116,8 @@ function foldersOf(classId) {
   }
   return [...map.values()].sort((a, b) => natural(a.folder.replace('/#', '/'), b.folder.replace('/#', '/')));
 }
-const inFolder = (entry, folder) => !folder || entry.folder === folder || String(entry.folder || '').startsWith(`${folder}/`);
+const NONE = '#ohne'; // Einträge ohne Kapitel
+const inFolder = (entry, folder) => (folder === NONE ? !entry.folder : false) || !folder || entry.folder === folder || String(entry.folder || '').startsWith(`${folder}/`);
 
 function entriesFor(user, a, classId, scope, folder) {
   const list = scope === 'lehrkraft' ? teacherList(classId, a.teacher) : listOf(classId, ownerOf(scope, user));

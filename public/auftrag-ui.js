@@ -1,4 +1,4 @@
-// Aufträge: Start und Übersicht (Lehrkraft, Reiter „Unterricht“), Gruppenansicht mit sechs Phasen (Schüler), Leiste
+// Aufträge: Reiter mit Ordnerbaum, Start und Übersicht (Lehrkraft), Gruppenansicht mit sechs Phasen (Schüler), Leiste
 import { beamer } from './classroom-ui.js';
 
 const deDate = (d) => String(d).split('-').reverse().join('.');
@@ -19,14 +19,56 @@ export function renderJobPill(ctx, jobs) {
     h('span', {}, ICON[j.phase]), h('b', {}, j.phase === 0 ? `Neues Ticket${j.von ? ` von ${j.von}` : ''}` : `${j.phase + 1}. ${j.phaseName}`), h('span', { class: 'lbl' }, `${j.groupName} · öffnen`))));
 }
 
-// ---------- Liste im Lernportfolio (Schüler) ----------
-export async function jobSection(cls, ctx) {
+// ---------- Ordnerbaum wie im Lernportfolio (LF › Kapitel › Auftrag) ----------
+// items: [{ folders: [{ key, title }], node }]; auf- und zugeklappt merkt sich der Browser
+function jobTree(h, classId, items) {
+  const root = { children: new Map(), items: [] };
+  for (const it of items) {
+    let n = root;
+    for (const f of it.folders || []) {
+      if (!n.children.has(f.key)) n.children.set(f.key, { ...f, children: new Map(), items: [] });
+      n = n.children.get(f.key);
+    }
+    n.items.push(it);
+  }
+  const cmp = (a, b) => a.key.localeCompare(b.key, 'de', { numeric: true, sensitivity: 'base' });
+  const count = (n) => n.items.length + [...n.children.values()].reduce((s, c) => s + count(c), 0);
+  const list = (n) => (n.items.length ? h('ul', { class: 'sheet-list' }, n.items.map((i) => i.node)) : null);
+  const draw = (n, depth) => {
+    const key = `heft-auftraege:${classId}:${n.key}`;
+    let open = true;
+    try { open = localStorage.getItem(key) !== '0'; } catch {}
+    const c = count(n);
+    const d = h('details', { class: `folder depth-${Math.min(depth, 3)}`, open }, h('summary', {}, h('span', { class: 'ftitle' }, n.title), h('span', { class: 'finfo' }, `${c} ${c === 1 ? 'Eintrag' : 'Einträge'}`)),
+      list(n), [...n.children.values()].sort(cmp).map((x) => draw(x, depth + 1)));
+    d.addEventListener('toggle', () => { try { localStorage.setItem(key, d.open ? '1' : '0'); } catch {} });
+    return d;
+  };
+  return h('div', { class: 'tree' }, list(root), [...root.children.values()].sort(cmp).map((n) => draw(n, 0)));
+}
+
+// ---------- Reiter „Aufträge“ ----------
+export async function jobsView(cls, ctx, teacher) {
   const { h, api } = ctx;
-  const r = await api(`/classes/${cls.id}/auftraege`).catch(() => ({}));
-  if (!r.mine?.length) return null;
-  return h('div', { class: 'section' }, h('h3', {}, 'Aufträge'), h('ul', { class: 'sheet-list' }, r.mine.map((j) => h('li', {},
-    h('div', { class: 'title' }, h('a', { href: `#/auftrag/${j.groupId}` }, '🎫 ', j.title), h('div', { class: 'muted small' }, `${deDate(j.day)} · ${j.groupName}`)),
-    j.makeup ? h('span', { class: 'badge begonnen' }, 'nachholen') : j.done ? h('span', { class: 'badge korrigiert' }, 'abgeschlossen') : h('span', { class: 'badge begonnen' }, `läuft: ${j.phaseName}`)))));
+  if (teacher) return h('div', { class: 'tools' }, await jobCard(cls, ctx));
+  const wrap = h('div');
+  const load = async () => {
+    const { mine = [] } = await api(`/classes/${cls.id}/auftraege`);
+    const row = (j) => h('li', {},
+      h('div', { class: 'title' }, h('a', { href: `#/auftrag/${j.groupId}` }, '🎫 ', j.title), h('div', { class: 'muted small' }, `${deDate(j.day)} · ${j.groupName}`)),
+      j.makeup ? h('span', { class: 'badge begonnen' }, 'allein bearbeiten') : j.done ? h('span', { class: 'badge korrigiert' }, 'abgeschlossen') : h('span', { class: 'badge begonnen' }, `läuft: ${j.phaseName}`));
+    const now = mine.filter((j) => !j.done && !j.makeup);
+    put(wrap,
+      now.map((j) => h('a', { class: 'jnow', href: `#/auftrag/${j.groupId}` }, h('span', {}, ICON[j.phase]), h('b', {}, `Jetzt dran: ${j.title}`), h('span', {}, `${j.groupName} · ${j.phase + 1}. ${j.phaseName}`))),
+      mine.length ? jobTree(h, cls.id, mine.map((j) => ({ folders: j.folders, node: row(j) }))) : h('p', { class: 'muted' }, 'Noch keine Aufträge. Wenn deine Lehrkraft einen Auftrag startet, bekommst du hier dein Ticket.'));
+  };
+  await load();
+  const onMsg = (e) => {
+    if (!wrap.isConnected) return window.removeEventListener('heft-classroom', onMsg);
+    if (e.detail === cls.id) load().catch(() => {});
+  };
+  window.addEventListener('heft-classroom', onMsg);
+  return wrap;
 }
 
 // ---------- Ticket ----------
@@ -195,7 +237,7 @@ export async function viewJob(groupId, ctx) {
   const onMsg = (e) => { if (e.detail.type === 'auftrag' && e.detail.jobId === d.jobId && (!e.detail.groupId || e.detail.groupId === d.id)) refresh(); };
   window.addEventListener('heft-auftrag', onMsg);
   const iv = setInterval(refresh, 10000); // falls die Live-Verbindung fehlt; löst auch abgelaufene „schreibt gerade“
-  crumbs({ label: d.class.name, href: `#/klasse/${d.class.id}${d.teacher ? '/unterricht' : ''}` }, { label: 'Auftrag', href: `#/auftrag/${d.id}` });
+  crumbs({ label: d.class.name, href: `#/klasse/${d.class.id}/auftraege` }, { label: 'Auftrag', href: `#/auftrag/${d.id}` });
   put($app, root);
   render();
   document.getElementById('job-pill')?.remove();
@@ -207,8 +249,8 @@ export async function viewJob(groupId, ctx) {
   };
 }
 
-// ---------- Lehrkraft: Karte im Reiter „Unterricht“ ----------
-export async function jobCard(cls, ctx, onAttendance) {
+// ---------- Lehrkraft: vorbereiten, durchführen, nachsehen ----------
+async function jobCard(cls, ctx) {
   const { h, api, toast } = ctx;
   const card = h('section', { class: 'box jobcard' });
   let data = await api(`/classes/${cls.id}/auftraege`);
@@ -229,7 +271,6 @@ export async function jobCard(cls, ctx, onAttendance) {
     const r = await api(`/classes/${cls.id}/anwesenheit`, { method: 'PUT', body: { students: list } });
     draft.students = r.students;
     draft.groups = null;
-    onAttendance?.(r.students);
     render();
   };
   const draw = async () => {
@@ -325,14 +366,19 @@ export async function jobCard(cls, ctx, onAttendance) {
     ];
   };
 
-  // ----- Auswahl -----
-  const listView = () => [
-    h('header', {}, h('h2', {}, h('span', { class: 'ico' }, '🎫'), 'Auftrag mit Kunden-Ticket')),
-    data.templates.length
-      ? h('ul', { class: 'sheet-list' }, data.templates.map((t) => h('li', {}, h('div', { class: 'title' }, t.title, h('div', { class: 'muted small' }, `${t.tickets.length} ${t.tickets.length === 1 ? 'Ticket' : 'Tickets'} · ${t.minutes.reduce((a, b) => a + b, 0)} Minuten`)), h('button', { class: 'primary', onclick: () => run(() => newDraft(t)) }, 'Vorbereiten'))))
-      : h('p', { class: 'muted small' }, 'Noch keine Aufträge. Lege im Material-Repo neben das Arbeitsblatt eine Datei „_Auftrag ….txt“ (Anleitung im README).'),
-    data.old.length ? h('details', { style: 'margin-top:.6rem' }, h('summary', {}, `Frühere Aufträge (${data.old.length})`), h('ul', { class: 'sheet-list' }, data.old.map((o) => h('li', {}, h('div', { class: 'title' }, h('button', { class: 'linkbtn', onclick: () => { run(async () => { detail = await api(`/auftraege/${o.id}`); render(); }); } }, o.title)), h('span', { class: 'muted small' }, `${deDate(o.day)} · ${o.groups} Gruppen`))))) : null,
-  ];
+  // ----- Auswahl: Vorlagen und frühere Aufträge im selben Ordnerbaum -----
+  const listView = () => {
+    const items = [
+      ...data.templates.map((t) => ({ folders: t.folders, node: h('li', {}, h('div', { class: 'title' }, '🎫 ', t.title, h('div', { class: 'muted small' }, `${t.tickets.length} ${t.tickets.length === 1 ? 'Ticket' : 'Tickets'} · ${t.minutes.reduce((a, b) => a + b, 0)} Minuten`)),
+        cls.archived ? null : h('button', { class: 'primary', onclick: () => run(() => newDraft(t)) }, 'Vorbereiten')) })),
+      ...data.old.map((o) => ({ folders: o.folders, node: h('li', { class: 'jold' }, h('div', { class: 'title' }, h('button', { class: 'linkbtn', onclick: () => run(async () => { detail = await api(`/auftraege/${o.id}`); render(); }) }, `Durchgeführt am ${deDate(o.day)}: ${o.title}`)), h('span', { class: 'muted small' }, `${o.groups} ${o.groups === 1 ? 'Gruppe' : 'Gruppen'}`)) })),
+    ];
+    return [
+      h('header', {}, h('h2', {}, h('span', { class: 'ico' }, '🎫'), 'Aufträge mit Kunden-Ticket')),
+      items.length ? jobTree(h, cls.id, items) : null,
+      data.templates.length || cls.archived ? null : h('p', { class: 'muted small' }, 'Noch keine Aufträge. Lege im Material-Repo neben das Arbeitsblatt eine Datei „_Auftrag ….txt“ (Anleitung im README).'),
+    ];
+  };
 
   const render = () => put(card, ...(detail ? jobView(detail) : data.active ? jobView(data.active) : draft ? draftView() : listView()));
   render();

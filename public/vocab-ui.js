@@ -40,10 +40,10 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
   const folderPath = (folder) => (folder ? folder.split('/').map((_, k, a) => folderShort.get(a.slice(0, k + 1).join('/')) || a[k]).join(' › ') : '');
   let hidden = new Set();
   try { hidden = new Set(JSON.parse(localStorage.getItem(HIDE_KEY) || '[]')); } catch {}
-  const FOLDER_KEY = `jbs-vokabeln-ordner:${cls.id}`;
-  let folder = '';
-  try { folder = localStorage.getItem(FOLDER_KEY) || ''; } catch {}
-  if (folder && !folderShort.has(folder)) folder = '';
+  // Start immer leer: erst Lernfeld/Kapitel wählen (null = nichts gewählt, '' = alle, NONE = ohne Kapitel)
+  const NONE = '#ohne';
+  let folder = null;
+  const folderName = () => (folder === NONE ? 'ohne Kapitel' : folder ? folderShort.get(folder) : '');
   let sort = { f: scope === 'lehrkraft' ? '' : 'term', dir: 1 }; // Lehrkraft: Reihenfolge wie im Material
   let filter = '';
   let entries = d.entries;
@@ -62,7 +62,8 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
 
   const visible = () => FIELDS.filter((f) => f === 'term' || !hidden.has(f));
   const canDelete = (e) => !shared || e.createdBy === d.me || d.teacher;
-  const inFolder = (e) => !folder || e.folder === folder || String(e.folder || '').startsWith(`${folder}/`);
+  const inFolder = (e) => folder === '' || (folder === NONE ? !e.folder : false) || (folder && folder !== NONE && matches(e, folder));
+  const matches = (e, folder) => e.folder === folder || String(e.folder || '').startsWith(`${folder}/`);
   const showFolder = () => !hidden.has('folder') && folders.length > 0;
 
   // ---------- Kopf ----------
@@ -72,12 +73,16 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
     h('option', { value: '', ...(sel ? {} : { selected: '' }) }, empty),
     ...folders.map((f) => h('option', { value: f.folder, ...(sel === f.folder ? { selected: '' } : {}) }, `${'\u00a0\u00a0\u00a0'.repeat(f.depth)}${f.title}`)),
   ];
-  const folderSel = h('select', { class: 'vfolder', title: 'Nach Lernfeld/Kapitel filtern', onchange: (e) => {
-    folder = e.target.value;
-    try { localStorage.setItem(FOLDER_KEY, folder); } catch {}
-    if (freshFolder) freshFolder.value = folder;
+  const folderSel = h('select', { class: 'vfolder', title: 'Lernfeld/Kapitel wählen', onchange: (e) => choose(e.target.value === '?' ? null : e.target.value) },
+    h('option', { value: '?', selected: '' }, 'Lernfeld / Kapitel wählen …'),
+    ...folderOptions('x', 'Alle anzeigen'),
+    teacherList ? null : h('option', { value: NONE }, 'Ohne Kapitel'));
+  function choose(f) {
+    folder = f;
+    folderSel.value = f === null ? '?' : f;
+    if (freshFolder) freshFolder.value = f && f !== NONE ? f : '';
     render(true);
-  } }, folderOptions(folder, 'Alle Lernfelder und Kapitel'));
+  }
   const search = h('input', { type: 'search', placeholder: 'Suchen in allen Spalten …', class: 'vsearch', oninput: (e) => { filter = e.target.value.trim().toLowerCase(); render(); } });
   const colPick = h('details', { class: 'colpick' }, h('summary', {}, 'Spalten'),
     h('div', { class: 'menu' }, [...(folders.length ? ['folder'] : []), ...FIELDS.filter((f) => f !== 'term')].map((f) =>
@@ -90,7 +95,8 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
         render(true);
       } }), ' ', f === 'folder' ? 'Lernfeld / Kapitel' : L[f]))));
 
-  const q = () => `classId=${cls.id}&scope=${scope}&ordner=${encodeURIComponent(folder)}`;
+  const q = () => `classId=${cls.id}&scope=${scope}&ordner=${encodeURIComponent(folder || '')}`;
+  const chosen = () => folder !== null || (toast('Bitte zuerst ein Lernfeld oder Kapitel wählen.', true), false);
   const pdfLink = () => `/api/vokabeln/druck.pdf?${q()}&spalten=${visible().join(',')}`;
   const xlsLink = () => `/api/vokabeln/export.xlsx?${q()}`;
   const selBar = h('div', { class: 'selbar', hidden: true });
@@ -108,11 +114,11 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
   };
 
   const tools = h('div', { class: 'row vtools' },
-    folders.length ? folderSel : null, search, colPick,
+    folderSel, search, colPick,
     h('span', { style: 'flex:1' }),
-    h('a', { class: 'btn', href: pdfLink(), target: '_blank', onclick: (e) => { e.currentTarget.href = pdfLink(); } }, '🖨 PDF'),
-    h('a', { class: 'btn', href: xlsLink(), onclick: (e) => { e.currentTarget.href = xlsLink(); } }, '⬇ Excel'),
-    h('button', { onclick: () => makeCards(null) }, '🃏 Lernkarten'));
+    h('a', { class: 'btn', href: pdfLink(), target: '_blank', onclick: (e) => { if (!chosen()) return e.preventDefault(); e.currentTarget.href = pdfLink(); } }, '🖨 PDF'),
+    h('a', { class: 'btn', href: xlsLink(), onclick: (e) => { if (!chosen()) return e.preventDefault(); e.currentTarget.href = xlsLink(); } }, '⬇ Excel'),
+    h('button', { onclick: () => chosen() && makeCards(null) }, '🃏 Lernkarten'));
 
   // ---------- Tabelle ----------
   const thead = h('thead');
@@ -131,11 +137,15 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
   buildHead();
   table.append(thead, tbody);
 
-  const autosize = (ta) => {
-    if (!ta.isConnected) return;
-    ta.style.height = 'auto';
-    if (ta.scrollHeight) ta.style.height = `${Math.min(ta.scrollHeight, 220)}px`;
+  // Höhen gesammelt anpassen (erst alle zurücksetzen, dann alle messen, dann alle setzen) – einzeln wäre es bei
+  // langen Listen sehr langsam, weil der Browser die Tabelle nach jedem Feld neu berechnet
+  const autosizeAll = (list) => {
+    const tas = [...list].filter((ta) => ta.isConnected);
+    for (const ta of tas) ta.style.height = 'auto';
+    const hs = tas.map((ta) => ta.scrollHeight);
+    tas.forEach((ta, i) => { if (hs[i]) ta.style.height = `${Math.min(hs[i], 220)}px`; });
   };
+  const autosize = (ta) => autosizeAll([ta]);
   const timers = new Map();
 
   function saveLater(e, f, value) {
@@ -209,6 +219,19 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
     return r;
   }
 
+  // Kapitelauswahl, solange nichts gewählt ist: nur Kapitel, in denen etwas steht
+  const picker = h('div', { class: 'vpick' });
+  const renderPicker = () => {
+    const rowsOf = folders.map((f) => ({ f, n: entries.filter((e) => matches(e, f.folder)).length })).filter((x) => x.n);
+    const none = entries.filter((e) => !e.folder).length;
+    picker.replaceChildren(
+      h('p', {}, h('b', {}, 'Wähle ein Lernfeld oder Kapitel'), ' – oder suche oben nach einem Wort.'),
+      h('div', { class: 'vpicklist' },
+        ...rowsOf.map(({ f, n }) => h('button', { class: `d${Math.min(f.depth, 2)}`, onclick: () => choose(f.folder) }, h('span', {}, f.title), h('span', { class: 'badge' }, n))),
+        ...(none ? [h('button', { class: 'd0', onclick: () => choose(NONE) }, h('span', {}, 'Ohne Kapitel'), h('span', { class: 'badge' }, none))] : []),
+        h('button', { class: 'd0', onclick: () => choose('') }, h('span', {}, 'Alle anzeigen'), h('span', { class: 'badge' }, entries.length))));
+  };
+
   const empty = h('p', { class: 'muted small', hidden: true }, teacherList
     ? (d.teacher
       ? 'Noch keine Vokabeln der Lehrkraft. Lege eine Datei mit „Vokabeln“ oder „Wortspeicher“ im Namen in den Kapitelordner im Material-Repo (CSV oder Excel, Spalten: Begriff; Bedeutung; Englisch; Ukrainisch; Türkisch; Sonstiges).'
@@ -219,7 +242,7 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
     const key = (e) => (sort.f === 'folder' ? folderPath(e.folder) : e[sort.f]);
     const cmp = (a, b) => (sort.f ? String(key(a) || '').localeCompare(String(key(b) || ''), 'de', { sensitivity: 'base', numeric: true }) * sort.dir : 0);
     const list = entries
-      .filter((e) => inFolder(e) && (!filter || FIELDS.some((f) => (e[f] || '').toLowerCase().includes(filter))))
+      .filter((e) => (inFolder(e) || (folder === null && filter)) && (!filter || FIELDS.some((f) => (e[f] || '').toLowerCase().includes(filter))))
       .map((e, i) => [e, i]).sort(([a, i], [b, j]) => cmp(a, b) || i - j).map(([e]) => e);
     const keep = new Set(list.map((e) => e.id));
     for (const [id, r] of rows) if (!entries.some((e) => e.id === id)) { r.tr.remove(); rows.delete(id); }
@@ -230,9 +253,13 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
       for (const tr of trs) if (!tr.isConnected) tbody.append(tr);
       for (const [id, r] of rows) if (!keep.has(id)) r.tr.remove();
     }
-    for (const tr of trs) for (const ta of tr.querySelectorAll('textarea')) autosize(ta);
-    countEl.textContent = `${entries.length} Einträge${folder || filter ? ` · ${list.length} angezeigt` : ''}`;
-    empty.hidden = list.length > 0;
+    table.hidden = !list.length; // vor dem Messen sichtbar machen
+    if (tbody.isConnected) autosizeAll(tbody.querySelectorAll('textarea'));
+    countEl.textContent = `${entries.length} Einträge${folder !== '' || filter ? ` · ${list.length} angezeigt` : ''}`;
+    const start = folder === null && !filter && entries.length > 0;
+    picker.hidden = !start;
+    if (start) renderPicker();
+    empty.hidden = list.length > 0 || start;
     renderSel();
   }
 
@@ -245,8 +272,14 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
       fresh[f] = inp;
       return inp;
     }),
-    folders.length ? (freshFolder = h('select', { 'aria-label': 'Neu: Lernfeld / Kapitel', title: 'Lernfeld / Kapitel' }, folderOptions(folder, 'Kapitel …'))) : null,
+    folders.length ? (freshFolder = h('select', { 'aria-label': 'Neu: Lernfeld / Kapitel', title: 'Lernfeld / Kapitel' }, folderOptions('', 'Kapitel …'))) : null,
     h('button', { class: 'primary', onclick: () => add() }, '+ Eintragen'));
+  // Neues soll sichtbar sein: noch nichts gewählt → dorthin springen, wo der Eintrag liegt
+  function showNew(f) {
+    if (folder !== null) return;
+    folder = f || NONE;
+    folderSel.value = folder;
+  }
   async function add() {
     const body = { classId: cls.id, scope, folder: freshFolder?.value || '', ...Object.fromEntries(FIELDS.map((f) => [f, fresh[f].value])) };
     if (!FIELDS.some((f) => fresh[f].value.trim())) return fresh.term.focus();
@@ -254,6 +287,7 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
       await api('/vokabeln', { body });
       for (const f of FIELDS) fresh[f].value = '';
       fresh.term.focus();
+      showNew(body.folder);
       await refresh(true);
     } catch (x) { toast(x.message, true); }
   }
@@ -266,6 +300,7 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
         const r = await api('/vokabeln', { body: { classId: cls.id, scope, folder: freshFolder?.value || '', text: paste.value } });
         paste.value = '';
         toast(`${r.ids.length} Einträge übernommen.`);
+        showNew(freshFolder?.value || '');
         await refresh(true);
       } catch (x) { toast(x.message, true); }
     } }, 'Übernehmen'));
@@ -283,12 +318,12 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
   function makeCards(ids) {
     const dlg = h('dialog', { class: 'vdlg' });
     const name = { lehrkraft: 'Vokabeln', klasse: `Vokabeln ${cls.name}`, ich: 'Meine Vokabeln' }[scope];
-    const title = h('input', { value: folder ? `${name} ${folderShort.get(folder)}` : name, maxlength: 80 });
+    const title = h('input', { value: folder ? `${name} ${folderName()}` : name, maxlength: 80 });
     const count = ids ? ids.length : entries.filter(inFolder).length;
     const backs = FIELDS.filter((f) => f !== 'term').map((f) => h('label', {}, h('input', { type: 'checkbox', value: f, ...(f === 'meaning' ? { checked: '' } : {}) }), ' ', L[f]));
     dlg.append(
       h('h3', {}, '🃏 Lernkarten aus Vokabeln'),
-      h('p', { class: 'muted small' }, `${count} Einträge${!ids && folder ? ` aus ${folderPath(folder)}` : ''} · Vorderseite: Abkürzung / Begriff`),
+      h('p', { class: 'muted small' }, `${count} Einträge${!ids && folder ? ` aus ${folder === NONE ? 'Einträgen ohne Kapitel' : folderPath(folder)}` : ''} · Vorderseite: Abkürzung / Begriff`),
       h('label', {}, 'Name des Stapels', title),
       h('div', { class: 'muted small', style: 'margin-top:.6rem' }, 'Auf die Rückseite:'),
       h('div', { class: 'vbacks' }, backs),
@@ -297,7 +332,7 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
         h('button', { class: 'primary', onclick: async () => {
           const back = backs.map((l) => l.querySelector('input')).filter((i) => i.checked).map((i) => i.value);
           try {
-            const r = await api('/vokabeln/lernkarten', { body: { classId: cls.id, scope, ordner: folder, ids, back, title: title.value } });
+            const r = await api('/vokabeln/lernkarten', { body: { classId: cls.id, scope, ordner: folder || '', ids, back, title: title.value } });
             dlg.close();
             toast(`Stapel mit ${r.count} Karten angelegt.`);
             location.hash = `#/karten/${r.key}`;
@@ -335,10 +370,9 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
     h('div', { class: 'row vhead' }, scopeBtns, countEl),
     h('p', { class: 'muted small' }, info),
     d.archived ? h('div', { class: 'banner info' }, 'Archiv – nur lesen.') : teacherList ? '' : h('div', {}, addRow, importBox),
-    tools, selBar,
+    tools, selBar, picker,
     h('div', { class: 'vscroll' }, table),
     empty);
   render(true);
-  requestAnimationFrame(() => { for (const ta of tbody.querySelectorAll('textarea')) autosize(ta); });
   return wrap;
 }

@@ -6,7 +6,7 @@ import { decksView, viewCards, editDeck } from './cards-ui.js';
 import { vocabView, stopVocab } from './vocab-ui.js';
 import { viewLive } from './live-ui.js';
 import { weatherBox, webSearch } from './weather.js';
-import { jobSection, viewJob } from './auftrag-ui.js';
+import { jobsView, viewJob } from './auftrag-ui.js';
 import { watchClassroom, stopClassroom, refreshPill, toolsView, progressView, schoolYearView } from './classroom-ui.js';
 import { openScanner, uploadScan, fitOnPage } from './scan.js';
 
@@ -930,8 +930,8 @@ function credTable(rows) {
 
 function classTabs(cls, active, teacher) {
   const tabs = [['heft', teacher ? 'Notizbuch' : 'Mein Lernportfolio']];
-  tabs.push(['karten', 'Lernkarten'], ['vokabeln', 'Vokabeln'], ['lernstand', 'Lernstand']);
-  if (teacher && !cls.archived) tabs.splice(1, 0, ['unterricht', 'Unterricht']);
+  tabs.push(['auftraege', 'Aufträge'], ['karten', 'Lernkarten'], ['vokabeln', 'Vokabeln'], ['lernstand', 'Lernstand']);
+  if (teacher && !cls.archived) tabs.splice(2, 0, ['unterricht', 'Unterricht']);
   if (teacher) tabs.push(['status', 'Statusmatrix'], ['mitglieder', 'Mitglieder'], ['material', 'Material']);
   return h('nav', { class: 'tabs' }, tabs.map(([k, l]) => h('a', { href: `#/klasse/${cls.id}/${k}`, class: k === active ? 'active' : '' }, l)));
 }
@@ -976,6 +976,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
 
   if (tab === 'status' && nb.teacher) return $app.replaceChildren(...head, await matrixView(cls));
   if (tab === 'unterricht' && nb.teacher) return $app.replaceChildren(...head, await toolsView(cls, { h, api, toast }));
+  if (tab === 'auftraege' && (nb.teacher || !cls.examRunning)) return $app.replaceChildren(...head, await jobsView(cls, { h, api, toast }, nb.teacher));
   if (tab === 'lernstand' && !cls.examRunning) return $app.replaceChildren(...head, await progressView(cls, { h, api }));
   if (tab === 'karten' && !cls.examRunning) return $app.replaceChildren(...head, await decksView(cls, { api, h, toast }));
   if (tab === 'vokabeln' && !cls.examRunning) return $app.replaceChildren(...head, await vocabView(cls, { api, h, toast }, sub || 'lehrkraft'));
@@ -1020,10 +1021,6 @@ async function viewClass(id, tab = 'heft', sub = '') {
     body.push(h('p', { class: 'muted' }, nb.teacher
       ? 'Noch kein Material. Lege im Material-Repo einen Ordner mit dem Klassennamen an und pushe Arbeitsblätter hinein (siehe Reiter „Material“).'
       : 'Noch keine Arbeitsblätter.'));
-  }
-  if (!nb.teacher && !examMode) {
-    const js = await jobSection(cls, { h, api });
-    if (js) body.push(js);
   }
   const oldOwn = nb.sections.find((x) => x.area === 'eigene');
   const tree = { children: new Map(), lists: [], items: [] };

@@ -1,5 +1,5 @@
 // Unterricht: Timer (Beamer), Blitzumfrage, Zufall und Gruppen; Lernstand; Schuljahreswechsel
-import { renderJobPill, jobCard } from './auftrag-ui.js';
+import { renderJobPill } from './auftrag-ui.js';
 
 const state = new Map(); // classId -> { poll, timer, offset }
 let source = null;
@@ -332,12 +332,7 @@ export async function toolsView(cls, ctx) {
     if (!s().timer || !timerCard.querySelector('.row button.danger')) renderTimer();
   };
   window.addEventListener('heft-classroom', onUpd);
-  const jobs = await jobCard(cls, ctx, (list) => {
-    absent = new Set(list.filter((x) => !x.present).map((x) => x.id));
-    renderRand();
-    renderGroups();
-  });
-  wrap.append(jobs, h('div', { class: 'toolgrid' }, timerCard, pollCard, randCard, groupCard));
+  wrap.append(h('div', { class: 'toolgrid' }, timerCard, pollCard, randCard, groupCard));
   return wrap;
 }
 

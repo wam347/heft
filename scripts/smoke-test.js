@@ -673,6 +673,7 @@ const step = (t) => console.log('✓', t);
       const ls = await teacher(`${L}/auftraege`);
       assert.equal(ls.templates.length, 1);
       assert.equal(ls.templates[0].tickets.length, 2);
+      assert.deepEqual(ls.templates[0].folders, [{ key: '01_LF2 Betriebssysteme', title: 'LF2 Betriebssysteme' }], 'Ordnerbaum');
       assert.ok(!(await olena(`${L}/notebook`)).sections.some((s) => s.items.some((i) => /Auftrag/.test(i.title))), 'Ticketdatei ist kein Blatt');
       assert.equal((await olena(`${L}/anwesenheit`)).code, 403);
       const an = await teacher(`${L}/anwesenheit`);

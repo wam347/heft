@@ -300,6 +300,15 @@ function sheetFor(job, def, user) {
   return { id: s.id, title: s.title, copyId: copy?.id || null };
 }
 
+// Ordner wie im Lernportfolio beschriften: [{ key, title }] vom Lernfeld bis zum Kapitel
+function folderNames(classId, folder) {
+  if (!folder) return [];
+  const parts = folder.split('/');
+  const sec = db.prepare('SELECT title FROM sections WHERE class_id = ? AND (folder = ? OR folder LIKE ?) ORDER BY length(folder) LIMIT 1').get(classId, folder, `${folder.replace(/[%_]/g, '_')}/%`);
+  const titles = sec ? sec.title.split(' › ') : [];
+  return parts.map((p, i) => ({ key: parts.slice(0, i + 1).join('/'), title: titles[i] || p.replace(/^\d+_/, '') }));
+}
+
 // Kurzinfo für die Leiste auf allen Seiten
 function brief(classId, user) {
   const job = activeJob(classId);
@@ -484,15 +493,15 @@ function register(api) {
         active: act ? jobView(act) : null,
         templates: db.prepare('SELECT id, title, folder, def FROM job_templates WHERE class_id = ? AND removed = 0').all(id).map((t) => {
           const d = JSON.parse(t.def);
-          return { id: t.id, title: t.title, folder: t.folder, size: d.gruppen, tickets: d.tickets.map((x) => publicTicket(x, true)), minutes: d.phasen.map((p) => p.min) };
+          return { id: t.id, title: t.title, folders: folderNames(id, t.folder), size: d.gruppen, tickets: d.tickets.map((x) => publicTicket(x, true)), minutes: d.phasen.map((p) => p.min) };
         }).sort((a, b) => a.title.localeCompare(b.title, 'de', { numeric: true })),
-        old: db.prepare('SELECT j.id, j.title, j.day, (SELECT COUNT(*) FROM job_groups g WHERE g.job_id = j.id) AS groups FROM jobs j WHERE j.class_id = ? AND j.done = 1 ORDER BY j.id DESC').all(id),
+        old: db.prepare('SELECT j.id, j.title, j.day, j.folder, (SELECT COUNT(*) FROM job_groups g WHERE g.job_id = j.id) AS groups FROM jobs j WHERE j.class_id = ? AND j.done = 1 ORDER BY j.id DESC').all(id).map(({ folder, ...j }) => ({ ...j, folders: folderNames(id, folder) })),
       });
     }
     if (db.prepare('SELECT exam_sheet_id FROM classes WHERE id = ?').get(id)?.exam_sheet_id) return res.json({ mine: [] });
     res.json({
-      mine: db.prepare('SELECT g.id AS groupId, g.name AS groupName, g.makeup, j.title, j.day, j.done, j.phase FROM job_members m JOIN job_groups g ON g.id = m.group_id JOIN jobs j ON j.id = g.job_id WHERE m.user_id = ? AND j.class_id = ? ORDER BY j.id DESC').all(req.user.id, id)
-        .map((r) => ({ ...r, done: !!r.done, makeup: !!r.makeup, phaseName: PHASES[r.phase].name })),
+      mine: db.prepare('SELECT g.id AS groupId, g.name AS groupName, g.makeup, j.title, j.day, j.done, j.phase, j.folder FROM job_members m JOIN job_groups g ON g.id = m.group_id JOIN jobs j ON j.id = g.job_id WHERE m.user_id = ? AND j.class_id = ? ORDER BY j.id DESC').all(req.user.id, id)
+        .map(({ folder, ...r }) => ({ ...r, folders: folderNames(id, folder), done: !!r.done, makeup: !!r.makeup, phaseName: PHASES[r.phase].name })),
     });
   });
 
