@@ -512,6 +512,69 @@ async function exportBoard(boardId) {
   return Buffer.from(await out.save());
 }
 
+// ---------- Dokumentation eines Auftrags ----------
+const DOC = { x: 56, top: 70, bottom: 60, w: 595.28 - 112 };
+// Text umbrechen und auf A4-Seiten verteilen; liefert je Seite eine Liste von Zeilen
+function layoutJobDoc(groupId, fonts) {
+  const STYLE = {
+    title: { f: 'bold', s: 20, c: 'blue', before: 0 }, meta: { f: 'regular', s: 9.5, c: 'quiet', before: 4 },
+    h: { f: 'bold', s: 14, c: 'blue', before: 16 }, label: { f: 'bold', s: 10.5, c: 'ink', before: 8 },
+    p: { f: 'regular', s: 11, c: 'ink', before: 2 }, choice: { f: 'regular', s: 11, c: 'ink', before: 5 },
+  };
+  const wrap = (text, font, size, width) => {
+    const out = [];
+    for (const para of String(text).replace(/\t/g, ' ').replace(/[\u0000-\u0009\u000b-\u001f]/g, '').split('\n')) {
+      let line = '';
+      for (let word of para.split(/ +/)) {
+        const fits = (t) => font.widthOfTextAtSize(t, size) <= width;
+        if (fits(line ? `${line} ${word}` : word)) { line = line ? `${line} ${word}` : word; continue; }
+        if (line) out.push(line);
+        while (!fits(word)) { // sehr lange Wörter, z. B. Pfade
+          let n = 1;
+          while (n < word.length && fits(word.slice(0, n + 1))) n++;
+          out.push(word.slice(0, n));
+          word = word.slice(n);
+        }
+        line = word;
+      }
+      out.push(line);
+    }
+    return out;
+  };
+  const pages = [[]];
+  let y = A4.h - DOC.top;
+  const blocks = require('./auftrag').docBlocks(groupId);
+  blocks.forEach((b, i) => {
+    const st = STYLE[b.k], lh = st.s * 1.35;
+    const lines = wrap(b.k === 'choice' ? `${b.t}  →  ${b.v}` : b.t, fonts[st.f], st.s, DOC.w);
+    y -= st.before;
+    // Überschriften nicht allein am Seitenende stehen lassen
+    const keep = b.k === 'h' ? 70 : b.k === 'label' ? 36 : lh;
+    if (y - keep < DOC.bottom && i) { pages.push([]); y = A4.h - DOC.top; }
+    for (const t of lines) {
+      if (y - lh < DOC.bottom) { pages.push([]); y = A4.h - DOC.top; }
+      y -= lh;
+      pages[pages.length - 1].push({ t, y, ...st });
+    }
+  });
+  return pages;
+}
+function appendJobDoc(out, groupId, fonts) {
+  const colors = { ink: rgb(0.1, 0.12, 0.16), quiet: rgb(0.4, 0.43, 0.48), blue: rgb(0, 0.267, 0.58) };
+  for (const lines of layoutJobDoc(groupId, fonts)) {
+    const page = out.addPage([A4.w, A4.h]);
+    page.drawRectangle({ x: 0, y: A4.h - 14, width: A4.w, height: 14, color: colors.blue });
+    for (const l of lines) if (l.t) page.drawText(l.t, { x: DOC.x, y: l.y, size: l.s, font: fonts[l.f], color: colors[l.c] });
+  }
+}
+async function exportJobDoc(groupId) {
+  const { out, fonts } = await newDoc();
+  appendJobDoc(out, groupId, fonts);
+  const g = db.prepare('SELECT board_id FROM job_groups WHERE id = ?').get(groupId);
+  if (g?.board_id && db.prepare('SELECT 1 FROM board_items WHERE board_id = ? AND deleted = 0 LIMIT 1').get(g.board_id)) await appendBoard(out, g.board_id, fonts);
+  return Buffer.from(await out.save());
+}
+
 async function newDoc() {
   const out = await PDFDocument.create();
   out.registerFontkit(fontkit);
@@ -571,12 +634,20 @@ async function exportHeft(studentId, classId) {
        ORDER BY CASE WHEN b.owner_id = ? AND b.in_area = 0 THEN 0 WHEN b.in_area = 1 THEN 1 ELSE 2 END, b.title`
     )
     .all(studentId, classId, studentId, studentId, studentId);
+  // Aufträge: Dokumentation der eigenen Gruppe, danach ihre Skizzen und Fotos (falls vorhanden)
+  const jobBoards = new Set(db.prepare('SELECT board_id FROM job_groups WHERE board_id IS NOT NULL').all().map((r) => r.board_id));
+  for (const d of require('./auftrag').docsFor(studentId, classId)) {
+    copies.push({ id: `a${d.groupId}`, groupId: d.groupId, status: '', title: `${d.title} (${d.day.split('-').reverse().join('.')})`, section: 'Aufträge', kind: 'auftrag' });
+    if (d.boardUsed) copies.push({ id: `b${d.boardId}`, boardId: d.boardId, status: '', title: `${d.title} – Skizzen und Fotos`, section: 'Aufträge', kind: 'board', pages_json: JSON.stringify(pagesOf(db.prepare('SELECT * FROM boards WHERE id = ?').get(d.boardId))) });
+  }
   for (const b of boardRows) {
+    if (jobBoards.has(b.id)) continue;
     copies.push({ id: `b${b.id}`, boardId: b.id, status: '', title: b.title, section: b.section, kind: 'board', pages_json: JSON.stringify(pagesOf(b)) });
   }
 
   const { out, fonts } = await newDoc();
   const pageCount = (c) => {
+    if (c.kind === 'auftrag') return layoutJobDoc(c.groupId, fonts).length;
     if (c.kind === 'webapp') {
       const rows = (() => {
         try {
@@ -709,7 +780,8 @@ async function exportHeft(studentId, classId) {
     for (const e of g.entries) {
       if (!e.copy) continue;
       startOf.set(e.copy.id, out.getPageCount());
-      if (e.copy.kind === 'board') await appendBoard(out, e.copy.boardId, fonts);
+      if (e.copy.kind === 'auftrag') appendJobDoc(out, e.copy.groupId, fonts);
+      else if (e.copy.kind === 'board') await appendBoard(out, e.copy.boardId, fonts);
       else await appendCopy(out, e.copy.id, fonts);
       if (e.linkAt) links.push({ page: e.linkAt.page, rect: e.linkAt.rect, target: ((id) => () => startOf.get(id))(e.copy.id) });
     }
@@ -829,4 +901,4 @@ async function exportSolution(pdfBuf, fields) {
 }
 
 module.exports = {
-  guessBeruf, exportCopy, exportHeft, exportBoard, exportSolution, exportFillable };
+  guessBeruf, exportCopy, exportHeft, exportBoard, exportJobDoc, exportSolution, exportFillable };

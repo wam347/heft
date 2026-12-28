@@ -1,4 +1,6 @@
 // Unterricht: Timer (Beamer), Blitzumfrage, Zufall und Gruppen; Lernstand; Schuljahreswechsel
+import { renderJobPill, jobCard } from './auftrag-ui.js';
+
 const state = new Map(); // classId -> { poll, timer, offset }
 let source = null;
 
@@ -9,9 +11,10 @@ export function watchClassroom(ctx) {
     source = new EventSource('/api/classroom/events');
     source.onmessage = (e) => {
       const msg = JSON.parse(e.data || '{}');
+      if (msg.type === 'auftrag') return window.dispatchEvent(new CustomEvent('heft-auftrag', { detail: msg }));
       if (msg.type !== 'class') return;
       const offset = msg.timer ? msg.timer.now - Date.now() : 0;
-      state.set(msg.classId, { poll: msg.poll, timer: msg.timer, offset });
+      state.set(msg.classId, { poll: msg.poll, timer: msg.timer, job: msg.job, offset });
       window.dispatchEvent(new CustomEvent('heft-classroom', { detail: msg.classId }));
       renderOverlays(ctx);
     };
@@ -23,7 +26,10 @@ export function stopClassroom() {
   state.clear();
   document.getElementById('poll-overlay')?.remove();
   document.getElementById('timer-badge')?.remove();
+  document.getElementById('job-pill')?.remove();
 }
+// Leiste „Auftrag öffnen“ nach einem Seitenwechsel neu zeichnen
+export const refreshPill = (ctx) => renderJobPill(ctx, [...state.values()].map((s) => s.job));
 
 // Restzeit; bei Schülern mit Zeitzuschlag (extraMs) entsprechend länger
 const left = (t, offset = 0) => (t.pausedLeft != null ? t.pausedLeft + (t.extraMs || 0) : Math.max(0, t.endsAt + (t.extraMs || 0) - (Date.now() + offset)));
@@ -36,6 +42,7 @@ const fmtTime = (ms) => {
 let badgeTimer = null;
 function renderOverlays(ctx) {
   const { h, api, toast, me } = ctx;
+  refreshPill(ctx);
   // Timer-Plakette (unten links), auf allen Seiten
   const timers = [...state.entries()].filter(([, s]) => s.timer && !s.timer.submitted);
   let badge = document.getElementById('timer-badge');
@@ -58,7 +65,8 @@ function renderOverlays(ctx) {
       }));
     };
     tick();
-    if (!badgeTimer) badgeTimer = setInterval(tick, 500);
+    clearInterval(badgeTimer); // sonst zeigt der alte Takt weiter den vorigen Timer
+    badgeTimer = setInterval(tick, 500);
   }
   // Umfrage für Schüler
   let ov = document.getElementById('poll-overlay');
@@ -107,7 +115,7 @@ function pollResults(h, p, big = false) {
 }
 
 // ---------- Beamer (Vollbild) ----------
-function beamer(h, render, onClose) {
+export function beamer(h, render, onClose) {
   const el = h('div', { class: 'beamer', onclick: (e) => e.target.classList.contains('bclose') && close() });
   const close = () => {
     clearInterval(iv);
@@ -217,7 +225,7 @@ export async function toolsView(cls, ctx) {
     kind.addEventListener('change', () => (opts.hidden = kind.value !== 'auswahl'));
     pollCard.replaceChildren(
       h('header', {}, h('h2', {}, h('span', { class: 'ico' }, '📊'), 'Blitzumfrage')),
-      q, h('div', { class: 'row', style: 'margin:.5rem 0' }, kind), opts,
+      ...[q, h('div', { class: 'row', style: 'margin:.5rem 0' }, kind), opts,
       h('button', { class: 'primary', onclick: async () => {
         try {
           await api(`/classes/${cls.id}/poll`, { body: { question: q.value, kind: kind.value, options: opts.value.split('\n') } });
@@ -227,15 +235,15 @@ export async function toolsView(cls, ctx) {
         } catch (x) { toast(x.message, true); }
       } }, 'Umfrage starten'),
       p ? h('div', { style: 'margin-top:.8rem' }, h('div', { class: 'muted small' }, `Letzte Umfrage: ${p.question}`), pollResults(h, p)) : null,
-      h('p', { class: 'muted small' }, 'Die Schüler bekommen die Frage sofort auf ihrem Gerät und antworten anonym.'));
+      h('p', { class: 'muted small' }, 'Die Schüler bekommen die Frage sofort auf ihrem Gerät und antworten anonym.')].filter(Boolean));
   };
 
   // Zufall
   const KEY = `heft-zufall:${cls.id}`;
-  let absent = new Set();
+  let absent = new Set((await api(`/classes/${cls.id}/anwesenheit`)).students.filter((x) => !x.present).map((x) => x.id));
   let called = [];
-  try { const j = JSON.parse(localStorage.getItem(KEY) || '{}'); absent = new Set(j.absent || []); called = j.called || []; } catch {}
-  const saveZ = () => { try { localStorage.setItem(KEY, JSON.stringify({ absent: [...absent], called })); } catch {} };
+  try { const j = JSON.parse(localStorage.getItem(KEY) || '{}'); called = j.called || []; } catch {}
+  const saveZ = () => { try { localStorage.setItem(KEY, JSON.stringify({ called })); } catch {} };
   const present = () => studentsAll.filter((m) => !absent.has(m.id));
   const randCard = h('section', { class: 'box' });
   const groupCard = h('section', { class: 'box' });
@@ -272,39 +280,42 @@ export async function toolsView(cls, ctx) {
       info,
       h('details', { style: 'margin-top:.6rem' }, h('summary', {}, `Anwesend: ${present().length} von ${studentsAll.length}`),
         h('div', { class: 'attend' }, studentsAll.map((m) => h('label', { class: 'chk' },
-          h('input', { type: 'checkbox', checked: !absent.has(m.id), onchange: (e) => { if (e.target.checked) absent.delete(m.id); else absent.add(m.id); saveZ(); renderRand(); renderGroups(); } }), m.displayName)))));
+          h('input', { type: 'checkbox', checked: !absent.has(m.id), onchange: (e) => { if (e.target.checked) absent.delete(m.id); else absent.add(m.id); api(`/classes/${cls.id}/anwesenheit`, { method: 'PUT', body: { students: [{ id: m.id, present: e.target.checked }] } }).catch((x) => toast(x.message, true)); renderRand(); renderGroups(); } }), m.displayName)))));
   };
 
   // Gruppen
   let groups = [];
+  let repeats = 0;
   const renderGroups = () => {
-    const mode = h('select', {}, h('option', { value: 'size' }, 'Gruppen mit je'), h('option', { value: 'count' }, 'Anzahl Gruppen:'));
+    const mode = h('select', {}, h('option', { value: 'size' }, 'Gruppen mit höchstens'), h('option', { value: 'count' }, 'Anzahl Gruppen:'));
     const n = h('input', { type: 'number', min: 1, max: 30, value: 3, style: 'width:4.5rem' });
-    const draw = () => {
-      const list = present().slice().sort(() => Math.random() - 0.5);
-      const k = Math.max(1, Number(n.value) || 3);
-      const count = mode.value === 'size' ? Math.max(1, Math.round(list.length / k)) : Math.min(k, list.length || 1);
-      groups = Array.from({ length: count }, (_, i) => ({ name: `Gruppe ${i + 1}`, members: [] }));
-      list.forEach((m, i) => groups[i % count].members.push(m));
-      renderGroups();
+    const draw = async () => {
+      try {
+        const r = await api(`/classes/${cls.id}/gruppen/auslosen`, { body: { mode: mode.value, n: Number(n.value) || 3 } });
+        if (!r.groups.length) return toast('Niemand anwesend.', true);
+        groups = r.groups;
+        repeats = r.repeats;
+        renderGroups();
+      } catch (x) { toast(x.message, true); }
     };
     const sheetSel = h('select', {}, h('option', { value: '' }, 'leere Seite (kariert)'));
     api(`/classes/${cls.id}/notebook`).then((nb) => {
       for (const sec of nb.sections) for (const it of sec.items) if (it.kind === 'pdf' && sec.area === 'bibliothek') sheetSel.append(h('option', { value: it.id }, it.title));
     }).catch(() => {});
     const title = h('input', { value: 'Gruppenarbeit', maxlength: 60 });
-    groupCard.replaceChildren(
+    groupCard.replaceChildren(...[
       h('header', {}, h('h2', {}, h('span', { class: 'ico' }, '👥'), 'Gruppen auslosen'), h('span', { class: 'spacer' }),
         groups.length ? h('button', { onclick: () => beamer(h, () => h('div', { class: 'bgroups' }, groups.map((g) => h('div', { class: 'bg' }, h('b', {}, g.name), g.members.map((m) => h('div', {}, m.displayName)))))) }, '🖥 Beamer') : null),
       h('div', { class: 'row' }, mode, n, h('span', { class: 'muted small' }, mode.value === 'size' ? 'Personen' : ''), h('button', { class: 'primary', onclick: draw }, groups.length ? 'Neu auslosen' : 'Auslosen')),
       groups.length ? h('div', { class: 'groups' }, groups.map((g) => h('div', { class: 'grp' }, h('b', {}, g.name, h('span', { class: 'muted small' }, ` (${g.members.length})`)), ...g.members.map((m) => h('div', {}, m.displayName))))) : null,
+      groups.length ? h('p', { class: 'muted small' }, repeats ? `${repeats} ${repeats === 1 ? 'Paar war' : 'Paare waren'} schon einmal zusammen.` : 'Niemand war mit den anderen schon einmal in einer Gruppe.') : null,
       groups.length ? h('div', { class: 'gmake' }, h('div', { class: 'muted small' }, 'Für jede Gruppe eine gemeinsame Seite anlegen (nur die Gruppe und Lehrkräfte sehen sie):'),
         h('div', { class: 'row' }, title, sheetSel, h('button', { onclick: async () => {
           try {
             const r = await api(`/classes/${cls.id}/gruppen`, { body: { title: title.value, sheetId: sheetSel.value || null, groups: groups.map((g) => ({ name: g.name, members: g.members.map((m) => m.id) })) } });
             toast(`${r.boards.length} Gruppenseiten angelegt – sie stehen bei den Schülern unter „Geteilte Seiten“.`);
           } catch (x) { toast(x.message, true); }
-        } }, 'Gruppenseiten anlegen'))) : null);
+        } }, 'Gruppenseiten anlegen'))) : null].filter(Boolean));
     mode.addEventListener('change', () => groupCard.querySelector('.row .muted.small') && (groupCard.querySelector('.row .muted.small').textContent = mode.value === 'size' ? 'Personen' : ''));
   };
 
@@ -319,7 +330,12 @@ export async function toolsView(cls, ctx) {
     if (!s().timer || !timerCard.querySelector('.row button.danger')) renderTimer();
   };
   window.addEventListener('heft-classroom', onUpd);
-  wrap.append(h('div', { class: 'toolgrid' }, timerCard, pollCard, randCard, groupCard));
+  const jobs = await jobCard(cls, ctx, (list) => {
+    absent = new Set(list.filter((x) => !x.present).map((x) => x.id));
+    renderRand();
+    renderGroups();
+  });
+  wrap.append(jobs, h('div', { class: 'toolgrid' }, timerCard, pollCard, randCard, groupCard));
   return wrap;
 }
 

@@ -1010,6 +1010,7 @@ require('./present').register(api);
 require('./live').register(api);
 require('./ocr').register(api);
 require('./classroom').register(api);
+require('./auftrag').register(api);
 require('./progress').register(api);
 require('./schoolyear').register(api);
 require('./push').register(api);
@@ -1035,6 +1036,13 @@ api.get('/boards/:id/export.pdf', auth.requireUser, async (req, res) => {
   const r = boards.access(req.user, Number(req.params.id));
   if (!r.board || !r.can) return bad(res, 404, 'Seite nicht gefunden.');
   sendPdf(res, await exportBoard(r.board.id), `${safeName(r.board.title)}.pdf`);
+});
+
+// Dokumentation eines Auftrags als PDF (mit Skizzen und Fotos der Gruppe)
+api.get('/auftrag-gruppen/:id/doku.pdf', auth.requireUser, async (req, res) => {
+  const a = require('./auftrag').groupAccess(req.user, req.params.id);
+  if (!a.group || (a.member && exams.runningExam(a.job.class_id))) return bad(res, 404, 'Auftrag nicht gefunden.');
+  sendPdf(res, await require('./export').exportJobDoc(a.group.id), `${safeName(`Auftrag ${a.job.title} ${a.group.name}`)}.pdf`);
 });
 
 api.use((req, res) => bad(res, 404, 'Unbekannte Adresse.'));

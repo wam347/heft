@@ -656,6 +656,85 @@ const step = (t) => console.log('✓', t);
     assert.ok((await oezge(`/api/classes/${cls.id}/boards`)).boards.some((b) => b.id === gr.boards[1]));
     step('Blitzumfrage (Auswahl, Wortwolke, anonym), Timer (anhalten, verlängern), Gruppenseiten');
 
+    // ---------- Aufträge ----------
+    {
+      const A = require('../src/auftrag-regeln');
+      assert.deepEqual([4, 7, 23, 25].map((n) => A.groupCount(n, 'size', 3)), [2, 3, 8, 9]);
+      assert.deepEqual([5, 25].map((n) => A.groupCount(n, 'size', 2)), [2, 12], 'niemand allein');
+      const jf = path.join(material, 'TAI11', '01_LF2 Betriebssysteme', '_Auftrag Dateisysteme.txt');
+      fs.writeFileSync(jf, 'titel: Dateisysteme\nblatt: 01_Dateisysteme.pdf\ngruppen: 2\n[Ticket A]\nvon: Luigi\nbetreff: USB-Stick\ntext: Hallo!\n  Der Stick geht nicht.\nsoll: Stick geht\nlehrer: GEHEIM-A\n[Ticket B]\nvon: Peach\ntext: Platte voll\n[Planung]\nminuten: 7\nfeld: Ursache | Vielleicht\n[Ausführung]\nlink: Böse | javascript:alert(1)\nlink: App | https://app.example.de/\n');
+      await teacher('/api/sync', { body: {} });
+      const U = async (c) => (await c('/api/me')).user.id;
+      const [o, m, z] = [await U(olena), await U(mehmet), await U(oezge)];
+      const L = `/api/classes/${cls.id}`;
+      const ls = await teacher(`${L}/auftraege`);
+      assert.equal(ls.templates.length, 1);
+      assert.equal(ls.templates[0].tickets.length, 2);
+      assert.ok(!(await olena(`${L}/notebook`)).sections.some((s) => s.items.some((i) => /Auftrag/.test(i.title))), 'Ticketdatei ist kein Blatt');
+      assert.equal((await olena(`${L}/anwesenheit`)).code, 403);
+      const an = await teacher(`${L}/anwesenheit`);
+      assert.ok(an.students.length >= 3 && an.students.every((s) => s.present) && an.students.find((s) => s.id === o).seen, 'zunächst alle da, heute gesehen');
+      await teacher(`${L}/anwesenheit`, { method: 'PUT', body: { students: an.students.map((s) => ({ id: s.id, present: s.id !== z })) } });
+      const dr = await teacher(`${L}/gruppen/auslosen`, { body: { mode: 'size', n: 2, tickets: 2 } });
+      assert.ok(!dr.groups.some((g) => g.members.some((x) => x.id === z)), 'Abwesende nicht');
+      assert.equal(dr.repeats, 1, 'Olena und Mehmet waren schon zusammen');
+      const start = { templateId: ls.templates[0].id, groups: [{ ticket: 0, members: [{ id: o, role: 'Technik' }, { id: m, role: 'Protokoll' }] }] };
+      assert.equal((await olena(`${L}/auftraege`, { body: start })).code, 403);
+      let job = await teacher(`${L}/auftraege`, { body: start });
+      assert.equal(job.groups.length, 1);
+      assert.equal((await teacher(`${L}/auftraege`, { body: start })).code, 409, 'nur ein Auftrag gleichzeitig');
+      assert.match((await olena(`${L}/timer`)).timer.label, /Ticket/);
+      const gid = job.groups[0].id, G = `/api/auftrag-gruppen/${gid}`;
+      let v = await olena(G);
+      assert.equal(v.ticket.text, 'Hallo!\nDer Stick geht nicht.');
+      assert.ok(!JSON.stringify(v).includes('GEHEIM') && v.phases[3].links === undefined, 'keine Lösung, spätere Phasen verborgen');
+      assert.ok(v.sheet.copyId);
+      assert.equal((await oezge(G)).code, 404, 'fremde Gruppe');
+      assert.equal((await olena(`${G}/feld`, { method: 'PUT', body: { key: '2.0', value: 'x' } })).code, 400, 'Planung noch gesperrt');
+      job = await teacher(`/api/auftraege/${job.id}/phase`, { body: { phase: 2, timer: true } });
+      assert.equal((await olena(`${L}/timer`)).timer.total, 420);
+      assert.equal((await olena(`${G}/tippt`, { body: { key: '2.0' } })).ok, true);
+      assert.equal((await mehmet(`${G}/feld`, { method: 'PUT', body: { key: '2.0', value: 'M' } })).code, 409, 'Olena schreibt gerade');
+      assert.equal((await mehmet(G)).typing['2.0'].id, o);
+      assert.equal((await olena(`${G}/feld`, { method: 'PUT', body: { key: '2.0', value: 'Der Stick ist exFAT – Привіт', ende: true } })).ok, true);
+      assert.equal((await mehmet(`${G}/feld`, { method: 'PUT', body: { key: '2.0', value: 'Der Stick ist exFAT – Привіт. ' + 'Langer Text. '.repeat(290) } })).ok, true);
+      assert.equal((await teacher(`${G}/feld`, { method: 'PUT', body: { key: '2.0', value: 'T' } })).code, 403, 'Lehrkraft liest nur');
+      // Nachzüglerin
+      job = await teacher(`/api/auftraege/${job.id}/mitglied`, { body: { userId: z, group: 'klein' } });
+      assert.equal(job.groups[0].members.length, 3);
+      assert.equal(job.groups[0].members.find((x) => x.id === z).role, 'Präsentation');
+      assert.equal((await oezge(`/api/boards/${job.groups[0].boardId}`)).can, 'edit');
+      job = await teacher(`/api/auftraege/${job.id}/phase`, { body: { phase: 5 } });
+      assert.deepEqual((await olena(G)).phases[3].links, [{ name: 'App', url: 'https://app.example.de/' }], 'nur http(s)-Links');
+      assert.equal((await olena(`${G}/feld`, { method: 'PUT', body: { key: '4.soll0', value: 'vielleicht' } })).code, 400);
+      assert.equal((await olena(`${G}/feld`, { method: 'PUT', body: { key: '4.soll0', value: 'ja' } })).ok, true);
+      await teacher(`/api/auftraege/${job.id}/fertig`, { body: { done: true } });
+      assert.equal((await olena(`${G}/feld`, { method: 'PUT', body: { key: '4.soll0', value: 'nein' } })).code, 409, 'abgeschlossen');
+      assert.equal((await olena(`${L}/timer`)).timer, null);
+      // Doku als PDF und im Heft-PDF; Seitenzahl im Inhaltsverzeichnis stimmt
+      const doc = await olena(`${G}/doku.pdf`, { raw: true });
+      assert.equal(doc.status, 200);
+      const { PDFDocument } = require('pdf-lib');
+      assert.ok((await PDFDocument.load(doc.buf)).getPageCount() >= 2, 'langer Text läuft auf die nächste Seite');
+      fs.writeFileSync(path.join(tmp, 'auftrag-doku.pdf'), doc.buf);
+      assert.equal((await olena(`${L}/heft.pdf`, { raw: true })).status, 200);
+      // nachholen: allein, auch nach dem Ende
+      const solo = await teacher(`/api/auftraege/${job.id}/mitglied`, { body: { userId: z, group: 'neu', ticket: 1 } });
+      const sg = solo.groups.find((g) => g.makeup);
+      assert.equal((await oezge(`/api/auftrag-gruppen/${sg.id}`)).ticket.von, 'Peach');
+      assert.equal((await oezge(`/api/auftrag-gruppen/${sg.id}/feld`, { method: 'PUT', body: { key: '5.0', value: 'ja' } })).ok, true);
+      assert.equal((await oezge(G)).code, 404, 'nicht mehr in der alten Gruppe');
+      // Datei weg → nicht mehr angeboten, Auftrag bleibt
+      fs.unlinkSync(jf);
+      await teacher('/api/sync', { body: {} });
+      const nach = await teacher(`${L}/auftraege`);
+      assert.equal(nach.templates.length, 0);
+      assert.equal(nach.old.length, 1);
+      assert.equal((await teacher(`/api/auftraege/${job.id}`, { method: 'DELETE' })).ok, true);
+      assert.equal((await olena(`/api/boards/${job.groups[0].boardId}`)).code, 404);
+      step('Aufträge: Ticketdatei, Anwesenheit, Gruppen ohne Wiederholung, Phasen, gemeinsam schreiben, Nachzügler, Doku-PDF, Rechte');
+    }
+
     // ---------- Lernstand ----------
     const lsT = await teacher(`/api/classes/${cls.id}/lernstand`);
     assert.ok(lsT.lernfelder.includes('LF2 Betriebssysteme'));

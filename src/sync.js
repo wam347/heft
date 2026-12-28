@@ -9,6 +9,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { PDFDocument } = require('pdf-lib');
+const jobs = require('./auftrag');
 const db = require('./db');
 const { extractSolutions, placeFieldsFromPdf } = require('./pptx');
 const { extractHtmlSheet, placeHtmlFields } = require('./html');
@@ -445,7 +446,7 @@ async function syncAll() {
         for (const d of listDir(path.join(classPath, rel))) {
           // „_“ vorne = nicht ins Lernportfolio (Ordner und Dateien), außer dem Lehrerbereich „_Lehrer“.
           // Ausnahme „_Lernkarten …“: der Stapel kommt in den Reiter Lernkarten, steht aber nicht in der Übersicht.
-          if (d.name.startsWith('_') && !(d.isDirectory() && /^_lehrer/i.test(d.name)) && !(d.isFile() && (require('./cards').isCardFile(d.name) || require('./vocab').isVocabFile(d.name)))) continue;
+          if (d.name.startsWith('_') && !(d.isDirectory() && /^_lehrer/i.test(d.name)) && !(d.isFile() && (jobs.isJobFile(d.name) || require('./cards').isCardFile(d.name) || require('./vocab').isVocabFile(d.name)))) continue;
           if (d.isDirectory() && depth < 6) walk(rel ? `${rel}/${d.name}` : d.name, depth + 1);
           else if (d.isFile()) entries.push({ folder: rel, file: d.name });
         }
@@ -463,6 +464,21 @@ async function syncAll() {
         // Eigene Blätter je Klasse: bei Parallelklassen wird die Klasse an den Pfad gehängt
         const relPath = [classDir.name, folder, file].filter(Boolean).join('/') + (exact ? '' : ` → ${cls.name}`);
         seen.add(relPath);
+        // Aufträge („_Auftrag ….txt“): Tickets für den Reiter Unterricht, kein Blatt
+        if (jobs.isJobFile(file)) {
+          try {
+            const r = jobs.importTemplate(cls, folder, relPath, file, fs.readFileSync(path.join(classPath, folder, file)));
+            if (r.changed) {
+              r.isNew ? summary.neu++ : summary.aktualisiert++;
+              log('info', `${r.isNew ? 'Neu' : 'Neue Version'}: ${relPath} (Auftrag, ${r.tickets} ${r.tickets === 1 ? 'Ticket' : 'Tickets'})`);
+              for (const w of r.warnings) log('warn', `${relPath}: ${w}`);
+            }
+          } catch (e) {
+            summary.fehler++;
+            log('error', `${relPath}: ${e.message}`);
+          }
+          continue;
+        }
         try {
           // Lösungsdateien landen automatisch im Lehrerbereich desselben Ordners
           const secFolder = isSolutionFile(file) && !isTeacherFolder(folder) ? [folder, '_Lehrer'].filter(Boolean).join('/') : folder;
@@ -487,6 +503,7 @@ async function syncAll() {
     // Text neuer Blätter für die Suche erfassen (im Hintergrund)
     require('./search').indexPending().catch(() => {});
 
+    jobs.hideMissing(seen);
     // Aus dem Repo entfernte Blätter ausblenden (Schülerkopien bleiben erhalten).
     const stale = db.prepare("SELECT id, path FROM sheets WHERE kind != 'blank' AND removed = 0 AND path IS NOT NULL AND class_id NOT IN (SELECT id FROM classes WHERE archived = 1)").all();
     for (const s of stale) {

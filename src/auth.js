@@ -154,7 +154,10 @@ function loadUser(req, _res, next) {
          WHERE s.token = ? AND s.expires_at > ? AND u.active = 1`
       )
       .get(token, new Date().toISOString());
-    if (row) req.user = row;
+    if (row) {
+      req.user = row;
+      if (row.role === 'student') require('./auftrag').markSeen(row);
+    }
   }
   next();
 }

@@ -2,6 +2,7 @@
 // Live-Meldungen an alle Geräte der Klasse über Server-Sent Events.
 const db = require('./db');
 const auth = require('./auth');
+const jobs = require('./auftrag');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS polls (
@@ -88,9 +89,32 @@ function broadcast(classId) {
   for (const l of listeners) {
     if (!l.classes.has(classId)) continue;
     try {
-      l.res.write(`data: ${JSON.stringify({ type: 'class', classId, poll: pollView(currentPoll(classId), l.user), timer: timerView(classId, l.user) })}\n\n`);
+      l.res.write(`data: ${JSON.stringify({ type: 'class', classId, poll: pollView(currentPoll(classId), l.user), timer: timerView(classId, l.user), job: jobs.brief(classId, l.user) })}\n\n`);
     } catch {}
   }
+}
+
+// Meldung an bestimmte Personen und die Lehrkräfte der Klasse
+function send(classId, msg, userIds) {
+  const ids = new Set(userIds);
+  for (const l of listeners) {
+    if (!ids.has(l.user.id) && !(l.user.role !== 'student' && auth.teachesClass(l.user, classId))) continue;
+    try {
+      l.res.write(`data: ${JSON.stringify({ classId, ...msg })}\n\n`);
+    } catch {}
+  }
+}
+
+// Timer von anderer Stelle setzen (Phasen eines Auftrags); 0 Sekunden = stoppen
+function setTimer(classId, sec, label = '', by = null) {
+  const old = timers.get(classId);
+  if (old) clearTimeout(old.handle);
+  timers.delete(classId);
+  if (sec > 0) {
+    timers.set(classId, { endsAt: Date.now() + sec * 1000, total: sec, label, pausedLeft: null, collect: false, examSheet: null, by });
+    armTimer(classId);
+  }
+  broadcast(classId);
 }
 
 function armTimer(classId) {
@@ -163,8 +187,8 @@ function register(api) {
     const l = { res, user: req.user, classes: memberClasses(req.user) };
     listeners.add(l);
     for (const c of l.classes) {
-      const p = currentPoll(c), t = timerView(c, req.user);
-      if (p || t) res.write(`data: ${JSON.stringify({ type: 'class', classId: c, poll: pollView(p, req.user), timer: t })}\n\n`);
+      const p = currentPoll(c), t = timerView(c, req.user), j = jobs.brief(c, req.user);
+      if (p || t || j) res.write(`data: ${JSON.stringify({ type: 'class', classId: c, poll: pollView(p, req.user), timer: t, job: j })}\n\n`);
     }
     const ping = setInterval(() => {
       try {
@@ -311,9 +335,11 @@ function register(api) {
         for (const u of members) db.prepare('INSERT OR IGNORE INTO board_shares (board_id, user_id) VALUES (?, ?)').run(bid, u);
         ids.push(bid);
       });
+      // merken, wer zusammen war – beim nächsten Auslosen wird neu gemischt
+      jobs.logPairs(groups.map((g) => (Array.isArray(g.members) ? g.members : []).map(Number).filter((u) => studentIds.has(u))));
     })();
     res.json({ boards: ids });
   });
 }
 
-module.exports = { register, changed: (classId) => broadcast(classId), timerFor };
+module.exports = { register, changed: (classId) => broadcast(classId), timerFor, setTimer, send };

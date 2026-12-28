@@ -6,7 +6,8 @@ import { decksView, viewCards, editDeck } from './cards-ui.js';
 import { vocabView, stopVocab } from './vocab-ui.js';
 import { viewLive } from './live-ui.js';
 import { weatherBox, webSearch } from './weather.js';
-import { watchClassroom, stopClassroom, toolsView, progressView, schoolYearView } from './classroom-ui.js';
+import { jobSection, viewJob } from './auftrag-ui.js';
+import { watchClassroom, stopClassroom, refreshPill, toolsView, progressView, schoolYearView } from './classroom-ui.js';
 import { openScanner, uploadScan, fitOnPage } from './scan.js';
 
 const $app = document.getElementById('app');
@@ -1020,6 +1021,10 @@ async function viewClass(id, tab = 'heft', sub = '') {
       ? 'Noch kein Material. Lege im Material-Repo einen Ordner mit dem Klassennamen an und pushe Arbeitsblätter hinein (siehe Reiter „Material“).'
       : 'Noch keine Arbeitsblätter.'));
   }
+  if (!nb.teacher && !examMode) {
+    const js = await jobSection(cls, { h, api });
+    if (js) body.push(js);
+  }
   const oldOwn = nb.sections.find((x) => x.area === 'eigene');
   const tree = { children: new Map(), lists: [], items: [] };
   let treeSlot = null;
@@ -1785,6 +1790,7 @@ async function route() {
   if (me) {
     watchPresentations();
     watchClassroom({ h, api, toast, me });
+    refreshPill({ h });
   }
   const parts = hash.slice(2).split('/');
   try {
@@ -1806,6 +1812,10 @@ async function route() {
     if (parts[0] === 'live') {
       document.querySelector('main').className = 'wide';
       cleanup = await viewLive(Number(parts[1]), { api, h, toast, crumbs, $app });
+      return;
+    }
+    if (parts[0] === 'auftrag') {
+      cleanup = await viewJob(Number(parts[1]), { me, api, h, toast, crumbs, $app });
       return;
     }
     if (parts[0] === 'karten') return parts[2] === 'bearbeiten' ? await editDeck(parts[1], { api, h, toast, crumbs, $app }) : await viewCards(parts[1], { api, h, toast, crumbs, $app });

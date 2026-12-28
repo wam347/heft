@@ -28,6 +28,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Suche | Über Titel und Text aller Blätter, eigene Eintragungen, Seiten, Notizblock, ToDos, Termine, Links und Pinnwand |
 | Benachrichtigungen | Aufs iPad/Handy/PC: neues Blatt, Abgabe morgen, Korrektur oder Rückmeldung da, Pinnwand-Nachricht (je Art abschaltbar) |
 | Punkte | Als Excel-Datei je Klasse: Übersicht in Prozent und ein Reiter pro Lernfeld |
+| Aufträge | Unterricht nach der vollständigen Handlung: Kunden-Ticket je Gruppe, sechs Phasen, gemeinsame Planung und Doku, Gruppen wechseln |
 | Sicherung | Täglich automatisch in einen eigenen Ordner, 7 täglich + 4 wöchentlich + 6 monatlich |
 | Export | Ein Blatt oder das ganze Heft als PDF: Deckblatt (Johann-Bierwirth-Schule, Logo, Klasse mit Schuljahr, Ausbildungsberuf), Gesamtinhalt, je Lernfeld/Fach eine eigene Inhaltsseite – alle Einträge anklickbar; Lesezeichen (oben Deckblatt und Inhalt, je Lernfeld auf seine Inhaltsseite), „↑ Inhalt“ unten auf jeder Seite, Seitenzahlen; Notizfläche verbreitert die Seite; Unicode-Schrift, also auch Ukrainisch und Türkisch |
 
@@ -384,8 +385,55 @@ wenn alle abgegeben haben.
 - **Blitzumfrage:** Daumen (👍 🤷 👎), Ampel, eigene Antworten (2–6) oder „ein Wort“ (Wortwolke). Die Frage erscheint sofort
   auf allen Schülergeräten, geantwortet wird anonym. Ergebnis live, auf Wunsch am Beamer und für die Schüler.
 - **Zufällig aufrufen:** niemand kommt doppelt dran, bis alle einmal dran waren; Anwesenheit abhaken. Auch am Beamer.
-- **Gruppen auslosen:** nach Gruppengröße oder Anzahl, am Beamer zeigen, auf Knopfdruck je Gruppe eine gemeinsame Seite
+- **Gruppen auslosen:** nach Gruppengröße (höchstens … Personen, niemand bleibt allein) oder Anzahl; wer schon zusammen war,
+  kommt möglichst nicht wieder zusammen, am Beamer zeigen, auf Knopfdruck je Gruppe eine gemeinsame Seite
   anlegen (leer oder mit einem Arbeitsblatt), die nur die Gruppe und die Lehrkräfte sehen.
+
+### Aufträge: vom Ticket zur Doku
+
+Karte **🎫 Auftrag mit Kunden-Ticket** im Reiter *Unterricht*. Eine Klasse arbeitet in sechs Phasen: Ticket, Information,
+Planung, Ausführung, Kontrolle, Bewertung.
+
+1. **Vorbereiten:** Anwesenheit abhaken (grüner Punkt = heute schon in der App), Gruppen auslosen. Die App vermeidet Paare, die
+   schon zusammen waren, und wechselt die Rollen (Technik, Protokoll, Präsentation, Zeit). Tauschen: zwei Namen antippen.
+2. **Tickets schicken:** Die Schüler sehen unten rechts „Neues Ticket von …“. Gleichzeitig läuft immer nur ein Auftrag je Klasse.
+3. **▶ Weiter** schaltet die nächste Phase bei allen frei und startet auf Wunsch den Timer. Frühere Phasen bleiben offen.
+4. Die Gruppe schreibt gemeinsam; schreibt jemand in einem Feld, ist es für die anderen so lange gesperrt. Für Skizzen und Fotos
+   hat jede Gruppe eine gemeinsame Seite.
+5. **🖥 Vergleich** zeigt am Beamer die Gruppen mit demselben Ticket nebeneinander.
+6. **✔ Abschließen:** Die Doku (Ticket, Planung, Ausführung, Kontrolle, Bewertung) steht bei allen aus der Gruppe im Lernportfolio
+   und im Heft-PDF. Ohne Punkte und Note.
+
+**Nachzügler:** „kommt dazu“ steckt sie in die kleinste Gruppe, „arbeitet allein“ gibt ein eigenes Ticket mit allen Phasen. Unter
+*Frühere Aufträge* geht auch „nachholen lassen“. Die Anwesenheit wird nach 14 Tagen gelöscht.
+
+**Ticketdatei** neben dem Arbeitsblatt im Material-Repo, der Name beginnt mit `_Auftrag`, z. B. `_Auftrag 2.4.4 Arbeitsspeicher.txt`:
+
+```
+titel: 2.4.4 Der Arbeitsspeicher
+blatt: 2.4.4_AB_Arbeitsspeicher.pptx      (Dateiname des Arbeitsblatts in derselben Klasse)
+gruppen: 3
+
+[Ticket A]                                (beliebig viele: Ticket B, Ticket C …)
+von: Luigi (Marios Pizza)
+betreff: Der PC piept
+text: Hallo Support-Team!
+  Lange Texte gehen eingerückt weiter.
+aufgabe: Startet das Szenario „Der PC piept“.   (erscheint in der Ausführung)
+soll: Der PC startet ohne Fehler.         (wird in der Kontrolle mit ja/nein geprüft)
+lehrer: Lösung – sehen nur Lehrkräfte
+
+[Planung]                                 (auch [Information], [Ausführung], [Kontrolle], [Bewertung])
+minuten: 15
+aufgabe: Findet zwei mögliche Ursachen.
+link: Mainboard 3D | https://…
+feld: Mögliche Ursache 1 | Satzanfang als Hilfe …
+wahl: Hat es funktioniert? | ja | teilweise | nein
+```
+
+Alles außer den Tickets ist freiwillig: Ohne `feld:`/`wahl:` gibt es Standardfelder (zwei Lösungen mit Vor- und Nachteilen,
+Entscheidung …). `aufgabe: {ticket}` in der Ausführung legt fest, an welcher Stelle die Aufgaben des Tickets stehen. Ein laufender
+Auftrag behält den Stand der Datei vom Start. Zeilen mit `#` sind Notizen, Fehler stehen im Protokoll (Reiter *Material*).
 
 ### Lernstand
 
@@ -460,6 +508,7 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/db.js` | Datenmodell (SQLite) |
 | `src/auth.js` | Anmeldung, Sitzungen, Rechte |
 | `src/sync.js` | git-Abgleich, Umwandlung, Verteilung, Versionen |
+| `src/auftrag.js` | Aufträge: Ticketdatei, Anwesenheit, Gruppen, Phasen, Doku |
 | `src/export.js` | PDF-Export von Blatt und Heft |
 | `src/pptx.js` | Lösungsfelder aus PowerPoint lesen, Auswertung |
 | `src/webapp.js` | Token und Ergebnis-Schnittstelle für eigene Webapps |
