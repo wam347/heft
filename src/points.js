@@ -1,6 +1,7 @@
 // Punkte einer Klasse als Excel-Datei: ein Reiter pro Lernfeld (oberste Ordnerebene), dazu eine Übersicht.
 const ExcelJS = require('exceljs');
 const db = require('./db');
+const { scoreSql, maxSql, runsSql } = require('./selfcheck');
 
 const BLAU = 'FF004494';
 const HELL = 'FFE5ECF5';
@@ -22,7 +23,7 @@ function collect(classId) {
     .filter((s) => (s.maxSeen || 0) > 0 || (s.maxFields || 0) > 0);
   const copies = db
     .prepare(
-      `SELECT c.sheet_id, c.student_id, c.status, c.score, c.max_score FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.class_id = ?`
+      `SELECT c.sheet_id, c.student_id, c.status, ${scoreSql} AS score, ${maxSql} AS max_score, ${runsSql} AS runs FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.class_id = ?`
     )
     .all(classId);
   const byKey = new Map(copies.map((c) => [`${c.sheet_id}:${c.student_id}`, c]));
@@ -81,7 +82,7 @@ async function buildWorkbook(cls) {
       list.forEach((s, i) => {
         const c = byKey.get(`${s.id}:${st.id}`);
         const cell = ws.getCell(row, 2 + i);
-        if (c && c.score != null && (s.kind === 'webapp' || ['abgegeben', 'korrigiert'].includes(c.status))) {
+        if (c && c.score != null && (s.kind === 'webapp' || c.runs || ['abgegeben', 'korrigiert'].includes(c.status))) {
           cell.value = Math.round(c.score * 10) / 10;
           sum += c.score;
           max += c.max_score || s.max || 0;

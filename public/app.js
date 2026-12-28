@@ -86,7 +86,7 @@ export function crumbs(...items) {
 }
 
 const fmtNum = (n) => (Number.isInteger(n) ? String(n) : Number(n).toLocaleString('de-DE', { maximumFractionDigits: 1 }));
-const STATUS_LABEL = { offen: 'offen', begonnen: 'begonnen', abgegeben: 'abgegeben', korrigiert: 'korrigiert' };
+const STATUS_LABEL = { offen: 'offen', begonnen: 'begonnen', abgegeben: 'abgegeben', korrigiert: 'korrigiert', kontrolliert: 'selbst kontrolliert' };
 const badge = (status) => h('span', { class: `badge ${status}` }, STATUS_LABEL[status] || status);
 
 function renderUser() {
@@ -421,6 +421,21 @@ function presentRights(s) {
     box('mayTake', 'noTake', 'Übernehmen', 'Schüler dürfen die Präsentation in ihr Lernportfolio übernehmen'),
     box('mayPdf', 'noPdf', 'PDF', 'Schüler dürfen die Präsentation als PDF speichern'));
 }
+// Ankreuzfelder: Selbstkorrektur (normal an) und Abgabepflicht (normal aus)
+function submitRules(s, hasFields) {
+  const box = (key, on, label, title, apply) => h('label', { title }, h('input', { type: 'checkbox', checked: on(), onchange: async (e) => {
+    const el = e.target;
+    el.disabled = true;
+    try {
+      apply(await api(`/sheets/${s.id}/abgabe`, { method: 'PUT', body: { [key]: el.checked } }));
+    } catch (x) { toast(x.message, true); }
+    el.checked = on();
+    el.disabled = false;
+  } }), label);
+  return h('span', { class: 'prights rules' },
+    hasFields ? box('selfCheck', () => !s.noSelfCheck, 'Selbstkorrektur', 'Schüler kontrollieren ihr Blatt selbst, jeder Durchgang wird mit Punkten gespeichert', (r) => (s.noSelfCheck = r.selfCheck ? 0 : 1)) : null,
+    box('mustSubmit', () => !!s.mustSubmit, 'Abgabepflicht', 'Schüler müssen das Blatt bei dir abgeben (sonst freiwillig)', (r) => (s.mustSubmit = r.mustSubmit ? 1 : 0)));
+}
 async function startPresent(body) {
   try {
     const r = await api('/present/start', { body });
@@ -440,7 +455,20 @@ function renderPresentBanner() {
     el = h('div', { id: 'present-banner', role: 'status' });
     document.body.append(el);
   }
-  el.replaceChildren(...items.map((p) => h('div', { class: 'pb' },
+  el.replaceChildren(...items.map((p) => p.mine ? h('div', { class: 'pb mine' },
+    h('span', {}, '📺 ', h('b', {}, 'Deine Präsentation läuft noch'), ` in ${p.className}: ${p.title}`),
+    h('a', { class: 'btn', href: `#/seite/${p.boardId}` }, 'Öffnen'),
+    h('button', { class: 'btn stop', title: 'Beendet die Präsentation auch bei allen Schülern', onclick: async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try {
+        await api(`/present/${p.classId}/stop`, { body: {} });
+        toast('Präsentation beendet.');
+      } catch (x) {
+        b.disabled = false;
+        toast(x.message, true);
+      }
+    } }, '■ Beenden')) : h('div', { class: 'pb' },
     h('span', {}, '📺 ', h('b', {}, p.teacherName || 'Die Lehrkraft'), ` präsentiert in ${p.className}: ${p.title}`),
     h('a', { class: 'btn primary', href: `#/seite/${p.boardId}` }, 'Folgen'))));
 }
@@ -554,7 +582,7 @@ function heuteBox(d, isTeacher) {
   const rows = items.map((x) => {
     if (x.kind === 'neu') return h('li', {}, h('span', { class: 'badge neu' }, 'neu'), h('div', { class: 'main' }, h('a', { href: `#/blatt/${x.copyId}` }, x.title), h('div', { class: 'meta' }, x.className)));
     if (x.kind === 'abgabe') return h('li', {}, h('span', { class: 'badge ' + (x.when === 'heute' ? 'due-today' : 'due-soon') }, `Abgabe ${x.when}`), h('div', { class: 'main' }, h('a', { href: `#/blatt/${x.copyId}` }, x.title), h('div', { class: 'meta' }, x.className)));
-    if (x.kind === 'abgabe-l') return h('li', {}, h('span', { class: 'badge due-today' }, 'Abgabe heute'), h('div', { class: 'main' }, h('a', { href: `#/klasse/${x.classId}/status` }, x.title), h('div', { class: 'meta' }, `${x.className} · ${x.doneCount}/${x.total} abgegeben`)));
+    if (x.kind === 'abgabe-l') return h('li', {}, h('span', { class: 'badge due-today' }, 'Abgabe heute'), h('div', { class: 'main' }, h('a', { href: `#/klasse/${x.classId}/status/${x.sheetId || ''}` }, x.title), h('div', { class: 'meta' }, `${x.className} · ${x.doneCount}/${x.total} erledigt`)));
     if (x.kind === 'karten') return h('li', {}, h('span', { class: 'badge abgegeben' }, `🃏 ${x.due} fällig`), h('div', { class: 'main' }, h('a', { href: `#/karten/${x.key}` }, x.title), h('div', { class: 'meta' }, `Lernkarten · ${x.learned} von ${x.total} gelernt`)));
     if (x.kind === 'rueckmeldung') return h('li', {}, h('span', { class: 'badge korrigiert' }, '💬 Rückmeldung'), h('div', { class: 'main' }, h('a', { href: `#/blatt/${x.copyId}` }, x.title)));
     return h('li', {}, h('span', { class: 'badge' + (x.exam ? ' due-today' : '') }, x.exam ? '📝 Prüfung' : 'Termin'), h('div', { class: 'main' }, h('span', { style: 'font-weight:600' }, x.title), h('div', { class: 'meta' }, [x.time ? `${x.time} Uhr` : null, x.className].filter(Boolean).join(' · '))));
@@ -696,13 +724,13 @@ async function viewHome() {
           h('div', { class: 'main' }, h('a', { href: `#/live/${q.sheetId}` }, q.name), h('div', { class: 'meta' }, `${q.className} · ${q.sheetTitle}${q.page != null ? ` · S. ${q.page + 1}` : ''}${q.text ? ` · „${q.text}“` : ''}`))))) : null,
         d.cockpit.toCorrect.length
           ? h('ul', { class: 'rows' }, d.cockpit.toCorrect.map((r) => h('li', {},
-            h('div', { class: 'main' }, h('a', { href: `#/klasse/${r.classId}/status` }, r.title), h('div', { class: 'meta' }, `${r.className} · zuletzt ${fmt(r.last)}`)),
+            h('div', { class: 'main' }, h('a', { href: `#/klasse/${r.classId}/status/${r.sheetId}` }, r.title), h('div', { class: 'meta' }, `${r.className} · zuletzt ${fmt(r.last)}`)),
             h('span', { class: 'badge abgegeben' }, `${r.n} neu`))))
           : h('p', { class: 'empty' }, 'Alles korrigiert. 👍'),
         d.cockpit.behind.length ? h('h3', { style: 'margin:.9rem 0 .2rem;color:var(--jbs-blau);font-size:.95rem' }, 'Wer hängt hinterher?') : null,
         d.cockpit.behind.length
           ? h('ul', { class: 'rows' }, d.cockpit.behind.map((r) => h('li', {},
-            h('div', { class: 'main' }, h('a', { href: `#/klasse/${r.classId}/status` }, r.name), h('div', { class: 'meta' }, r.className)),
+            h('div', { class: 'main' }, h('a', { href: `#/klasse/${r.classId}/status/s${r.id}` }, r.name), h('div', { class: 'meta' }, r.className)),
             h('span', { class: 'badge neu' }, `${r.n} offen`))))
           : null,
         d.cockpit.behind.length ? h('p', { class: 'muted small', style: 'margin:.3rem 0 0' }, 'Offene Blätter nach dem Abgabetermin oder seit über 14 Tagen.') : null,
@@ -728,7 +756,7 @@ async function viewHome() {
         const soon = !t.done && daysUntil(t.date) <= 2;
         const dateCls = t.kind === 'abgabe' ? 'abgabe' : t.own ? 'own' : '';
         const meta = t.kind === 'abgabe'
-          ? [t.className, 'Abgabe', t.total != null ? `${t.doneCount}/${t.total} abgegeben` : t.done ? 'erledigt ✓' : dueText(t.date)]
+          ? [t.className, 'Abgabe', t.total != null ? `${t.doneCount}/${t.total} erledigt` : t.done ? 'erledigt ✓' : dueText(t.date)]
           : [t.exam ? '📝 Prüfung' : null, t.time ? `${t.time} Uhr` : null, t.own ? 'eigener Termin' : t.className, dueText(t.date), t.wait ? '⟳ wartet auf Verbindung' : null];
         return h('li', { class: t.done ? 'done' : '' },
           h('div', { class: `date ${dateCls}${t.exam ? ' exam' : ''}${soon ? ' soon' : ''}` }, WOCHENTAG[day.getDay()], h('b', {}, day.getDate()), MONAT[day.getMonth()]),
@@ -992,7 +1020,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
   const head = [h('h1', {}, cls.name, cls.schoolYear ? h('span', { class: 'muted', style: 'font-weight:400' }, ` · ${cls.schoolYear}`) : null), classTabs(cls, tab, nb.teacher)];
   if (cls.archived) head.push(h('div', { class: 'banner info', style: 'margin-bottom:1rem;border-radius:6px' }, '📦 Archiv – dieses Lernportfolio ist aus einem früheren Schuljahr und nur noch zum Lesen.'));
 
-  if (tab === 'status' && nb.teacher) return $app.replaceChildren(...head, await matrixView(cls));
+  if (tab === 'status' && nb.teacher) return $app.replaceChildren(...head, await matrixView(cls, sub));
   if (tab === 'praesentationen' && nb.teacher) return $app.replaceChildren(...head, slidesView(nb));
   if (tab === 'pruefungen' && nb.teacher) return $app.replaceChildren(...head, examsView(nb, () => viewClass(id, tab)));
   if (tab === 'unterricht' && nb.teacher) return $app.replaceChildren(...head, await toolsView(cls, { h, api, toast }));
@@ -1066,7 +1094,8 @@ async function viewClass(id, tab = 'heft', sub = '') {
             it.html ? h('a', { class: 'badge points', style: 'margin-left:.5rem', href: `/api/sheets/${it.id}/sheet.html`, target: '_blank' }, '🌐 im Browser') : null,
             h('div', { class: 'muted small' }, it.path)),
           sec.area === 'bibliothek' && it.kind !== 'file' && it.kind !== 'karten' ? dueControl(it) : null,
-          sec.area === 'bibliothek' ? h('span', { class: 'muted small' }, `${it.submitted} abgegeben · ${it.corrected} korrigiert · ${it.copies} Schüler`) : h('span', { class: 'badge' }, 'nur Lehrkräfte'),
+          sec.area === 'bibliothek' ? h('span', { class: 'muted small' }, `${it.checked ? `${it.checked} kontrolliert · ` : ''}${it.submitted} abgegeben · ${it.corrected} korrigiert · ${it.copies} Schüler`) : h('span', { class: 'badge' }, 'nur Lehrkräfte'),
+          it.kind === 'pdf' && sec.area === 'bibliothek' && !cls.archived ? submitRules(it, it.fieldCount) : null,
           it.kind === 'pdf' && sec.area === 'bibliothek' ? h('a', { class: 'btn', href: `#/live/${it.id}`, title: 'Live-Blick: alle Schülerblätter auf einen Blick, mit Fragen' }, '👁 Live') : null,
           it.kind === 'pdf' ? h('button', { title: 'Als gemeinsame Seite in den Zusammenarbeitsbereich stellen', onclick: () => toBoard(cls, it) }, '👥 Gruppenarbeit') : null
         );
@@ -1092,12 +1121,13 @@ async function viewClass(id, tab = 'heft', sub = '') {
           it.html ? h('a', { class: 'muted small', style: 'margin-left:.6rem', href: `#/blatt/${it.copyId}` }, 'als Seite im Lernportfolio') : null,
           it.updateAvailable ? h('span', { class: 'badge neu', style: 'margin-left:.5rem' }, 'neue Version') : null),
         it.kind === 'webapp' ? h('span', { class: 'badge points' }, 'Webapp') : null,
-        it.dueDate ? dueBadge(it.dueDate, ['abgegeben', 'korrigiert'].includes(it.status)) : null,
+        it.dueDate ? dueBadge(it.dueDate, !!it.done) : null,
         it.feedbackNew ? h('span', { class: 'badge korrigiert', title: 'Neue Rückmeldung der Lehrkraft' }, '💬 Rückmeldung') : null,
-        it.maxScore != null && it.score != null && (it.kind === 'webapp' || ['abgegeben', 'korrigiert'].includes(it.status))
+        it.maxScore != null && it.score != null && (it.kind === 'webapp' || it.runs || ['abgegeben', 'korrigiert'].includes(it.status))
           ? h('span', { class: 'badge points' }, `${fmtNum(it.score)}/${fmtNum(it.maxScore)} P.`)
           : null,
-        it.kind === 'blank' ? h('span', { class: 'muted small' }, 'eigene Seite') : badge(it.status)
+        it.kind === 'blank' ? h('span', { class: 'muted small' }, 'eigene Seite') : it.runs && it.status === 'begonnen' ? badge('kontrolliert') : badge(it.status),
+        it.mustSubmit && ['offen', 'begonnen'].includes(it.status) ? h('span', { class: 'badge neu' }, 'Abgabe nötig') : null
       );
     });
     const list = items.length ? h('ul', { class: 'sheet-list' }, items) : h('p', { class: 'muted small' }, 'Noch nichts hier.');
@@ -1159,7 +1189,7 @@ function renderFolder(node, classId, teacher, depth, infoOf) {
   };
   collect(node);
   const key = `heft-ordner:${classId}:${node.key}`;
-  const open$ = all.filter((i) => ['offen', 'begonnen'].includes(i.status) && i.kind !== 'file').length;
+  const open$ = all.filter((i) => ['offen', 'begonnen'].includes(i.status) && !i.done && i.kind !== 'file').length;
   const own = infoOf?.(all);
   const info = own ? own.text : teacher
     ? `${all.length} ${all.length === 1 ? 'Eintrag' : 'Einträge'}`
@@ -1424,29 +1454,36 @@ async function newBlank(classId, template) {
   location.hash = `#/blatt/${r.copyId}`;
 }
 
-async function matrixView(cls) {
+// focus: Blatt-ID (Spalte) oder „s“ + Schüler-ID (Zeile), zu der gesprungen wird
+async function matrixView(cls, focus = '') {
   const m = await api(`/classes/${cls.id}/matrix`);
   if (!m.students.length || !m.sheets.length) {
     return h('p', { class: 'muted' }, !m.students.length ? 'Noch keine Schüler in der Klasse.' : 'Noch keine Arbeitsblätter verteilt.');
   }
   const byKey = new Map(m.cells.map((c) => [`${c.studentId}:${c.sheetId}`, c]));
   const thead = h('thead', {}, h('tr', {}, h('th', {}, 'Schüler'),
-    m.sheets.map((s) => h('th', { title: s.title }, h('span', { class: 'sec' }, s.section + (s.kind === 'webapp' ? ' · Webapp' : s.kind === 'file' ? ' · Download' : '')), s.title)),
+    m.sheets.map((s) => h('th', { title: s.title, 'data-sheet': s.id }, h('span', { class: 'sec' }, s.section + (s.kind === 'webapp' ? ' · Webapp' : s.kind === 'file' ? ' · Download' : '')), s.title)),
     h('th', {}, 'Lernportfolio')));
   const tbody = h('tbody', {}, m.students.map((st) =>
-    h('tr', {}, h('th', {}, st.name),
+    h('tr', { 'data-student': st.id }, h('th', {}, st.name),
       m.sheets.map((s) => {
         const c = byKey.get(`${st.id}:${s.id}`);
         if (!c) return h('td', {}, '–');
         const time = c.status === 'korrigiert' ? c.correctedAt : c.status === 'abgegeben' ? c.submittedAt : c.status === 'begonnen' ? (c.lastEdit || c.startedAt) : null;
-        const tip = [`begonnen: ${fmt(c.startedAt) || '–'}`, `zuletzt bearbeitet: ${fmt(c.lastEdit) || '–'}`, `abgegeben: ${fmt(c.submittedAt) || '–'}`, `korrigiert: ${fmt(c.correctedAt) || '–'}`].join('\n');
-        const pts = c.maxScore != null && c.score != null ? h('span', { class: 't' }, `${fmtNum(c.score)}/${fmtNum(c.maxScore)} ${s.kind === 'karten' ? 'gelernt' : 'P.'}`) : null;
+        const tip = [`begonnen: ${fmt(c.startedAt) || '–'}`, `zuletzt bearbeitet: ${fmt(c.lastEdit) || '–'}`, `abgegeben: ${fmt(c.submittedAt) || '–'}`, `korrigiert: ${fmt(c.correctedAt) || '–'}`,
+          ...(c.runs || []).map((r, k) => `${k + 1}. Durchgang (${fmt(r.at)}): ${fmtNum(r.score)}/${fmtNum(r.max)} P.${r.total > 1 ? `, ${r.filled} von ${r.total} ausgefüllt` : ''}${r.kind === 'abgabe' ? ', Abgabe' : ''}${r.afterSolution ? ', nach Lösung' : ''}`)].join('\n');
+        // Selbstkorrektur: Punkte aller Durchgänge (höchstens die letzten vier), 💡 = Lösung angesehen
+        const runs = c.runs || [];
+        const seen = runs.findIndex((r) => r.afterSolution);
+        const chain = runs.map((r, k) => `${k === seen ? '💡 ' : ''}${fmtNum(r.score)}`).slice(-4).join(' → ');
+        const checked = runs.length && c.status === 'begonnen';
+        const pts = runs.length ? h('span', { class: 't' }, `${runs.length > 4 ? '… ' : ''}${chain} / ${fmtNum(runs[runs.length - 1].max)} P.`) : c.maxScore != null && c.score != null ? h('span', { class: 't' }, `${fmtNum(c.score)}/${fmtNum(c.maxScore)} ${s.kind === 'karten' ? 'gelernt' : 'P.'}`) : null;
         if (s.kind === 'karten') return h('td', { class: `cell ${c.status}`, title: 'Lernkarten: gelernt = mindestens in Fach 4' }, c.status === 'offen' ? 'offen' : 'lernt', pts);
         if (s.kind === 'file') {
           return h('td', { class: `cell ${c.status}`, title: c.startedAt ? `heruntergeladen: ${fmt(c.startedAt)}` : 'noch nicht heruntergeladen' },
             c.status === 'offen' ? 'offen' : 'geladen', c.startedAt ? h('span', { class: 't' }, fmt(c.startedAt)) : null);
         }
-        return h('td', { class: `cell ${c.status}`, title: tip, onclick: () => (location.hash = `#/blatt/${c.id}`) }, STATUS_LABEL[c.status], pts, time ? h('span', { class: 't' }, fmt(time)) : null);
+        return h('td', { class: `cell ${checked ? 'kontrolliert' : c.status}`, title: tip, 'data-sheet': s.id, onclick: () => (location.hash = `#/blatt/${c.id}`) }, checked ? 'kontrolliert' : STATUS_LABEL[c.status], pts, time ? h('span', { class: 't' }, fmt(time)) : null);
       }),
       h('td', {}, h('a', { href: `/api/classes/${cls.id}/heft.pdf?student=${st.id}`, target: '_blank', rel: 'noopener', title: 'Lernportfolio als PDF' }, '⤓ PDF'))
     )));
@@ -1454,15 +1491,35 @@ async function matrixView(cls) {
     m.sheets.map((s) => {
       const cs = m.cells.filter((c) => c.sheetId === s.id);
       const n = (st) => cs.filter((c) => c.status === st).length;
-      return h('td', {}, `${n('abgegeben') + n('korrigiert')}/${cs.length} abgegeben`);
+      const k = cs.filter((c) => c.runs?.length && c.status === 'begonnen').length;
+      return h('td', {}, `${n('abgegeben') + n('korrigiert')}/${cs.length} abgegeben`, k ? h('span', { class: 't' }, `${k} selbst kontrolliert`) : null);
     }), h('td', {})));
+  const wrap = h('div', { class: 'matrix-wrap' }, h('table', { class: 'matrix' }, thead, tbody, tfoot));
+  if (focus) requestAnimationFrame(() => focusMatrix(wrap, focus));
   return h('div', {},
     h('div', { class: 'row', style: 'margin-bottom:.6rem' },
       h('a', { class: 'btn', href: `/api/classes/${cls.id}/punkte.xlsx`, download: '' }, '⤓ Punkte als Excel'),
       h('span', { class: 'muted small' }, 'Ein Reiter pro Lernfeld, dazu eine Übersicht in Prozent.')),
-    h('div', { class: 'legend' }, ['offen', 'begonnen', 'abgegeben', 'korrigiert'].map(badge),
-      h('span', { class: 'muted small' }, 'Klick auf eine Zelle öffnet das Blatt des Schülers. Zeitstempel beim Überfahren.')),
-    h('div', { class: 'matrix-wrap' }, h('table', { class: 'matrix' }, thead, tbody, tfoot)));
+    h('div', { class: 'legend' }, ['offen', 'begonnen', 'kontrolliert', 'abgegeben', 'korrigiert'].map(badge),
+      h('span', { class: 'muted small' }, 'Klick auf eine Zelle öffnet das Blatt des Schülers. Zeitstempel und alle Durchgänge beim Überfahren; 💡 = ab hier war die Lösung angesehen.')),
+    wrap);
+}
+// Tabelle zur gesuchten Spalte bzw. Zeile rollen (feste Kopfzeile und Namensspalte beachten) und kurz hervorheben
+function focusMatrix(wrap, focus) {
+  const row = focus.startsWith('s') ? wrap.querySelector(`tr[data-student="${CSS.escape(focus.slice(1))}"]`) : null;
+  const col = row ? null : wrap.querySelector(`thead th[data-sheet="${CSS.escape(focus)}"]`);
+  const cells = row ? [...row.children] : col ? [...wrap.querySelectorAll(`[data-sheet="${CSS.escape(focus)}"]`)] : [];
+  if (!cells.length) return;
+  const target = row ? row.querySelector('td.offen, td.begonnen') || row.children[1] : cells.find((c) => c.classList.contains('abgegeben')) || col;
+  const box = wrap.getBoundingClientRect();
+  const r = target.getBoundingClientRect();
+  const left = wrap.querySelector('thead th').offsetWidth;
+  const top = wrap.querySelector('thead').offsetHeight;
+  wrap.scrollLeft += r.left - box.left - left - Math.max(0, (box.width - left - r.width) / 2);
+  if (target !== col) wrap.scrollTop += r.top - box.top - top - Math.max(0, (box.height - top - r.height) / 2);
+  wrap.scrollIntoView({ block: 'nearest' });
+  cells.forEach((c) => c.classList.add('focus'));
+  if (!row) cells.filter((c) => c.classList.contains('abgegeben')).forEach((c) => c.classList.add('todo'));
 }
 
 async function membersView(cls) {
@@ -1647,6 +1704,7 @@ async function viewPreview(sheetId) {
       s.solutionUrl ? h('a', { class: 'btn', href: s.solutionUrl, target: '_blank', title: 'Blatt mit allen Lösungen in Rot, zum Drucken' }, 'Mit Lösung öffnen (PDF)') : null,
       s.kind === 'pdf' && !s.exam ? h('button', { title: 'Das Blatt der Klasse zeigen und darauf schreiben – die Schüler folgen live', onclick: () => startPresent({ classId: s.classId, sheetId: s.id }) }, '▶ Präsentieren') : null,
       s.kind === 'pdf' && !s.exam ? presentRights(s) : null,
+      s.kind === 'pdf' && !s.exam && s.copies.length ? submitRules(s, s.fields.length) : null,
       s.htmlUrl ? h('a', { class: 'btn primary', href: s.htmlUrl, target: '_blank' }, '🌐 Im Browser öffnen') : null,
       s.download ? h('a', { class: 'btn primary', href: s.download.url }, `⤓ ${s.download.name || 'Datei'} herunterladen`) : null,
       s.download ? h('span', { class: 'muted small' }, `${Math.max(1, Math.round((s.download.size || 0) / 1024))} KB`) : null,

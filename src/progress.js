@@ -1,6 +1,7 @@
 // Lernstand je Lernfeld: Punkte (Selbstkontrolle, Webapps, Prüfungen), Abgaben und Lernkarten je Schüler.
 const db = require('./db');
 const auth = require('./auth');
+const { doneSql, scoreSql, maxSql, runsSql } = require('./selfcheck');
 
 function compute(classId) {
   const students = db
@@ -8,7 +9,7 @@ function compute(classId) {
     .all(classId);
   const rows = db
     .prepare(
-      `SELECT c.student_id sid, c.status, c.score, c.max_score max, s.kind, sec.title secTitle, sec.area, sec.sort
+      `SELECT c.student_id sid, c.status, ${scoreSql} score, ${maxSql} max, ${doneSql} finished, ${runsSql} runs, s.kind, sec.title secTitle, sec.area, sec.sort
        FROM copies c JOIN sheets s ON s.id = c.sheet_id JOIN sections sec ON sec.id = s.section_id
        WHERE s.class_id = ? AND s.removed = 0 AND s.kind IN ('pdf', 'webapp', 'karten') AND sec.area IN ('bibliothek', 'pruefung')`
     )
@@ -30,8 +31,8 @@ function compute(classId) {
     }
     if (r.area === 'pruefung' && r.status === 'offen') continue; // noch nicht geschrieben
     x.total++;
-    if (submitted) x.done++;
-    if (r.score != null && r.max && (submitted || r.kind === 'webapp')) {
+    if (r.finished) x.done++;
+    if (r.score != null && r.max && (submitted || r.runs || r.kind === 'webapp')) {
       x.score += r.score;
       x.max += r.max;
     }

@@ -137,7 +137,7 @@ function dueReminders(nowDate = new Date()) {
   const rows = db
     .prepare(
       `SELECT c.student_id, s.id sheetId, s.title, c.id copyId FROM sheets s JOIN copies c ON c.sheet_id = s.id
-       WHERE s.due_date = ? AND s.removed = 0 AND c.status IN ('offen','begonnen')`
+       WHERE s.due_date = ? AND s.removed = 0 AND NOT ${require('./selfcheck').doneSql}`
     )
     .all(tomorrow);
   let n = 0;

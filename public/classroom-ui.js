@@ -347,13 +347,13 @@ export async function progressView(cls, { h, api }) {
   const color = (v) => (v == null ? '#f1f2f4' : v >= 85 ? '#c9efd3' : v >= 65 ? '#e3f3c4' : v >= 50 ? '#fff1c2' : '#f8c9cf');
   const cell = (x, avg) => {
     const done = x.total ? Math.round((x.done / x.total) * 100) : null;
-    return h('td', { style: `background:${color(x.points ?? done)}`, title: [x.points != null ? `Punkte: ${x.score}/${x.max}` : null, x.total ? `Abgaben: ${x.done}/${x.total}` : null, x.kt ? `Lernkarten: ${x.kl}/${x.kt} gelernt` : null, avg?.points != null ? `Klasse: ${avg.points} %` : null].filter(Boolean).join('\n') },
+    return h('td', { style: `background:${color(x.points ?? done)}`, title: [x.points != null ? `Punkte: ${x.score}/${x.max}` : null, x.total ? `Erledigt: ${x.done}/${x.total}` : null, x.kt ? `Lernkarten: ${x.kl}/${x.kt} gelernt` : null, avg?.points != null ? `Klasse: ${avg.points} %` : null].filter(Boolean).join('\n') },
       h('b', {}, x.points != null ? `${x.points} %` : '–'),
       h('div', { class: 'small' }, x.total ? `✓ ${x.done}/${x.total}` : '', x.kt ? ` · 🃏 ${x.karten} %` : ''));
   };
   if (r.teacher) {
     wrap.append(
-      h('p', { class: 'muted small' }, 'Je Lernfeld: Anteil der erreichten Punkte (Selbstkontrolle, Webapps, Prüfungen), darunter Abgaben und gelernte Lernkarten. Farbe nach Punkten, sonst nach Abgaben.'),
+      h('p', { class: 'muted small' }, 'Je Lernfeld: Anteil der erreichten Punkte (Selbstkontrolle, Webapps, Prüfungen), darunter erledigte Blätter (abgegeben oder selbst kontrolliert) und gelernte Lernkarten. Farbe nach Punkten, sonst nach erledigten Blättern.'),
       h('div', { class: 'matrix-wrap' }, h('table', { class: 'matrix lstable' },
         h('thead', {}, h('tr', {}, h('th', {}, 'Schüler/in'), r.lernfelder.map((lf) => h('th', {}, lf)))),
         h('tbody', {}, r.students.map((s) => h('tr', {}, h('th', {}, s.name), r.lernfelder.map((lf) => cell(s.lf[lf], r.avg[lf]))))),

@@ -19,10 +19,10 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Schreiben | Stift (Apple Pencil, Maus, Finger), Textmarker, Radierer, Textfelder per Tastatur, Rückgängig; mit Stift scrollt der Finger (Handballen-Schutz) |
 | Notizfläche | Rechts neben jeder Seite, wächst nach rechts mit |
 | Korrektur | Eigene rote Ebene der Lehrkraft, Schülereinträge bleiben unverändert; Durchblättern aller Schüler eines Blatts |
-| Status | offen → begonnen → abgegeben → korrigiert, jeweils mit Zeitstempel und Verlauf; Abgabe sperrt das Blatt |
+| Status | offen → begonnen → abgegeben → korrigiert, jeweils mit Zeitstempel und Verlauf; Abgabe sperrt das Blatt. Ohne Abgabepflicht gilt ein selbst kontrolliertes Blatt als erledigt |
 | Übersicht | Statusmatrix Schüler × Blätter |
 | Kollegen | Gemeinsame Klassen mit mehreren Lehrkräften |
-| Selbstkontrolle | Lösungen als rote Textfelder (#FF0000) oder Textfelder namens „Lösung …“ in PowerPoint werden zu Eingabefeldern; Prüfung nach der Abgabe, Lösung aufdeckbar, Punkte in der Statusmatrix |
+| Selbstkontrolle | Lösungen als rote Textfelder (#FF0000) oder Textfelder namens „Lösung …“ in PowerPoint werden zu Eingabefeldern; Schüler kontrollieren selbst, jeder Durchgang wird mit Punkten gespeichert, Lösung danach aufdeckbar, Punkte in der Statusmatrix |
 | Webapps | Eigene Apps als Seite im Notizbuch mit automatischer Anmeldung (signiertes Token); Ergebnisse kommen signiert zurück, das beste zählt – siehe [WEBAPPS.md](WEBAPPS.md) |
 | Rückmeldung | Stempel („Super!“, „Bitte verbessern“ …), Kommentar und Sprachnachricht der Lehrkraft am Blatt; Schüler sehen sie oben am Blatt und als 💬 im Heft |
 | Suche | Über Titel und Text aller Blätter, eigene Eintragungen, Seiten, Notizblock, ToDos, Termine, Links und Pinnwand |
@@ -184,6 +184,20 @@ TAI11/                            ← Ordnername = Klassenname im Heft
   im Heft erscheint das Material als aufklappbarer Ordnerbaum (LF › Kapitel › …). Beim Start der App sind alle Ordner
   zugeklappt; was man öffnet, bleibt offen, bis die App neu geladen wird. Ordnungsnummern wie `01_` werden nicht angezeigt, Kapitelnummern wie
   `2.4` oder `2.4.3_` bleiben bei Ordnern, Blättern und Dateien stehen (`2.4.3_AB_Prozessor_LSG.pptx` → „2.4.3 AB Prozessor“). Ein Unterordner `_Lehrer` ist auch dort nur für Lehrkräfte sichtbar.
+
+### Selbstkorrektur und Abgabepflicht
+
+Zwei Ankreuzfelder je Blatt (Notizbuch der Lehrkraft und Vorschau), nicht bei Prüfungen:
+
+- **☑ Selbstkorrektur** (normal an, nur bei Blättern mit Lösungsfeldern): Schüler drücken **✓ Kontrollieren**, sehen richtig/falsch und
+  Punkte und arbeiten weiter. Ist etwas leer, fragt das Heft nach. Jeder Durchgang wird mit Uhrzeit, Punkten und Zahl der ausgefüllten
+  Felder gespeichert (ohne Änderung kein neuer). Erst nach einer Kontrolle gibt es **💡 Lösung ansehen**; spätere Durchgänge sind als
+  „nach Lösung“ gekennzeichnet. Für Lernstand und Excel zählt der letzte Durchgang **vor** dem Ansehen der Lösung.
+- **☐ Abgabepflicht** (normal aus): Ohne Pflicht heißt der Knopf „Freiwillig abgeben“, und das Blatt gilt als erledigt, sobald es selbst
+  kontrolliert und dabei mindestens zur Hälfte ausgefüllt war. Mit Pflicht ist es erst nach der Abgabe erledigt.
+
+Alle Durchgänge stehen im Blatt unter **↻ … Durchgänge** (Schüler und Lehrkraft) und in der Statusmatrix (z. B. „0 → 12 → 💡 39 / 39 P.“).
+Kontrollieren geht nur mit Verbindung. Auf der Startseite führt „Zu korrigieren“ direkt zur Spalte und zur ersten Abgabe in der Matrix.
 
 ### Selbstkontrolle in PowerPoint
 
@@ -356,7 +370,8 @@ jeder eigenen Seite der Lehrkraft ebenso). Das Heft legt ein Tafelbild an (beim 
 weiterverwendet). Alle in der Klasse sehen unten den Hinweis „… präsentiert – Folgen“ und sehen dann live dieselbe Stelle,
 den 🔴 Laserpointer und alles, was die Lehrkraft schreibt. Wer selbst scrollt, folgt nicht mehr („▶ Wieder folgen“).
 **⤓ In mein Heft** übernimmt das Tafelbild auf das eigene Blatt (bei einer Tafel als eigene Seite). **■ Beenden** schließt
-die Präsentation bei allen.
+die Präsentation bei allen. Verlässt die Lehrkraft die Seite, ohne zu beenden, erinnert sie auf jeder Seite ein roter Hinweis
+„Deine Präsentation läuft noch“ mit **Öffnen** und **■ Beenden**.
 
 **Schüler dürfen: ☑ Übernehmen ☑ PDF** – zwei Ankreuzfelder neben „▶ Präsentieren“ (Reiter Präsentationen und Vorschau), normalerweise
 beide an. Ohne „Übernehmen“ fehlt „⤓ In mein Lernportfolio“, ohne „PDF“ fehlt „⤓ PDF“, auch auf schon übernommenen Seiten und im

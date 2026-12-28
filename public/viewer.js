@@ -289,7 +289,10 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
 
   // Selbstkontrolle
   const fields = data.fields || [];
-  const results = data.results || null;
+  let results = data.results || null;
+  // Selbstkorrektur: Lösungen liegen erst nach „Lösung ansehen“ (oder der Abgabe) auf dem Gerät
+  const hasSolutions = () => fields.some((f) => f.solution !== undefined || f.expected !== undefined);
+  const canCheck = () => role === 'student' && !board && !!data.selfCheck && editable();
   // Folgen: Hat die Lehrkraft die Lösungen schon eingeblendet?
   let showSolutions = !!(board?.presenting && board.can === 'view' && board.presenting.solutions);
   if (!layers.student.answers || typeof layers.student.answers !== 'object') layers.student.answers = {};
@@ -793,9 +796,9 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     const actions = [];
     if (fields.some((f) => f.type !== 'frei' || f.solution)) {
       if (data.score != null && data.maxScore) {
-        actions.push(h('span', { class: 'badge points', title: 'Selbstkontrolle' }, `${fmtNum(data.score)}/${fmtNum(data.maxScore)} Punkte`));
+        actions.push(h('span', { class: 'badge points', title: editable() ? 'Punkte beim letzten Kontrollieren' : 'Selbstkontrolle' }, `${fmtNum(data.score)}/${fmtNum(data.maxScore)} Punkte`));
       }
-      if (role === 'teacher' || results) {
+      if (role === 'teacher' || (!board && results && hasSolutions())) {
         actions.push(h('button', {
           class: showSolutions ? 'on' : '',
           title: presenting ? 'Lösungen in den Feldern zeigen – auch bei allen, die folgen' : null,
@@ -856,8 +859,15 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       actions.push(h('button', { class: question ? 'ask on' : 'ask', title: question ? 'Frage zurückziehen' : 'Ich habe eine Frage – die Lehrkraft sieht es sofort', onclick: toggleQuestion }, question ? '✋ Frage gestellt' : '✋ Frage'));
     }
     if (role === 'student' && !isBlank && !board && editable()) {
-      actions.push(h('button', { class: 'primary', onclick: submit }, 'Abgeben'));
+      if (canCheck()) {
+        if (data.runs?.length && !hasSolutions()) actions.push(h('button', { title: 'Zeigt die Lösungen. Weitere Durchgänge werden danach als „nach Lösung“ gekennzeichnet.', onclick: reveal }, '💡 Lösung ansehen'));
+        actions.push(h('button', { class: 'primary', title: 'Zeigt, was richtig ist. Du kannst danach weiterarbeiten und wieder kontrollieren.', onclick: checkSelf }, '✓ Kontrollieren'));
+      }
+      actions.push(data.mustSubmit
+        ? h('button', { class: 'primary', onclick: submit }, 'Abgeben')
+        : h('button', { title: 'Freiwillig: Deine Lehrkraft schaut sich das Blatt an.', onclick: submit }, 'Freiwillig abgeben'));
     }
+    if (data.runs?.length) actions.push(runsMenu());
     if (role === 'teacher' && !board) {
       if (status === 'abgegeben' || status === 'korrigiert') {
         actions.push(h('button', { onclick: () => changeStatus('return', 'Zurückgegeben – der Schüler kann wieder bearbeiten.') }, 'Zurückgeben'));
@@ -913,6 +923,51 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       out.push(h('div', { class: 'banner info' }, 'Gemeinsame Seite: Was du schreibst, sehen die anderen nach einem Moment.'));
     }
     $banners.replaceChildren(...out);
+  }
+
+  // Alle Durchgänge mit Punkten; hervorgehoben ist der, der zählt
+  function runsMenu() {
+    const runs = data.runs;
+    const best = runs.filter((r) => !r.afterSolution).pop();
+    return h('details', { class: 'printmenu runs' }, h('summary', { class: 'btn', title: 'Alle Durchgänge mit Punkten' }, `↻ ${runs.length} ${runs.length === 1 ? 'Durchgang' : 'Durchgänge'}`),
+      h('div', { class: 'menu' },
+        runs.map((r, k) => h('div', { class: 'run' + (r === best ? ' counts' : '') },
+          h('b', {}, `${k + 1}.`), h('span', {}, fmt(r.at)), h('b', {}, `${fmtNum(r.score)}/${fmtNum(r.max)} P.`),
+          h('span', { class: 'muted small' }, [r.total > 1 ? `${r.filled} von ${r.total} ausgefüllt` : null, r.kind === 'abgabe' ? 'Abgabe' : null, r.afterSolution ? '💡 nach Lösung' : null, r === best ? 'zählt' : null].filter(Boolean).join(' · ')))),
+        h('p', { class: 'muted small' }, 'Es zählt der letzte Durchgang, bevor die Lösung angesehen wurde.')));
+  }
+  async function checkSelf() {
+    const typed = fields.filter((f) => !['check', 'frei'].includes(f.type));
+    const empty = typed.filter((f) => !String(answersRef()[f.id] ?? '').trim()).length;
+    if (empty && !confirm(`Noch ${empty} von ${typed.length} Feldern leer. Trotzdem kontrollieren? Jeder Durchgang wird mit Punkten gespeichert.`)) return;
+    await save();
+    if (await offline.getPending(copyId, active)) return toast('Kontrollieren geht nur mit Verbindung. Deine Einträge sind auf dem Gerät gespeichert.', true);
+    try {
+      const r = await api(`/copies/${copyId}/kontrolle`, { body: {} });
+      results = r.results;
+      data.score = r.score;
+      data.maxScore = r.maxScore;
+      data.runs = r.runs;
+      if (status === 'offen') status = 'begonnen';
+      renderToolbar();
+      pageEls.forEach((_, i) => renderFields(i));
+      toast(!r.maxScore ? 'Kontrolliert – vergleiche deine Antworten mit der Lösung.' : r.fresh ? `${fmtNum(r.score)} von ${fmtNum(r.maxScore)} Punkten – Durchgang ${r.runs.length} gespeichert.` : `${fmtNum(r.score)} von ${fmtNum(r.maxScore)} Punkten – seit dem letzten Durchgang nichts geändert.`);
+    } catch (x) {
+      toast(x.offline ? 'Kontrollieren geht nur mit Verbindung.' : x.message, true);
+    }
+  }
+  async function reveal() {
+    if (!confirm('Lösung ansehen? Weitere Durchgänge werden danach als „nach Lösung“ gekennzeichnet und zählen nicht mehr.')) return;
+    try {
+      const r = await api(`/copies/${copyId}/loesung`, { body: {} });
+      fields.splice(0, fields.length, ...r.fields);
+      results ||= {};
+      showSolutions = true;
+      renderToolbar();
+      pageEls.forEach((_, i) => renderFields(i));
+    } catch (x) {
+      toast(x.offline ? 'Die Lösung gibt es nur mit Verbindung.' : x.message, true);
+    }
   }
 
   async function submit() {
@@ -1893,6 +1948,13 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     const canAnswer = board ? editable() : role === 'student' && editable();
     for (const f of fields.filter((x) => x.page === i)) {
       const ok = results ? results[f.id] : undefined;
+      // Eintrag geändert: das alte Häkchen gilt nicht mehr
+      const unmark = () => {
+        if (!results || !(f.id in results)) return;
+        delete results[f.id];
+        wrap.classList.remove('ok', 'bad');
+        wrap.querySelector('.mark')?.remove();
+      };
       const wrap = h('div', {
         class: `field ${f.type}${ok === true ? ' ok' : ok === false ? ' bad' : ''}`,
         style: `left:${f.x * scale}px;top:${f.y * scale}px;width:${f.w * scale}px;height:${f.h * scale}px`,
@@ -1906,6 +1968,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         input.checked = !!answersRef()[f.id];
         input.addEventListener('change', () => {
           answersRef()[f.id] = input.checked;
+          unmark();
           (layers.student.answersAt ||= {})[f.id] = Date.now();
           scheduleSave();
         });
@@ -1924,6 +1987,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         input.value = answersRef()[f.id] ?? '';
         input.addEventListener('input', () => {
           answersRef()[f.id] = input.value;
+          unmark();
           (layers.student.answersAt ||= {})[f.id] = Date.now();
           scheduleSave();
         });

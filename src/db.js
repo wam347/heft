@@ -144,6 +144,10 @@ addColumn('sheets', 'unlisted', 'INTEGER NOT NULL DEFAULT 0'); // 1 = nicht in d
 // Präsentieren: Was dürfen Schüler mit dem Tafelbild? (Normalfall: beides erlaubt)
 addColumn('sheets', 'no_take', 'INTEGER NOT NULL DEFAULT 0'); // 1 = nicht ins eigene Lernportfolio übernehmen
 addColumn('sheets', 'no_pdf', 'INTEGER NOT NULL DEFAULT 0'); // 1 = nicht als PDF speichern
+// Selbstkorrektur (normal an) und Abgabepflicht (normal aus), siehe selfcheck.js
+addColumn('sheets', 'no_selfcheck', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('sheets', 'must_submit', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('copies', 'solution_at', 'TEXT'); // Lösung vor der Abgabe selbst angesehen
 addColumn('copies', 'score', 'REAL');
 addColumn('copies', 'max_score', 'REAL');
 addColumn('copies', 'results_json', 'TEXT');

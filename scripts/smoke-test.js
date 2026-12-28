@@ -497,6 +497,8 @@ const step = (t) => console.log('✓', t);
     const plist = await olena('/api/present');
     assert.equal(plist.items[0].boardId, pr.boardId);
     assert.equal(plist.items[0].teacherName, 'Marcus Walinski');
+    assert.ok(!plist.items[0].mine);
+    assert.equal((await teacher('/api/present')).items.find((p) => p.boardId === pr.boardId).mine, true, 'Lehrkraft sieht die eigene laufende Präsentation');
     const pv = await olena(`/api/boards/${pr.boardId}`);
     assert.equal(pv.can, 'view');
     assert.equal(pv.presenting.boardId, pr.boardId);
@@ -538,6 +540,7 @@ const step = (t) => console.log('✓', t);
     }
     await teacher(`/api/present/${cls.id}/stop`, { body: {} });
     assert.equal((await olena('/api/present')).items.length, 0);
+    assert.equal((await teacher('/api/present')).items.length, 0);
     assert.equal((await olena(`/api/boards/${pr.boardId}`)).code, 403, 'nach dem Ende nicht mehr sichtbar');
     const tafel = await teacher('/api/present/start', { body: { classId: cls.id } });
     const tk2 = await olena(`/api/present/${cls.id}/take`, { body: { boardId: tafel.boardId } });
@@ -796,6 +799,50 @@ const step = (t) => console.log('✓', t);
     // exFAT leer → richtig
     [byType('frei')[0].id]: 'Protokoll vor dem Schreiben',
   };
+  {
+    // Selbstkorrektur vor der Abgabe: jeder Durchgang wird gespeichert
+    const U = `/api/copies/${skItem.copyId}`;
+    const put = (an) => olena(`${U}/layer/student`, { method: 'PUT', body: { data: { pages: [{ strokes: [], texts: [] }], answers: an } } });
+    const home = async () => (await olena('/api/home')).classes.find((c) => c.id === cls.id).done;
+    assert.ok(sk.selfCheck && !sk.mustSubmit && !sk.runs.length, 'Normalfall: Selbstkorrektur an, Abgabepflicht aus');
+    assert.equal((await olena(`${U}/loesung`, { body: {} })).code, 409, 'Lösung erst nach einer Kontrolle');
+    assert.equal((await teacher(`${U}/kontrolle`, { body: {} })).code, 403);
+    const done0 = await home();
+    const c1 = await olena(`${U}/kontrolle`, { body: {} });
+    assert.ok(c1.fresh && c1.runs.length === 1 && c1.runs[0].filled === 0, 'leerer Durchgang gespeichert');
+    assert.equal(await home(), done0, 'leer kontrolliert ist nicht erledigt');
+    assert.equal((await olena(`${U}/kontrolle`, { body: {} })).fresh, false, 'ohne Änderung kein neuer Durchgang');
+    await put({ [f1.id]: 'NTFS', [f2.id]: 'falsch', [f3.id]: '4' });
+    const c2 = await olena(`${U}/kontrolle`, { body: {} });
+    assert.equal(c2.runs.length, 2);
+    assert.ok(c2.results[f1.id] === true && c2.results[f2.id] === false);
+    assert.equal(await home(), done0 + 1, 'kontrolliert = erledigt');
+    let v = await olena(U);
+    assert.ok(v.status === 'begonnen' && v.score === c2.score && v.fields.every((f) => f.solution === undefined), 'Lösungen bleiben versteckt');
+    await put({ [f1.id]: 'NTFS', [f2.id]: 'anders', [f3.id]: '4' });
+    v = await olena(U);
+    assert.ok(v.results[f1.id] === true && !(f2.id in v.results), 'geändertes Feld ohne Häkchen');
+    assert.ok((await olena(`${U}/loesung`, { body: {} })).fields.some((f) => f.solution));
+    await put({ ...answers, [checks[1].id]: false });
+    const c3 = await olena(`${U}/kontrolle`, { body: {} });
+    assert.ok(c3.runs[2].afterSolution && c3.score > c2.score);
+    const cell = (await teacher(`/api/classes/${cls.id}/matrix`)).cells.find((c) => c.id === skItem.copyId);
+    assert.equal(cell.runs.length, 3);
+    const ls = (await teacher(`/api/classes/${cls.id}/lernstand`)).students.find((x) => x.name === 'Olena Kovalenko');
+    const lsMax = Object.values(ls.lf).reduce((n, x) => n + x.score, 0);
+    assert.ok(lsMax < c3.score + 100 && ls, 'Lernstand rechnet');
+    const R = `/api/sheets/${skItem.id}/abgabe`;
+    assert.equal((await olena(R, { method: 'PUT', body: { mustSubmit: true } })).code, 403);
+    const r1 = await teacher(R, { method: 'PUT', body: { mustSubmit: true } });
+    assert.ok(r1.mustSubmit && r1.selfCheck);
+    assert.equal(await home(), done0, 'mit Abgabepflicht erst nach der Abgabe erledigt');
+    await teacher(R, { method: 'PUT', body: { selfCheck: false, mustSubmit: false } });
+    assert.equal((await olena(`${U}/kontrolle`, { body: {} })).code, 403, 'Selbstkorrektur abgeschaltet');
+    v = await olena(U);
+    assert.ok(!v.selfCheck && v.fields.every((f) => f.solution === undefined));
+    await teacher(R, { method: 'PUT', body: { selfCheck: true } });
+    step('Selbstkorrektur: Durchgänge mit Punkten, Lösung erst danach und gekennzeichnet, Abgabepflicht');
+  }
   await olena(`/api/copies/${skItem.copyId}/layer/student`, { method: 'PUT', body: { data: { pages: [{ strokes: [], texts: [] }], answers } } });
   const sub = await olena(`/api/copies/${skItem.copyId}/submit`, { body: {} });
   assert.equal(sub.maxScore, 8);
@@ -1313,7 +1360,7 @@ const step = (t) => console.log('✓', t);
     let olenaRow = null;
     ws.eachRow((r, n) => { if (r.getCell(1).value === 'Olena Kovalenko') olenaRow = n; });
     assert.ok(col > 1 && olenaRow, 'Spalte und Zeile');
-    assert.equal(ws.getCell(olenaRow, col).value, 6);
+    assert.equal(ws.getCell(olenaRow, col).value, 4); // es zählt der Durchgang vor der Lösung (nicht die 6 danach)
     fs.writeFileSync(path.join(tmp, 'punkte.xlsx'), xl.buf);
     assert.equal((await olena(`/api/classes/${cls.id}/punkte.xlsx`, { raw: true })).status, 403);
     step('Punkte als Excel: Übersicht und ein Reiter pro Lernfeld');

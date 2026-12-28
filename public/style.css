@@ -863,3 +863,19 @@ table.vocabtable td.act .mini { margin: 1px; }
 .prights label { display: inline-flex; align-items: center; gap: .35rem; margin: 0; cursor: pointer; white-space: nowrap; }
 .prights input { width: 1.1rem; height: 1.1rem; margin: 0; }
 @media (max-width: 900px) { .sheet-list li:has(.prights) { flex-wrap: wrap; } .sheet-list li:has(.prights) .title { flex-basis: 100%; } }
+#present-banner .pb.mine { background: var(--jbs-rot); }
+#present-banner .pb.mine .btn { color: var(--jbs-rot); }
+.badge.kontrolliert { background: #d9f0ec; }
+table.matrix td.kontrolliert { background: #d9f0ec; }
+table.matrix td.focus { box-shadow: inset 2px 0 0 var(--jbs-blau), inset -2px 0 0 var(--jbs-blau); }
+table.matrix tr td.focus:first-of-type:not([data-sheet]), table.matrix tr[data-student] th.focus { box-shadow: none; }
+table.matrix thead th.focus, table.matrix tbody th.focus { background: var(--accent-soft); }
+table.matrix td.todo { outline: 3px solid var(--jbs-blau); outline-offset: -3px; font-weight: 600; }
+details.runs .menu { max-height: 60vh; overflow: auto; }
+.run { display: flex; gap: .6rem; align-items: baseline; padding: .35rem .7rem; white-space: nowrap; border-radius: 6px; }
+.run.counts { background: #d9f0ec; }
+details.runs .menu p { margin: .3rem .7rem; }
+.sheet-list li:has(.prights) { flex-wrap: wrap; }
+.sheet-list li:has(.prights) .title { flex-basis: 16rem; }
+.sheet-list li:has(.rules) .title { flex-basis: 100%; }
+.sheet-list li:has(.rules) .rules { margin-left: auto; }

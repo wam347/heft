@@ -12,6 +12,7 @@ const { exportCopy, exportHeft, exportBoard } = require('./export');
 const webapp = require('./webapp');
 const { evaluate, publicFields } = require('./pptx');
 const boards = require('./boards');
+const selfcheck = require('./selfcheck');
 const staff = require('./staff');
 const exams = require('./exams');
 
@@ -348,11 +349,12 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
       if (sec.area === 'eigene') continue;
       items = db
         .prepare(
-          `SELECT s.id, s.title, s.path, s.kind, s.sort AS sortKey, s.due_date AS dueDate, s.no_take AS noTake, s.no_pdf AS noPdf, v.git_commit AS gitCommit, v.created_at AS versionAt,
+          `SELECT s.id, s.title, s.path, s.kind, s.sort AS sortKey, s.due_date AS dueDate, s.no_take AS noTake, s.no_pdf AS noPdf, s.no_selfcheck AS noSelfCheck, s.must_submit AS mustSubmit, v.git_commit AS gitCommit, v.created_at AS versionAt,
              (SELECT json_array_length(v.fields_json)) AS fieldCount, json_extract(v.meta_json, '$.html') AS html,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id) AS copies,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'abgegeben') AS submitted,
-             (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'korrigiert') AS corrected
+             (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'korrigiert') AS corrected,
+             (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status IN ('offen', 'begonnen') AND ${selfcheck.runsSql} > 0) AS checked
            FROM sheets s LEFT JOIN versions v ON v.id = s.current_version_id
            WHERE s.section_id = ? AND s.removed = 0 AND s.unlisted = 0 AND s.kind NOT IN ('blank', 'vokabeln') ORDER BY s.sort, s.id`
         )
@@ -362,7 +364,8 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
         .prepare(
           `SELECT c.id AS copyId, s.id, s.title, s.kind, s.sort AS sortKey, s.due_date AS dueDate, c.status,
                   (SELECT json_extract(v2.meta_json, '$.html') FROM versions v2 WHERE v2.id = c.version_id) AS html, c.update_available AS updateAvailable, c.score, c.max_score AS maxScore,
-                  c.submitted_at AS submittedAt, c.corrected_at AS correctedAt, s.removed,
+                  c.submitted_at AS submittedAt, c.corrected_at AS correctedAt, s.removed, s.must_submit AS mustSubmit,
+                  ${selfcheck.doneSql} AS done, ${selfcheck.runsSql} AS runs,
                   (SELECT COUNT(*) FROM feedback f WHERE f.copy_id = c.id AND f.seen_at IS NULL) AS feedbackNew
            FROM copies c JOIN sheets s ON s.id = c.sheet_id
            WHERE s.section_id = ? AND c.student_id = ? AND s.unlisted = 0 AND s.kind != 'vokabeln'
@@ -434,6 +437,12 @@ api.get('/classes/:id/matrix', auth.requireTeacher, (req, res) => {
        FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.class_id = ? AND s.kind != 'blank'`
     )
     .all(cls.id);
+  // Durchgänge der Selbstkorrektur
+  const byCopy = new Map(cells.map((c) => [c.id, c]));
+  for (const r of db.prepare('SELECT k.* FROM checks k JOIN copies c ON c.id = k.copy_id JOIN sheets s ON s.id = c.sheet_id WHERE s.class_id = ? ORDER BY k.id').all(cls.id)) {
+    const c = byCopy.get(r.copy_id);
+    if (c) (c.runs ||= []).push(selfcheck.publicRun(r));
+  }
   res.json({ class: { id: cls.id, name: cls.name }, students, sheets, cells });
 });
 
@@ -479,6 +488,8 @@ api.get('/sheets/:id', auth.requireTeacher, (req, res) => {
       const reg = webapp.getApp(meta.app);
       return { ...meta, registered: !!reg, name: meta.name || sheet.title };
     })() : null,
+    noSelfCheck: sheet.no_selfcheck,
+    mustSubmit: sheet.must_submit,
     noTake: sheet.no_take,
     noPdf: sheet.no_pdf,
     copies,
@@ -610,13 +621,19 @@ api.get('/copies/:id/sheet.html', auth.requireUser, (req, res) => {
   const submitted = ['abgegeben', 'korrigiert'].includes(copy.status);
   const evaluated = submitted && copy.results_json != null && !(role === 'student' && exams.hideResults(copy));
   const showResults = role === 'teacher' || evaluated;
+  const isEx = exams.isExamSheet(sheet.id);
+  const selfOk = role === 'student' && !submitted && !isEx && !sheet.no_selfcheck && !copy.archived;
+  const live = selfOk ? selfcheck.liveState(copy, data.answers || {}) : null;
   const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(copy.student_id);
   if (exams.isExamSheet(sheet.id)) res.set('X-Heft-No-Cache', '1');
   sendHtml(
     res,
     renderHtmlSheet(src, {
       // Lösungen erst nach der Abgabe (Prüfungen erst nach der Freigabe); Lehrkräfte immer
-      solutions: role === 'teacher' || evaluated,
+      solutions: role === 'teacher' || evaluated || !!live?.solution,
+      check: selfOk ? `/api/copies/${copy.id}/kontrolle` : null,
+      reveal: live && !live.solution ? `/api/copies/${copy.id}/loesung` : null,
+      optional: !isEx && !sheet.must_submit,
       editable: role === 'student' && !submitted,
       save: role === 'student' && !submitted ? `/api/copies/${copy.id}/html-state` : null,
       submit: role === 'student' && !submitted ? `/api/copies/${copy.id}/submit` : null,
@@ -624,9 +641,9 @@ api.get('/copies/:id/sheet.html', auth.requireUser, (req, res) => {
       answers: data.answers || {},
       extra: data.htmlExtra || {},
       ink: data.htmlInk || null,
-      results: showResults ? JSON.parse(copy.results_json || 'null') : null,
-      score: showResults ? copy.score : null,
-      maxScore: showResults ? copy.max_score : null,
+      results: showResults ? JSON.parse(copy.results_json || 'null') : live?.results || null,
+      score: showResults ? copy.score : live?.score ?? null,
+      maxScore: showResults ? copy.max_score : live?.max ?? null,
       status: copy.status,
       note: role === 'teacher' ? `${student.display_name} – ${sheet.title}` : sheet.title,
       // Prüfungen dürfen Schüler nie drucken
@@ -714,6 +731,9 @@ api.get('/copies/:id', auth.requireUser, (req, res) => {
   const fields = version ? JSON.parse(version.fields_json || '[]') : [];
   const evaluated = ['abgegeben', 'korrigiert'].includes(copy.status) && copy.results_json != null && sheet.kind === 'pdf' && !(role === 'student' && exams.hideResults(copy));
   const isExam = exams.isExamSheet(sheet.id);
+  // Selbstkorrektur vor der Abgabe
+  const cfgS = selfcheck.settings(sheet);
+  const live = version && sheet.kind === 'pdf' && !isExam && (role === 'teacher' || cfgS.selfCheck) ? selfcheck.liveState(copy, studentLayer.data.answers) : null;
   // Prüfungen nie auf dem Gerät speichern (nur online)
   if (isExam) res.set('X-Heft-No-Cache', '1');
   const pages = version
@@ -735,10 +755,14 @@ api.get('/copies/:id', auth.requireUser, (req, res) => {
     pdfUrl: sheet.kind === 'pdf' && version && version.pdf_file ? `/api/versions/${version.id}/file.pdf` : null,
     layers: { student: studentLayer, teacher: readLayer(copy.id, 'teacher') },
     // Lösungen sehen Schüler erst nach der Abgabe
-    fields: version ? (role === 'teacher' || evaluated ? fields : publicFields(fields)) : [],
-    results: evaluated || role === 'teacher' || sheet.kind === 'webapp' ? JSON.parse(copy.results_json || 'null') : null,
-    score: evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.score : null,
-    maxScore: evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.max_score : null,
+    fields: version ? (role === 'teacher' || evaluated || live?.solution ? fields : publicFields(fields)) : [],
+    selfCheck: !isExam && sheet.kind === 'pdf' && fields.length > 0 && cfgS.selfCheck,
+    mustSubmit: isExam || cfgS.mustSubmit,
+    runs: isExam ? [] : selfcheck.runsOf(copy.id),
+    solutionAt: copy.solution_at,
+    results: live ? live.results : evaluated || role === 'teacher' || sheet.kind === 'webapp' ? JSON.parse(copy.results_json || 'null') : null,
+    score: live ? live.score : evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.score : null,
+    maxScore: live ? live.max : evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.max_score : null,
     resultAt: copy.result_at,
     webapp: sheet.kind === 'webapp' && version ? { name: sheet.title } : null,
     exam: isExam ? { state: exams.examState(sheet.id) } : null,
@@ -865,6 +889,7 @@ api.post('/copies/:id/submit', auth.requireUser, (req, res) => {
   if (fields.length) {
     const answers = readLayer(copy.id, 'student').data.answers || {};
     result = evaluate(fields, answers);
+    if (!exams.isExamSheet(copy.sheet_id)) selfcheck.record(copy, fields, answers, result, 'abgabe');
     db.prepare('UPDATE copies SET score = ?, max_score = ?, results_json = ?, result_at = ? WHERE id = ?').run(
       result.score,
       result.max,
@@ -1030,6 +1055,8 @@ api.get('/classes/:id/punkte.xlsx', auth.requireTeacher, async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(Buffer.from(buf));
 });
+
+selfcheck.register(api, { evaluate, readLayer, setStatus });
 
 // ---------- Prüfungen ----------
 exams.register(api, { evaluate, readLayer, setStatus, distributeSheet: require('./sync').distributeSheet, exportCopy });

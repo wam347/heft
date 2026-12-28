@@ -194,6 +194,9 @@ function renderHtmlSheet(buf, opts = {}) {
     editable: !!opts.editable,
     save: opts.save || null,
     submit: opts.submit || null,
+    check: opts.check || null,
+    reveal: opts.reveal || null,
+    optional: !!opts.optional,
     back: opts.back || null,
     solutions: !!opts.solutions,
     results: opts.results || null,
@@ -233,7 +236,7 @@ function renderHtmlSheet(buf, opts = {}) {
   function state(){
     var answers={}, extra={};
     fields.forEach(function(el){
-      var id=el.getAttribute('data-hf'), v=(el.type==='checkbox'||el.type==='radio')?el.checked:el.value;
+      var id=el.getAttribute('data-hf'), v=el.hasAttribute('data-was')?el.getAttribute('data-was')==='1':(el.type==='checkbox'||el.type==='radio')?el.checked:el.value;
       if(id) answers[id]=v; else extra[el.getAttribute('data-hx')]=v;
     });
     var ink=null; try{ if(window.__inkSave){ window.__inkSave(); var s=document.getElementById('inkdata'); ink=s&&s.textContent.trim()?JSON.parse(s.textContent):{}; } }catch(e){}
@@ -279,7 +282,25 @@ function renderHtmlSheet(buf, opts = {}) {
     document.dispatchEvent(new KeyboardEvent('keydown',{ctrlKey:true,altKey:true,key:'l',code:'KeyL',bubbles:true}));
     this.textContent=document.body.classList.contains('solmode')?'Lösung ausblenden':'Lösung zeigen';
   });
-  if(C.editable&&C.submit) btn('Abgeben','pri',function(){
+  // geänderte Felder: altes Häkchen weg, bis wieder kontrolliert wird
+  if(C.editable) ['input','change'].forEach(function(t){ document.addEventListener(t,function(e){ if(e.target.classList) e.target.classList.remove('hf-ok','hf-bad'); }); });
+  function post(url,what){
+    clearTimeout(timer);
+    return save().then(function(){ return fetch(url,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:'{}'}); })
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.error||r.status); return j; }); })
+      .catch(function(e){ alert(/fetch|network|load failed/i.test(e.message)?'Keine Verbindung – '+what+' geht nur online. Deine Eingaben sind auf dem Gerät gespeichert.':what+' ging nicht: '+e.message); throw e; });
+  }
+  if(C.editable&&C.check) btn('✓ Kontrollieren','pri',function(){
+    if(document.body.classList.contains('solmode')) return alert('Bitte erst die Lösung ausblenden.');
+    var f=fields.filter(function(el){ return el.hasAttribute('data-hf')&&el.tagName!=='TEXTAREA'&&el.type!=='checkbox'&&el.type!=='radio'; }), n=f.filter(function(el){ return !el.value.trim(); }).length;
+    if(n&&!confirm('Noch '+n+' von '+f.length+' Feldern leer. Trotzdem kontrollieren? Jeder Durchgang wird mit Punkten gespeichert.')) return;
+    post(C.check,'Kontrollieren').then(function(j){ if(j.maxScore) alert(String(j.score).replace('.',',')+' von '+j.maxScore+' Punkten ('+j.runs.length+'. Durchgang).'); location.reload(); },function(){});
+  });
+  if(C.editable&&C.reveal) btn('Lösung ansehen','',function(){
+    if(!confirm('Lösung ansehen? Weitere Durchgänge werden danach als „nach Lösung“ gekennzeichnet.')) return;
+    post(C.reveal,'Lösung ansehen').then(function(){ location.reload(); },function(){});
+  });
+  if(C.editable&&C.submit) btn(C.optional?'Freiwillig abgeben':'Abgeben',C.check?'':'pri',function(){
     if(!confirm('Blatt abgeben? Danach kannst du nichts mehr ändern.')) return;
     clearTimeout(timer);
     save().then(function(){ return fetch(C.submit,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:'{}'}); })

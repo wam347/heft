@@ -23,7 +23,7 @@ function publicState(st) {
   return { classId: st.classId, className: cls?.name, boardId: st.boardId, title: st.title, teacherName: st.teacherName, teacherId: st.teacherId, page: st.page, frac: st.frac, solutions: !!st.solutions, ...rightsOf(db.prepare('SELECT version_id FROM boards WHERE id = ?').get(st.boardId)) };
 }
 function listFor(userId, classes) {
-  return [...states.values()].filter((s) => classes.has(s.classId) && s.teacherId !== userId).map(publicState);
+  return [...states.values()].filter((s) => classes.has(s.classId) || s.teacherId === userId).map((s) => ({ ...publicState(s), mine: s.teacherId === userId }));
 }
 function sendList() {
   for (const l of listListeners) {

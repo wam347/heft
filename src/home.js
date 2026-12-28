@@ -1,6 +1,7 @@
 // Startseite: Weiterarbeiten, Termine, ToDos, wichtige Links, Pinnwand, Klassenübersicht und Lehrer-Cockpit.
 const db = require('./db');
 const auth = require('./auth');
+const { doneSql } = require('./selfcheck');
 const staff = require('./staff');
 
 db.exec(`
@@ -111,8 +112,8 @@ function homeData(user) {
       const r = db
         .prepare(
           `SELECT COUNT(*) total,
-             SUM(c.status IN ('abgegeben','korrigiert')) done,
-             SUM(c.status IN ('offen','begonnen')) open,
+             SUM(${doneSql}) done,
+             SUM(NOT ${doneSql}) open,
              SUM(c.status = 'offen' AND NOT EXISTS (SELECT 1 FROM layers l WHERE l.copy_id = c.id)) fresh
            FROM copies c JOIN sheets s ON s.id = c.sheet_id JOIN sections sec ON sec.id = s.section_id
            WHERE c.student_id = ? AND s.class_id = ? AND s.removed = 0 AND s.kind IN ('pdf','webapp') AND sec.area = 'bibliothek'`
@@ -162,19 +163,19 @@ function homeData(user) {
   if (user.role === 'student' && studentIds.length) {
     const due = db
       .prepare(
-        `SELECT s.id sheetId, s.title, s.due_date date, cl.name className, s.class_id classId, c.id copyId, c.status
+        `SELECT s.id sheetId, s.title, s.due_date date, cl.name className, s.class_id classId, c.id copyId, c.status, ${doneSql} finished
          FROM sheets s JOIN copies c ON c.sheet_id = s.id AND c.student_id = ? JOIN classes cl ON cl.id = s.class_id
          WHERE s.due_date IS NOT NULL AND s.removed = 0 AND s.class_id IN (${inList(studentIds)})
-           AND (s.due_date >= ? OR c.status IN ('offen','begonnen')) AND s.due_date <= ?`
+           AND (s.due_date >= ? OR NOT ${doneSql}) AND s.due_date <= ?`
       )
       .all(user.id, ...studentIds, daysAgo(14), daysAgo(-TERMIN_TAGE));
-    for (const d of due) out.termine.push({ ...d, kind: 'abgabe', done: ['abgegeben', 'korrigiert'].includes(d.status) });
+    for (const d of due) out.termine.push({ ...d, kind: 'abgabe', done: !!d.finished });
   }
   if (teachIds.length) {
     const due = db
       .prepare(
         `SELECT s.id sheetId, s.title, s.due_date date, cl.name className, s.class_id classId,
-           (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status IN ('abgegeben','korrigiert')) doneCount,
+           (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND ${doneSql}) doneCount,
            (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id) total
          FROM sheets s JOIN classes cl ON cl.id = s.class_id
          WHERE s.due_date IS NOT NULL AND s.removed = 0 AND s.due_date >= ? AND s.due_date <= ? AND s.class_id IN (${inList(teachIds)})`
@@ -269,7 +270,7 @@ function homeData(user) {
         `SELECT u.id, u.display_name name, cl.id classId, cl.name className, COUNT(*) n FROM copies c
          JOIN sheets s ON s.id = c.sheet_id JOIN sections sec ON sec.id = s.section_id
          JOIN users u ON u.id = c.student_id JOIN classes cl ON cl.id = s.class_id
-         WHERE c.status IN ('offen','begonnen') AND s.removed = 0 AND sec.area = 'bibliothek' AND s.kind IN ('pdf','webapp')
+         WHERE NOT ${doneSql} AND s.removed = 0 AND sec.area = 'bibliothek' AND s.kind IN ('pdf','webapp')
            AND s.class_id IN (${inList(teachIds)})
            AND ((s.due_date IS NOT NULL AND s.due_date < ?) OR (s.due_date IS NULL AND c.created_at < datetime('now','-14 days')))
          GROUP BY u.id, cl.id HAVING n >= 2 ORDER BY n DESC LIMIT 6`
