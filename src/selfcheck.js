@@ -44,7 +44,7 @@ const runsOf = (copyId) => db.prepare('SELECT * FROM checks WHERE copy_id = ? OR
 function record(copy, fields, answers, result, kind) {
   const last = lastRun(copy.id);
   // Nichts geändert: kein neuer Durchgang
-  if (last && last.max === result.max && fields.every((f) => same(JSON.parse(last.answers)[f.id], answers[f.id]))) return false;
+  if (last && last.max === result.max && last.score === result.score && fields.every((f) => same(JSON.parse(last.answers)[f.id], answers[f.id]))) return false;
   const typed = fields.filter((f) => !['check', 'frei'].includes(f.type));
   const boxes = fields.filter((f) => f.type === 'check');
   let filled = typed.filter((f) => val(answers[f.id]) !== '').length;

@@ -1360,7 +1360,7 @@ const step = (t) => console.log('✓', t);
     let olenaRow = null;
     ws.eachRow((r, n) => { if (r.getCell(1).value === 'Olena Kovalenko') olenaRow = n; });
     assert.ok(col > 1 && olenaRow, 'Spalte und Zeile');
-    assert.equal(ws.getCell(olenaRow, col).value, 4); // es zählt der Durchgang vor der Lösung (nicht die 6 danach)
+    assert.equal(ws.getCell(olenaRow, col).value, 2); // es zählt der Durchgang vor der Lösung (nicht die 6 danach)
     fs.writeFileSync(path.join(tmp, 'punkte.xlsx'), xl.buf);
     assert.equal((await olena(`/api/classes/${cls.id}/punkte.xlsx`, { raw: true })).status, 403);
     step('Punkte als Excel: Übersicht und ein Reiter pro Lernfeld');
