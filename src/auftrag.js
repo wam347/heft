@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS pair_log (
 try { db.exec('ALTER TABLE users ADD COLUMN seen_day TEXT'); } catch {}
 
 const PHASES = [
-  { key: 'ticket', name: 'Ticket', min: 5 },
+  { key: 'ticket', name: 'Ticket', min: 2 },
   { key: 'information', name: 'Information', min: 25 },
   { key: 'planung', name: 'Planung', min: 15 },
   { key: 'ausfuehrung', name: 'Ausführung', min: 20 },
@@ -94,6 +94,8 @@ const DEFAULT_FIELDS = {
     { label: 'Nachricht an den Kunden', hint: 'Hallo …, wir haben …' },
   ],
 };
+// Steht in der Informationsphase immer zuerst (nicht, wenn jemand den Auftrag allein nachholt)
+const WAIT = 'Wartet auf Anweisungen und Informationen der Lehrkraft.';
 const ROLES = ['Technik', 'Protokoll', 'Präsentation', 'Zeit'];
 
 const today = () => new Date().toLocaleDateString('sv-SE'); // JJJJ-MM-TT in Ortszeit
@@ -352,7 +354,7 @@ function groupView(user, a) {
     id: group.id, name: group.name, jobId: job.id, title: job.title, class: cls, day: job.day,
     phase: group.makeup ? PHASES.length - 1 : job.phase, openUpTo: upTo, done: !!job.done, makeup: !!group.makeup, teacher,
     canEdit: a.member && writable(job, group), lock: a.member ? lockReason(job.class_id) : null,
-    phases: PHASES.map((p, i) => (i <= upTo ? { name: p.name, min: def.phasen[i].min, aufgaben: def.phasen[i].aufgaben, links: def.phasen[i].links } : { name: p.name, min: def.phasen[i].min })),
+    phases: PHASES.map((p, i) => (i <= upTo ? { name: p.name, min: def.phasen[i].min, aufgaben: i === 1 && !group.makeup ? [WAIT, ...def.phasen[i].aufgaben.filter((x) => x !== WAIT)] : def.phasen[i].aufgaben, links: def.phasen[i].links } : { name: p.name, min: def.phasen[i].min })),
     ticket: publicTicket(t, teacher),
     members: membersOf(group.id), boardId: group.board_id,
     sheet: sheetFor(job, def, user),

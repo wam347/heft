@@ -190,6 +190,8 @@ export async function toolsView(cls, ctx) {
       display,
       t ? h('div', { class: 'row' },
         t.pausedLeft != null ? h('button', { class: 'primary', onclick: () => act('weiter') }, '▶ Weiter') : h('button', { onclick: () => act('pause') }, '⏸ Anhalten'),
+        h('button', { onclick: () => act('minus', { seconds: 300 }) }, '−5 min'),
+        h('button', { onclick: () => act('minus', { seconds: 60 }) }, '−1 min'),
         h('button', { onclick: () => act('plus', { seconds: 60 }) }, '+1 min'),
         h('button', { onclick: () => act('plus', { seconds: 300 }) }, '+5 min'),
         h('button', { class: 'danger', onclick: () => act('stop') }, '■ Stopp'),

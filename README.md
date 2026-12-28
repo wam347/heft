@@ -373,7 +373,7 @@ sofort „✋ Olena · TAI11 · Dateisysteme“, im Live-Blick steht die Kachel 
 Reiter **Unterricht** in jeder Klasse (Lehrkräfte):
 
 - **Timer:** 3–45 Minuten oder eigene Zeit, mit Beschriftung. „🖥 Beamer“ zeigt ihn groß im Vollbild (letzte Minute gelb,
-  danach „Zeit ist um“). Die Schüler sehen die Restzeit unten links auf ihrem Gerät. Anhalten, +1/+5 min, Stopp.
+  danach „Zeit ist um“). Die Schüler sehen die Restzeit unten links auf ihrem Gerät. Anhalten, −5/−1/+1/+5 min (Abziehen nie unter eine Minute), Stopp.
   Läuft eine Prüfung, wird bei 0 standardmäßig **nichts** eingesammelt („Zeit ist um“ – du entscheidest). Wahlweise
   „automatisch einsammeln“: dann gibt bei 0 ab, wer keinen Zeitzuschlag hat; wer einen hat, schreibt bis zu seinem eigenen Ende.
 
@@ -431,7 +431,8 @@ feld: Mögliche Ursache 1 | Satzanfang als Hilfe …
 wahl: Hat es funktioniert? | ja | teilweise | nein
 ```
 
-Alles außer den Tickets ist freiwillig: Ohne `feld:`/`wahl:` gibt es Standardfelder (zwei Lösungen mit Vor- und Nachteilen,
+In der Information steht immer zuerst „Wartet auf Anweisungen und Informationen der Lehrkraft.“ (kommt von selbst). Für das
+Ticket sind 2 Minuten vorgesehen. Alles außer den Tickets ist freiwillig: Ohne `feld:`/`wahl:` gibt es Standardfelder (zwei Lösungen mit Vor- und Nachteilen,
 Entscheidung …). `aufgabe: {ticket}` in der Ausführung legt fest, an welcher Stelle die Aufgaben des Tickets stehen. Ein laufender
 Auftrag behält den Stand der Datei vom Start. Zeilen mit `#` sind Notizen, Fehler stehen im Protokoll (Reiter *Material*).
 

@@ -293,6 +293,7 @@ export async function jobCard(cls, ctx, onAttendance) {
     const old = j.done;
     const go = (p) => run(async () => { const r = await api(`/auftraege/${j.id}/phase`, { body: { phase: p, timer: withTimer } }); data.active = r; render(); });
     const late = (group, uid) => run(async () => { const r = await api(`/auftraege/${j.id}/mitglied`, { body: { userId: uid, group } }); if (detail) detail = r; else data.active = r; render(); });
+    const shift = (a) => run(() => api(`/classes/${cls.id}/timer/${a}`, { body: { seconds: 60 } }));
     const next = j.phase + 1;
     return [
       h('header', {}, h('h2', {}, h('span', { class: 'ico' }, '🎫'), `${old ? 'Auftrag' : 'Auftrag läuft'}: ${j.title}`), h('span', { class: 'muted small' }, deDate(j.day)), h('span', { class: 'spacer' }),
@@ -302,7 +303,8 @@ export async function jobCard(cls, ctx, onAttendance) {
       old ? null : h('div', { class: 'row', style: 'margin:.7rem 0' },
         next < j.phases.length ? h('button', { class: 'primary', onclick: () => go(next) }, `▶ Weiter: ${j.phases[next].name}`)
           : h('button', { class: 'primary', onclick: () => run(async () => { if (!confirm('Auftrag abschließen? Die Gruppen können danach nichts mehr ändern.')) return; await api(`/auftraege/${j.id}/fertig`, { body: { done: true } }); await reload(); toast('Abgeschlossen. Die Doku steht im Lernportfolio.'); }) }, '✔ Auftrag abschließen'),
-        timerBox()),
+        timerBox(),
+        h('span', { class: 'spacer' }), h('button', { title: 'Timer: eine Minute abziehen', onclick: () => shift('minus') }, '−1 min'), h('button', { title: 'Timer: eine Minute dazu', onclick: () => shift('plus') }, '+1 min')),
       h('div', { class: 'jtable' }, h('table', { class: 'list' },
         h('tr', {}, h('th', {}, 'Gruppe'), h('th', {}, 'Ticket'), j.phases.slice(2).map((p) => h('th', {}, p.name))),
         j.groups.map((g) => [

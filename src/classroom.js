@@ -305,6 +305,15 @@ function register(api) {
       t.total += add / 1000;
       t.done = false;
       armTimer(id);
+    } else if (a === 'minus') {
+      // Zeit abziehen, aber nie unter eine Minute – sonst wäre z. B. eine Prüfung versehentlich zu Ende (dafür gibt es Stopp)
+      const rest = t.pausedLeft != null ? t.pausedLeft : t.endsAt - Date.now();
+      const cut = Math.min(Math.max(10, Math.min(3600, Number(req.body?.seconds) || 60)) * 1000, rest - 60000);
+      if (cut <= 0) return bad(res, 409, 'Es ist höchstens noch eine Minute übrig. Zum Beenden „Stopp“ nehmen.');
+      if (t.pausedLeft != null) t.pausedLeft -= cut;
+      else t.endsAt -= cut;
+      t.total = Math.max(60, t.total - Math.round(cut / 1000));
+      armTimer(id);
     } else if (a === 'stop') {
       clearTimeout(t.handle);
       timers.delete(id);
