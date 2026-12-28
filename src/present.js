@@ -11,10 +11,16 @@ const followers = new Map(); // classId -> Set(res)
 const bad = (res, code, msg) => res.status(code).json({ error: msg });
 const classesOf = (userId) => new Set(db.prepare('SELECT class_id FROM memberships WHERE user_id = ?').all(userId).map((r) => r.class_id));
 
+// Rechte der Schüler an einer Seite – eingestellt am Blatt, auf dem sie liegt (leere Tafeln: alles erlaubt)
+function rightsOf(board) {
+  const s = board?.version_id && db.prepare('SELECT s.no_take, s.no_pdf FROM versions v JOIN sheets s ON s.id = v.sheet_id WHERE v.id = ?').get(board.version_id);
+  return { mayTake: !s?.no_take, mayPdf: !s?.no_pdf };
+}
+
 function publicState(st) {
   if (!st) return null;
   const cls = db.prepare('SELECT name FROM classes WHERE id = ?').get(st.classId);
-  return { classId: st.classId, className: cls?.name, boardId: st.boardId, title: st.title, teacherName: st.teacherName, teacherId: st.teacherId, page: st.page, frac: st.frac, solutions: !!st.solutions };
+  return { classId: st.classId, className: cls?.name, boardId: st.boardId, title: st.title, teacherName: st.teacherName, teacherId: st.teacherId, page: st.page, frac: st.frac, solutions: !!st.solutions, ...rightsOf(db.prepare('SELECT version_id FROM boards WHERE id = ?').get(st.boardId)) };
 }
 function listFor(userId, classes) {
   return [...states.values()].filter((s) => classes.has(s.classId) && s.teacherId !== userId).map(publicState);
@@ -100,6 +106,19 @@ function register(api) {
     res.json({ boardId, classId });
   });
 
+  // Ankreuzfelder neben „Präsentieren“: gilt für dieses Blatt, bis es wieder geändert wird – auch in einer laufenden Präsentation
+  api.put('/sheets/:id/praesentieren', auth.requireTeacher, (req, res) => {
+    const s = db.prepare('SELECT * FROM sheets WHERE id = ?').get(Number(req.params.id));
+    if (!s || !auth.teachesClass(req.user, s.class_id)) return bad(res, 404, 'Blatt nicht gefunden.');
+    const { mayTake = !s.no_take, mayPdf = !s.no_pdf } = req.body || {};
+    db.prepare('UPDATE sheets SET no_take = ?, no_pdf = ? WHERE id = ?').run(mayTake ? 0 : 1, mayPdf ? 0 : 1, s.id);
+    const st = states.get(s.class_id);
+    if (st && db.prepare('SELECT 1 FROM boards b JOIN versions v ON v.id = b.version_id WHERE b.id = ? AND v.sheet_id = ?').get(st.boardId, s.id)) {
+      toFollowers(s.class_id, { type: 'rights', mayTake: !!mayTake, mayPdf: !!mayPdf });
+    }
+    res.json({ mayTake: !!mayTake, mayPdf: !!mayPdf });
+  });
+
   const presenter = (req, res) => {
     const st = states.get(Number(req.params.classId));
     if (!st) {
@@ -176,6 +195,7 @@ function register(api) {
     if (!auth.memberOfClass(req.user, classId)) return bad(res, 403, 'Kein Zugriff.');
     const boards = require('./boards');
     const b = db.prepare('SELECT * FROM boards WHERE id = ?').get(boardId);
+    if (!rightsOf(b).mayTake) return bad(res, 403, 'Die Lehrkraft hat das Übernehmen für diese Präsentation nicht erlaubt.');
     const layer = boards.layerOf(b);
     const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     const fresh = (o) => ({ ...o, id: rid() });
@@ -222,4 +242,4 @@ function register(api) {
   });
 }
 
-module.exports = { register, presentingBoard, stateFor };
+module.exports = { register, presentingBoard, stateFor, rightsOf };

@@ -405,6 +405,22 @@ async function scanToBoard(classId) {
 }
 
 // ---------- Präsentieren ----------
+// Ankreuzfelder: Was dürfen die Schüler mit dieser Präsentation? Wird je Blatt gemerkt.
+function presentRights(s) {
+  const box = (key, col, label, title) => h('label', { title }, h('input', { type: 'checkbox', checked: !s[col], onchange: async (e) => {
+    const el = e.target;
+    el.disabled = true;
+    try {
+      const r = await api(`/sheets/${s.id}/praesentieren`, { method: 'PUT', body: { [key]: el.checked } });
+      s[col] = r[key] ? 0 : 1;
+    } catch (x) { toast(x.message, true); }
+    el.checked = !s[col];
+    el.disabled = false;
+  } }), label);
+  return h('span', { class: 'prights' }, h('span', { class: 'muted' }, 'Schüler dürfen:'),
+    box('mayTake', 'noTake', 'Übernehmen', 'Schüler dürfen die Präsentation in ihr Lernportfolio übernehmen'),
+    box('mayPdf', 'noPdf', 'PDF', 'Schüler dürfen die Präsentation als PDF speichern'));
+}
 async function startPresent(body) {
   try {
     const r = await api('/present/start', { body });
@@ -1181,6 +1197,7 @@ function slidesView(nb) {
     node.items.push(...items);
     node.lists.push(h('ul', { class: 'sheet-list' }, items.map((it) => h('li', {},
       h('div', { class: 'title' }, h('a', { href: `#/vorschau/${it.id}` }, it.title), it.fieldCount ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, `${it.fieldCount} Lösungsfelder`) : null),
+      cls.archived ? null : presentRights(it),
       cls.archived ? null : h('button', { title: 'Als gemeinsame Seite in den Zusammenarbeitsbereich stellen', onclick: () => toBoard(cls, it) }, '👥 Gruppenarbeit'),
       cls.archived ? null : h('button', { class: 'primary', title: 'Der Klasse zeigen und darauf schreiben – die Schüler können live folgen', onclick: () => startPresent({ classId: cls.id, sheetId: it.id }) }, '▶ Präsentieren')))));
   }
@@ -1629,6 +1646,7 @@ async function viewPreview(sheetId) {
       s.pdfUrl && s.fields?.length ? h('a', { class: 'btn', href: `${s.pdfUrl}?felder=1`, title: 'Original mit Feldern zum Eintippen und Ankreuzen – lässt sich in jedem PDF-Programm ausfüllen (ohne Lösungen)' }, '⌨ Original zum Ausfüllen (PDF)') : null,
       s.solutionUrl ? h('a', { class: 'btn', href: s.solutionUrl, target: '_blank', title: 'Blatt mit allen Lösungen in Rot, zum Drucken' }, 'Mit Lösung öffnen (PDF)') : null,
       s.kind === 'pdf' && !s.exam ? h('button', { title: 'Das Blatt der Klasse zeigen und darauf schreiben – die Schüler folgen live', onclick: () => startPresent({ classId: s.classId, sheetId: s.id }) }, '▶ Präsentieren') : null,
+      s.kind === 'pdf' && !s.exam ? presentRights(s) : null,
       s.htmlUrl ? h('a', { class: 'btn primary', href: s.htmlUrl, target: '_blank' }, '🌐 Im Browser öffnen') : null,
       s.download ? h('a', { class: 'btn primary', href: s.download.url }, `⤓ ${s.download.name || 'Datei'} herunterladen`) : null,
       s.download ? h('span', { class: 'muted small' }, `${Math.max(1, Math.round((s.download.size || 0) / 1024))} KB`) : null,

@@ -513,6 +513,29 @@ const step = (t) => console.log('✓', t);
     assert.ok(tkl.pages[0].strokes.some((x) => x.c === '#d32f2f' && x.pts[2] === 200));
     // gleiches Blatt noch einmal präsentieren: dasselbe Tafelbild
     assert.equal((await teacher('/api/present/start', { body: { classId: cls.id, sheetId: dsT.id } })).boardId, pr.boardId);
+    {
+      // Ankreuzfelder „Schüler dürfen: Übernehmen, PDF“
+      const R = `/api/sheets/${dsT.id}/praesentieren`;
+      const pdf = async (c) => (await c(`/api/boards/${pr.boardId}/export.pdf`, { raw: true })).status;
+      const p1 = (await oezge(`/api/boards/${pr.boardId}`));
+      assert.ok(p1.mayPdf && p1.presenting.mayTake, 'Normalfall: beides erlaubt');
+      assert.equal(await pdf(oezge), 200);
+      assert.equal((await oezge(R, { method: 'PUT', body: { mayTake: true } })).code, 403, 'nur Lehrkräfte');
+      const r1 = await teacher(R, { method: 'PUT', body: { mayTake: false } });
+      assert.ok(r1.mayTake === false && r1.mayPdf === true);
+      assert.equal((await oezge(`/api/present/${cls.id}/take`, { body: { boardId: pr.boardId } })).code, 403);
+      assert.equal(await pdf(oezge), 200);
+      const r2 = await teacher(R, { method: 'PUT', body: { mayPdf: false } });
+      assert.ok(r2.mayTake === false && r2.mayPdf === false);
+      const p2 = (await oezge(`/api/boards/${pr.boardId}`));
+      assert.ok(!p2.mayPdf && !p2.presenting.mayTake);
+      assert.equal(await pdf(oezge), 403);
+      assert.equal(await pdf(teacher), 200, 'Lehrkraft immer');
+      assert.equal((await oezge(`/api/boards/${pr.boardId}/file.pdf`, { raw: true })).status, 200, 'Anzeige geht weiter');
+      const nbR = (await teacher(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).find((i) => i.id === dsT.id);
+      assert.ok(nbR.noTake && nbR.noPdf, 'gemerkt');
+      await teacher(R, { method: 'PUT', body: { mayTake: true, mayPdf: true } });
+    }
     await teacher(`/api/present/${cls.id}/stop`, { body: {} });
     assert.equal((await olena('/api/present')).items.length, 0);
     assert.equal((await olena(`/api/boards/${pr.boardId}`)).code, 403, 'nach dem Ende nicht mehr sichtbar');

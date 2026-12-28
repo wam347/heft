@@ -1,7 +1,7 @@
 // Service Worker: Heft auch ohne Verbindung öffnen.
 // App-Dateien: erst Netz, sonst Gerät. Daten (Hefte, Blätter, PDFs): erst Netz, sonst der zuletzt gespeicherte Stand.
 // PDFs von Versionen und Bilder ändern sich nie: vom Gerät, falls vorhanden.
-const VERSION = 'v24';
+const VERSION = 'v25';
 const SHELL = `heft-shell-${VERSION}`;
 const DATA = 'heft-data-v1';
 // Klein halten, damit der Service Worker schnell aktiv ist (wichtig auf dem iPad)

@@ -216,6 +216,7 @@ function register(api) {
     res.json({
       ...describe(b, req.user, r.role),
       can: r.can,
+      mayPdf: r.role === 'teacher' || require('./present').rightsOf(b).mayPdf,
       presenting: (() => {
         const st = require('./present').stateFor(b.class_id);
         return st && st.boardId === b.id ? st : null;
@@ -234,6 +235,11 @@ function register(api) {
     if (!r) return;
     const v = db.prepare('SELECT pdf_file FROM versions WHERE id = ?').get(r.board.version_id);
     if (!v) return res.status(404).json({ error: 'Kein PDF.' });
+    // PDF nicht erlaubt: nur noch für die Anzeige im Heft, nicht als eigene Browserseite
+    if (r.role !== 'teacher' && !require('./present').rightsOf(r.board).mayPdf) {
+      if (!['empty', undefined].includes(req.get('Sec-Fetch-Dest'))) return res.status(403).json({ error: 'Die Lehrkraft hat das PDF nicht freigegeben.' });
+      res.set('Cache-Control', 'no-store');
+    }
     res.sendFile(require('path').join(require('./config').PDF_DIR, v.pdf_file));
   });
 

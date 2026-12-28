@@ -141,6 +141,9 @@ addColumn('users', 'ldap', 'INTEGER NOT NULL DEFAULT 0'); // 1 = Passwort wird i
 addColumn('versions', 'fields_json', "TEXT NOT NULL DEFAULT '[]'");
 addColumn('versions', 'meta_json', "TEXT NOT NULL DEFAULT '{}'");
 addColumn('sheets', 'unlisted', 'INTEGER NOT NULL DEFAULT 0'); // 1 = nicht in der Übersicht (z. B. „_Lernkarten …“: nur im Reiter Lernkarten)
+// Präsentieren: Was dürfen Schüler mit dem Tafelbild? (Normalfall: beides erlaubt)
+addColumn('sheets', 'no_take', 'INTEGER NOT NULL DEFAULT 0'); // 1 = nicht ins eigene Lernportfolio übernehmen
+addColumn('sheets', 'no_pdf', 'INTEGER NOT NULL DEFAULT 0'); // 1 = nicht als PDF speichern
 addColumn('copies', 'score', 'REAL');
 addColumn('copies', 'max_score', 'REAL');
 addColumn('copies', 'results_json', 'TEXT');

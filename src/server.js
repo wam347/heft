@@ -348,7 +348,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
       if (sec.area === 'eigene') continue;
       items = db
         .prepare(
-          `SELECT s.id, s.title, s.path, s.kind, s.sort AS sortKey, s.due_date AS dueDate, v.git_commit AS gitCommit, v.created_at AS versionAt,
+          `SELECT s.id, s.title, s.path, s.kind, s.sort AS sortKey, s.due_date AS dueDate, s.no_take AS noTake, s.no_pdf AS noPdf, v.git_commit AS gitCommit, v.created_at AS versionAt,
              (SELECT json_array_length(v.fields_json)) AS fieldCount, json_extract(v.meta_json, '$.html') AS html,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id) AS copies,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'abgegeben') AS submitted,
@@ -444,7 +444,7 @@ api.get('/classes/:id/heft.pdf', auth.requireUser, async (req, res) => {
   if (studentId !== req.user.id && !auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Kein Zugriff.');
   const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(studentId);
   if (!student) return bad(res, 404, 'Schüler nicht gefunden.');
-  const buf = await exportHeft(studentId, cls.id);
+  const buf = await exportHeft(studentId, cls.id, { forStudent: !auth.teachesClass(req.user, cls.id) });
   sendPdf(res, buf, `Lernportfolio ${safeName(student.display_name)} ${safeName(cls.name)}.pdf`);
 });
 
@@ -479,6 +479,8 @@ api.get('/sheets/:id', auth.requireTeacher, (req, res) => {
       const reg = webapp.getApp(meta.app);
       return { ...meta, registered: !!reg, name: meta.name || sheet.title };
     })() : null,
+    noTake: sheet.no_take,
+    noPdf: sheet.no_pdf,
     copies,
   });
 });
@@ -499,7 +501,7 @@ api.get('/sheets/:id/launch', auth.requireTeacher, (req, res) => {
 
 // PDF einer Version: unveränderlich, darf auf dem Gerät bleiben (offline)
 api.get('/versions/:id/file.pdf', auth.requireUser, (req, res) => {
-  const v = db.prepare('SELECT v.*, s.class_id, s.id AS sheet_id FROM versions v JOIN sheets s ON s.id = v.sheet_id WHERE v.id = ?').get(Number(req.params.id));
+  const v = db.prepare('SELECT v.*, s.class_id, s.id AS sheet_id, s.no_pdf FROM versions v JOIN sheets s ON s.id = v.sheet_id WHERE v.id = ?').get(Number(req.params.id));
   if (!v) return bad(res, 404, 'Nicht gefunden.');
   const u = req.user;
   let ok = auth.teachesClass(u, v.class_id);
@@ -509,7 +511,7 @@ api.get('/versions/:id/file.pdf', auth.requireUser, (req, res) => {
     if (!ok) {
       // Gruppenarbeit mit dem Blatt als Hintergrund
       ok = !!db.prepare(
-        `SELECT 1 FROM boards b WHERE b.version_id = ? AND (b.owner_id = ? OR (b.share_class = 1 OR b.in_area = 1) AND b.class_id IN (SELECT class_id FROM memberships WHERE user_id = ?)
+        `SELECT 1 FROM boards b WHERE b.version_id = ? AND ${v.no_pdf ? 0 : 1} AND (b.owner_id = ? OR (b.share_class = 1 OR b.in_area = 1) AND b.class_id IN (SELECT class_id FROM memberships WHERE user_id = ?)
            OR EXISTS (SELECT 1 FROM board_shares bs WHERE bs.board_id = b.id AND bs.user_id = ?))`
       ).get(v.id, u.id, u.id, u.id);
     }
@@ -1035,6 +1037,7 @@ exams.register(api, { evaluate, readLayer, setStatus, distributeSheet: require('
 api.get('/boards/:id/export.pdf', auth.requireUser, async (req, res) => {
   const r = boards.access(req.user, Number(req.params.id));
   if (!r.board || !r.can) return bad(res, 404, 'Seite nicht gefunden.');
+  if (r.role !== 'teacher' && !require('./present').rightsOf(r.board).mayPdf) return bad(res, 403, 'Die Lehrkraft hat das PDF für diese Präsentation nicht erlaubt.');
   sendPdf(res, await exportBoard(r.board.id), `${safeName(r.board.title)}.pdf`);
 });
 

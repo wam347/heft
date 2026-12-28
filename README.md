@@ -358,6 +358,11 @@ den 🔴 Laserpointer und alles, was die Lehrkraft schreibt. Wer selbst scrollt,
 **⤓ In mein Heft** übernimmt das Tafelbild auf das eigene Blatt (bei einer Tafel als eigene Seite). **■ Beenden** schließt
 die Präsentation bei allen.
 
+**Schüler dürfen: ☑ Übernehmen ☑ PDF** – zwei Ankreuzfelder neben „▶ Präsentieren“ (Reiter Präsentationen und Vorschau), normalerweise
+beide an. Ohne „Übernehmen“ fehlt „⤓ In mein Lernportfolio“, ohne „PDF“ fehlt „⤓ PDF“, auch auf schon übernommenen Seiten und im
+Lernportfolio-PDF der Schüler. Die Einstellung wird je Blatt und Klasse gemerkt und wirkt sofort, auch in einer laufenden Präsentation.
+Das eigene Arbeitsblatt der Schüler ist davon nicht betroffen. Bildschirmfotos lassen sich nicht verhindern.
+
 Bei Blättern mit Selbstkontrolle stehen auf dem Tafelbild auch die **Felder für die Maschinenschrift** und die Ankreuzfelder:
 Was die Lehrkraft eintippt oder ankreuzt, sehen alle sofort, und „⤓ In mein Heft“ füllt damit die noch leeren Felder im
 eigenen Blatt. **💡 Lösungen einblenden** zeigt die Lösungen in den Feldern (in Lösungsfarbe) – auch bei allen, die folgen;

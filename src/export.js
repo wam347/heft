@@ -604,7 +604,7 @@ function guessBeruf(name) {
   return '';
 }
 
-async function exportHeft(studentId, classId) {
+async function exportHeft(studentId, classId, { forStudent = false } = {}) {
   const student = db.prepare('SELECT * FROM users WHERE id = ?').get(studentId);
   const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(classId);
   const copies = db
@@ -642,6 +642,8 @@ async function exportHeft(studentId, classId) {
   }
   for (const b of boardRows) {
     if (jobBoards.has(b.id)) continue;
+    // Präsentation, für die die Lehrkraft das PDF nicht erlaubt hat
+    if (forStudent && !require('./present').rightsOf(b).mayPdf) continue;
     copies.push({ id: `b${b.id}`, boardId: b.id, status: '', title: b.title, section: b.section, kind: 'board', pages_json: JSON.stringify(pagesOf(b)) });
   }
 

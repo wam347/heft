@@ -218,7 +218,7 @@ export async function openBoard(root, boardId, ctx) {
 
 async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage = 0 }) {
   // Prüfungen: Schüler dürfen nicht drucken (Druckansicht bleibt leer)
-  document.body.classList.toggle('no-print', !!(data.exam && data.role === 'student'));
+  document.body.classList.toggle('no-print', !!(data.role === 'student' && (data.exam || data.board?.mayPdf === false)));
   const copyId = data.id;
   const board = data.board || null;
   const role = data.role;
@@ -821,7 +821,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     if (followingState) {
       actions.push(h('span', { class: 'badge live' }, `📺 ${followingState.teacherName || 'Lehrkraft'} präsentiert`),
         h('button', { class: follow ? 'on' : 'primary', title: follow ? 'Du folgst der Lehrkraft' : 'Wieder zur Stelle der Lehrkraft springen', onclick: () => { follow = true; renderToolbar(); if (lastPos) followTo(lastPos); } }, follow ? '● folgt' : '▶ Wieder folgen'),
-        h('button', { title: 'Das Tafelbild in dein Lernportfolio übernehmen', onclick: takeOver }, '⤓ In mein Lernportfolio'));
+        followingState.mayTake !== false ? h('button', { title: 'Das Tafelbild in dein Lernportfolio übernehmen', onclick: takeOver }, '⤓ In mein Lernportfolio') : null);
     }
     if (board && board.can === 'edit') {
       if (!board.inArea && (board.role === 'owner' || board.role === 'teacher')) {
@@ -873,7 +873,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
           h('button', { title: 'Nächster Schüler', disabled: idx >= siblings.length - 1, onclick: () => (location.hash = `#/blatt/${siblings[idx + 1].id}`) }, '›'));
       }
     }
-    if (!(data.exam && role === 'student')) {
+    if (!(role === 'student' && (data.exam || board?.mayPdf === false))) {
       const exportUrl = board ? `/api/boards/${copyId}/export.pdf` : `/api/copies/${copyId}/export.pdf`;
       if (!board && data.sheet.kind === 'pdf' && fields.length) {
         actions.push(h('details', { class: 'printmenu' }, h('summary', { class: 'btn', title: 'Als PDF herunterladen' }, '⤓ PDF'),
@@ -899,7 +899,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     if (submitWaiting) {
       out.push(h('div', { class: 'banner' }, 'Abgegeben – die Abgabe wird gesendet, sobald das Gerät wieder Verbindung hat. Danach kommt die Auswertung.'));
     } else if (board && board.can === 'view') {
-      out.push(h('div', { class: 'banner info' }, 'Du siehst die Präsentation der Lehrkraft. Mit „⤓ In mein Lernportfolio“ übernimmst du das Tafelbild in dein eigenes Blatt.'));
+      out.push(h('div', { class: 'banner info' }, `Du siehst die Präsentation der Lehrkraft. ${followingState?.mayTake === false ? 'Übernehmen ist dieses Mal nicht vorgesehen.' : 'Mit „⤓ In mein Lernportfolio“ übernimmst du das Tafelbild in dein eigenes Blatt.'}`));
     } else if (role === 'student' && !editable() && !board) {
       out.push(h('div', { class: 'banner info' },
         status === 'korrigiert'
@@ -2964,6 +2964,11 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
           showSolutions = !!msg.on;
           pageEls.forEach((_, i) => renderFields(i));
           toast(msg.on ? 'Die Lehrkraft zeigt die Lösungen.' : 'Lösungen ausgeblendet.');
+        } else if (msg.type === 'rights') {
+          followingState.mayTake = msg.mayTake;
+          board.mayPdf = msg.mayPdf;
+          document.body.classList.toggle('no-print', !msg.mayPdf);
+          renderToolbar();
         } else if (msg.type === 'laser') {
           if (msg.off) hideLaser();
           else showLaser(msg.page, msg.x, msg.y);
