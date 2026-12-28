@@ -734,7 +734,7 @@ details.colpick .menu label { padding: .35rem .5rem; cursor: pointer; }
 .vocab .vscroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--card, #fff); }
 table.vocabtable { width: 100%; border-collapse: collapse; min-width: 960px; table-layout: fixed; }
 /* Bedeutung ist die zentrale Erklärung: deutlich breiter */
-table.vocabtable th.c-term { width: 13%; } table.vocabtable th.c-meaning { width: 34%; }
+table.vocabtable th.c-term { width: 16%; } table.vocabtable th.c-meaning { width: 14.5%; } table.vocabtable th.c-uk { width: 14%; } table.vocabtable th.c-en, table.vocabtable th.c-tr { width: 11.5%; }
 table.vocabtable th { position: sticky; top: 0; background: #f3f6fa; text-align: left; font-size: .82rem; color: var(--jbs-blau); padding: .5rem .5rem; cursor: pointer; user-select: none; white-space: nowrap; border-bottom: 1px solid var(--line); }
 table.vocabtable td { border-bottom: 1px solid var(--line); padding: 0; vertical-align: top; position: relative; }
 table.vocabtable td + td { border-left: 1px solid #eef0f3; }
@@ -756,7 +756,7 @@ table.vocabtable textarea { min-height: 0; margin: 0; }
 /* Vokabelbuch: Lernfeld/Kapitel */
 .vocab .vadd.withfolder { grid-template-columns: minmax(110px, 1fr) minmax(200px, 2.6fr) repeat(4, minmax(90px, 1fr)) minmax(120px, 1.2fr) auto; }
 .vocab .vfolder { max-width: 300px; }
-table.vocabtable th.c-folder { width: 13%; }
+table.vocabtable th.c-folder { width: 12%; }
 table.vocabtable td.c-folder { padding: .35rem .4rem; font-size: .85rem; }
 table.vocabtable td.c-folder select { width: 100%; font-size: .82rem; padding: .2rem; border: 0; background: transparent; }
 @media (max-width: 760px) { .vocab .vadd.withfolder { grid-template-columns: 1fr 1fr; } }
@@ -764,7 +764,7 @@ table.vocabtable td.c-folder select { width: 100%; font-size: .82rem; padding: .
 .cardedit .by { display: block; margin-top: .2rem; font-size: .75rem; }
 .flashcard .face .by { position: absolute; left: .9rem; bottom: .6rem; font-size: .75rem; }
 table.vocabtable { min-width: 1150px; }
-table.vocabtable th.act, table.vocabtable td.act { width: 100px; }
+table.vocabtable th.act, table.vocabtable td.act { width: 62px; white-space: normal; text-align: center; }
 table.vocabtable td.act .mini { margin: 1px; }
 
 /* ---------- Aufträge (Ticket bis Bewertung) ---------- */
@@ -879,3 +879,6 @@ details.runs .menu p { margin: .3rem .7rem; }
 .sheet-list li:has(.prights) .title { flex-basis: 16rem; }
 .sheet-list li:has(.rules) .title { flex-basis: 100%; }
 .sheet-list li:has(.rules) .rules { margin-left: auto; }
+/* Sprachen: so viel Platz, dass Wörter nicht mitten im Wort umbrechen; 🔊 erscheint beim Überfahren über dem Rand */
+table.vocabtable textarea { padding-right: .4rem; font-size: .95rem; }
+table.vocabtable .say { background: #fff; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.2); right: 3px; top: -6px; z-index: 2; }
