@@ -620,7 +620,7 @@ async function viewHome() {
       '⏱ ', c.title, c.className ? ` (${c.className})` : '', ' ', h('b', {}, when)));
   }
   for (const e of d.exams) {
-    actions.push(h('a', { class: 'pill', href: `#/klasse/${e.classId}`, style: 'background:var(--jbs-rot)' }, '● Prüfung läuft: ', e.title, ` (${e.className})`));
+    actions.push(h('a', { class: 'pill', href: `#/klasse/${e.classId}${isTeacher ? '/pruefungen' : ''}`, style: 'background:var(--jbs-rot)' }, '● Prüfung läuft: ', e.title, ` (${e.className})`));
   }
   // Offline-Bereitschaft (wichtig vor dem Flugmodus / ohne WLAN)
   const offlineInfo = h('div', { class: 'offline-ready', 'aria-live': 'polite' });
@@ -932,7 +932,8 @@ function credTable(rows) {
 function classTabs(cls, active, teacher) {
   const tabs = [['heft', teacher ? 'Notizbuch' : 'Mein Lernportfolio']];
   tabs.push(['auftraege', 'Aufträge'], ['karten', 'Lernkarten'], ['vokabeln', 'Vokabeln'], ['lernstand', 'Lernstand']);
-  if (teacher && !cls.archived) tabs.splice(2, 0, ['unterricht', 'Unterricht']);
+  if (teacher) tabs.splice(2, 0, ['pruefungen', 'Prüfungen']);
+  if (teacher && !cls.archived) tabs.splice(3, 0, ['unterricht', 'Unterricht']);
   if (teacher) tabs.push(['status', 'Statusmatrix'], ['mitglieder', 'Mitglieder'], ['material', 'Material']);
   return h('nav', { class: 'tabs' }, tabs.map(([k, l]) => h('a', { href: `#/klasse/${cls.id}/${k}`, class: k === active ? 'active' : '' }, l)));
 }
@@ -976,6 +977,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
   if (cls.archived) head.push(h('div', { class: 'banner info', style: 'margin-bottom:1rem;border-radius:6px' }, '📦 Archiv – dieses Lernportfolio ist aus einem früheren Schuljahr und nur noch zum Lesen.'));
 
   if (tab === 'status' && nb.teacher) return $app.replaceChildren(...head, await matrixView(cls));
+  if (tab === 'pruefungen' && nb.teacher) return $app.replaceChildren(...head, examsView(nb, () => viewClass(id, tab)));
   if (tab === 'unterricht' && nb.teacher) return $app.replaceChildren(...head, await toolsView(cls, { h, api, toast }));
   if (tab === 'auftraege' && (nb.teacher || !cls.examRunning)) return $app.replaceChildren(...head, await jobsView(cls, { h, api, toast }, nb.teacher));
   if (tab === 'lernstand' && !cls.examRunning) return $app.replaceChildren(...head, await progressView(cls, { h, api }));
@@ -1026,9 +1028,14 @@ async function viewClass(id, tab = 'heft', sub = '') {
   const oldOwn = nb.sections.find((x) => x.area === 'eigene');
   const tree = { children: new Map(), lists: [], items: [] };
   let treeSlot = null;
-  for (const sec of nb.sections.filter((x) => x.area !== 'eigene')) {
+  if (nb.teacher) {
+    // Prüfungen haben bei Lehrkräften einen eigenen Reiter; hier nur der Hinweis, solange eine läuft
+    const running = nb.sections.filter((x) => x.area === 'pruefung').flatMap((x) => x.items).find((i) => i.examState === 'laeuft');
+    if (running) body.push(h('a', { class: 'jnow', href: `#/klasse/${cls.id}/pruefungen` }, h('b', {}, '📝 Prüfung läuft: ', running.title), h('span', {}, 'zum Reiter „Prüfungen“')));
+  }
+  for (const sec of nb.sections.filter((x) => x.area !== 'eigene' && !(nb.teacher && x.area === 'pruefung'))) {
     const items = sec.items.map((it) => {
-      if (sec.area === 'pruefung') return nb.teacher ? examTeacherItem(it, cls, () => viewClass(id, tab)) : examStudentItem(it);
+      if (sec.area === 'pruefung') return examStudentItem(it);
       if (nb.teacher) {
         return h('li', {},
           h('div', { class: 'title' }, h('a', { href: it.kind === 'karten' ? `#/karten/s${it.id}` : `#/vorschau/${it.id}` }, it.kind === 'karten' ? '🃏 ' : '', it.title),
@@ -1127,7 +1134,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
 }
 
 // Aufklappbarer Ordner; Zustand je Klasse und Ordner (beim Start der App alles zugeklappt)
-function renderFolder(node, classId, teacher, depth) {
+function renderFolder(node, classId, teacher, depth, infoOf) {
   const all = [];
   const collect = (n) => {
     all.push(...n.items);
@@ -1136,13 +1143,14 @@ function renderFolder(node, classId, teacher, depth) {
   collect(node);
   const key = `heft-ordner:${classId}:${node.key}`;
   const open$ = all.filter((i) => ['offen', 'begonnen'].includes(i.status) && i.kind !== 'file').length;
-  const info = teacher
+  const own = infoOf?.(all);
+  const info = own ? own.text : teacher
     ? `${all.length} ${all.length === 1 ? 'Eintrag' : 'Einträge'}`
     : open$ ? `${open$} offen` : all.length ? 'alles erledigt' : '';
   const d = h('details', { class: `folder depth-${Math.min(depth, 3)}` },
-    h('summary', {}, h('span', { class: 'ftitle' }, node.title), info ? h('span', { class: `finfo${!teacher && open$ ? ' todo' : ''}` }, info) : null),
+    h('summary', {}, h('span', { class: 'ftitle' }, node.title), info ? h('span', { class: `finfo${own?.todo || (!teacher && open$) ? ' todo' : ''}` }, info) : null),
     ...node.lists,
-    ...[...node.children.values()].map((c) => renderFolder(c, classId, teacher, depth + 1)));
+    ...[...node.children.values()].map((c) => renderFolder(c, classId, teacher, depth + 1, infoOf)));
   return foldable(d, key);
 }
 
@@ -1155,6 +1163,36 @@ function sectionHead(title) {
 
 // ---------- Prüfungen ----------
 const EXAM_LABEL = { bereit: 'bereit', laeuft: 'läuft', eingesammelt: 'eingesammelt', freigegeben: 'freigegeben' };
+
+// Reiter „Prüfungen“ (Lehrkraft): Laufendes oben, alles andere im Ordnerbaum wie im Material-Repo
+function examsView(nb, refresh) {
+  const cls = nb.class;
+  const wrap = h('div');
+  const tree = { children: new Map() };
+  const running = [];
+  for (const sec of nb.sections.filter((x) => x.area === 'pruefung')) {
+    const parts = (sec.folder || 'Prüfungen').split('/');
+    const titles = (sec.title || '').split(' › ');
+    running.push(...sec.items.filter((i) => i.examState === 'laeuft'));
+    const items = sec.items.filter((i) => i.examState !== 'laeuft');
+    if (!items.length) continue;
+    let node = tree;
+    parts.forEach((p, k) => {
+      if (!node.children.has(p)) node.children.set(p, { title: titles[k] || p, key: parts.slice(0, k + 1).join('/'), children: new Map(), lists: [], items: [] });
+      node = node.children.get(p);
+    });
+    node.lists.push(h('ul', { class: 'sheet-list' }, items.map((it) => examTeacherItem(it, cls, refresh))));
+    node.items.push(...items);
+  }
+  const info = (all) => {
+    const todo = all.reduce((n, i) => n + (i.examState === 'eingesammelt' ? i.submitted : 0), 0);
+    return { text: todo ? `${todo} zu korrigieren` : `${all.length} ${all.length === 1 ? 'Prüfung' : 'Prüfungen'}`, todo: !!todo };
+  };
+  if (running.length) wrap.append(h('div', { class: 'section' }, h('h3', {}, 'Läuft gerade'), h('ul', { class: 'sheet-list' }, running.map((it) => examTeacherItem(it, cls, refresh)))));
+  if (tree.children.size) wrap.append(h('div', { class: 'tree' }, [...tree.children.values()].map((n) => renderFolder(n, cls.id, true, 0, info))));
+  if (!running.length && !tree.children.size) wrap.append(h('p', { class: 'muted' }, 'Noch keine Prüfungen. Lege sie im Material-Repo der Klasse in einen Ordner „Prüfungen“, gern mit Unterordnern je Lernfeld. Schüler sehen sie erst, wenn du sie startest.'));
+  return wrap;
+}
 
 function examTeacherItem(it, cls, refresh) {
   const st = it.examState || 'bereit';

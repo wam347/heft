@@ -100,7 +100,10 @@ Lehrkräfte melden sich mit ihrem Konto aus der zentralen Benutzerverwaltung an 
 Prüfungen liegen im Material-Repo in einem Ordner **`Prüfungen`** (auch `Pruefungen`, `Klausuren`, `Leistungsnachweise`,
 gern mit Nummer davor, z. B. `TAI11/90_Prüfungen/01_Kurzarbeit Dateisysteme.pptx`). Schüler sehen sie nicht, bis du sie startest.
 
-1. **▶ Starten** (Notizbuch der Klasse, Abschnitt „Prüfungen“): Alle Schüler der Klasse bekommen die Prüfung.
+Lehrkräfte finden sie im eigenen Reiter **Prüfungen**: Laufendes steht oben, der Rest im zugeklappten Ordnerbaum wie im
+Material-Repo. Unterordner gehen auch, z. B. `Prüfungen/LF2 Betriebssysteme/…`.
+
+1. **▶ Starten** (Reiter „Prüfungen“): Alle Schüler der Klasse bekommen die Prüfung.
    Solange sie läuft, sehen sie nur die Prüfung. Alle anderen Blätter, eigene Seiten, Teilen und
    Zusammenarbeit sind gesperrt. Wer abgibt, kann nichts mehr ändern.
 2. **■ Einsammeln:** Wer noch nicht abgegeben hat, gibt automatisch ab. Das Heft ist danach wieder frei,
