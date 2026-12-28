@@ -248,6 +248,27 @@ function stripSolutionRuns(tx, color, sp) {
   return rest;
 }
 
+// ---------- Zahlen in deutscher Schreibweise ----------
+// Tausenderpunkt nur bei sauberen Dreiergruppen ("3.939,30", "1.234.567") und höchstens zwei
+// Punkten, sonst wäre 192.168.178.100 eine Zahl. IP-Adressen, Versionen
+// und "0.125" passen nicht und werden weiter wie bisher gelesen (Punkt oder Komma = Nachkommastellen).
+const TAUSENDER = String.raw`[1-9]\d{0,2}(?:\.\d{3}){1,2}(?:,\d+)?(?!\d|\.\d)`;
+const ZAHL = String.raw`(?:${TAUSENDER}|\d+(?:[.,]\d+)?)`;
+const MIT_TAUSENDER = new RegExp(`^-?${TAUSENDER}$`);
+const RE_FELD = new RegExp(String.raw`^#\s*(-?${ZAHL})\s*(?:(?:±|\+-|\+\/-)\s*(${ZAHL}))?\s*(.*)$`);
+const RE_EINHEIT = new RegExp(String.raw`^(-?${ZAHL})\s*([A-Za-zÄÖÜäöüßµ%°/]{0,15})$`);
+const RE_ERGEBNIS = new RegExp(String.raw`^\s*(-?${ZAHL})\s*([A-Za-zÄÖÜäöüµ%°/]{0,6})\s*\.?\s*$`);
+const RE_ENDERGEBNIS = new RegExp(String.raw`=\s*(-?${ZAHL})\s*([A-Za-zÄÖÜäöüµ%°/]{0,6})\s*\.?\s*$`);
+const RE_ANTWORT = new RegExp(`-?${ZAHL}`, 'g');
+const RE_BETRAG = new RegExp(`^(-?${ZAHL})(€|euro|eur)?$`);
+
+const toNumber = (s) => Number((MIT_TAUSENDER.test(s) ? s.replace(/\./g, '') : s).replace(',', '.'));
+
+// "1.500" ist in einer Antwort mehrdeutig (1500 oder 1,5): beide Lesarten zählen.
+function readings(s) {
+  return /^-?\d+\.\d+$/.test(s) ? [toNumber(s), Number(s)] : [toNumber(s)];
+}
+
 function parseField(text) {
   const t = String(text).trim().replace(/\s+/g, ' ');
   if (t.startsWith('?')) return { type: 'frei', solution: t.slice(1).trim(), points: 0 };
@@ -256,28 +277,28 @@ function parseField(text) {
   // Einzelnes Kreuz/Häkchen im Kästchen = ankreuzen; ✗, – oder ☐ = nicht ankreuzen (z. B. richtig/falsch, ja/nein-Tabellen)
   if (/^[xX✓✔☑☒]$/.test(t)) return { type: 'check', expected: true, solution: 'angekreuzt', points: 1 };
   if (/^[✗✘☐–-]$/.test(t)) return { type: 'check', expected: false, solution: 'nicht angekreuzt', points: 1 };
-  const num = /^#\s*(-?\d+(?:[.,]\d+)?)\s*(?:(?:±|\+-|\+\/-)\s*(\d+(?:[.,]\d+)?))?\s*(.*)$/.exec(t);
+  const num = RE_FELD.exec(t);
   if (num) {
-    const value = Number(num[1].replace(',', '.'));
-    const tol = num[2] ? Number(num[2].replace(',', '.')) : 0;
+    const value = toNumber(num[1]);
+    const tol = num[2] ? toNumber(num[2]) : 0;
     const unit = num[3].trim();
     return { type: 'zahl', value, tol, unit, solution: `${num[1]}${num[2] ? ' ±' + num[2] : ''}${unit ? ' ' + unit : ''}`, points: 1 };
   }
   // Reine Zahl mit Einheit, z. B. "4,5 GHz", "12 MB", "16"
   // (Klammerzusatz zählt nicht: "256 GB (höchstens 64 GB pro Modul)"; Einheit auch als Wort: "4 Steckplätze")
-  const plain = /^(-?\d+(?:[.,]\d+)?)\s*([A-Za-zÄÖÜäöüßµ%°/]{0,15})$/.exec(t.replace(/\s*\([^)]*\)\s*/g, ' ').trim());
+  const plain = RE_EINHEIT.exec(t.replace(/\s*\([^)]*\)\s*/g, ' ').trim());
   if (plain) {
-    return { type: 'zahl', value: Number(plain[1].replace(',', '.')), tol: 0, unit: plain[2], solution: t, points: 1 };
+    return { type: 'zahl', value: toNumber(plain[1]), tol: 0, unit: plain[2], solution: t, points: 1 };
   }
   // Rechenweg mit Ergebnis ("2 × 4 + 0 = 8", "100 MHz × 46 = 4600 MHz = 4,6 GHz"): geprüft wird das Ergebnis
   if (t.includes('=') && !/z\.\s?B\./i.test(t)) {
     const results = t
       .split('=')
       .slice(1)
-      .map((part) => /^\s*(-?\d+(?:[.,]\d+)?)\s*([A-Za-zÄÖÜäöüµ%°/]{0,6})\s*\.?\s*$/.exec(part))
+      .map((part) => RE_ERGEBNIS.exec(part))
       .filter(Boolean)
-      .map((m) => Number(m[1].replace(',', '.')));
-    const last = /=\s*(-?\d+(?:[.,]\d+)?)\s*([A-Za-zÄÖÜäöüµ%°/]{0,6})\s*\.?\s*$/.exec(t);
+      .map((m) => toNumber(m[1]));
+    const last = RE_ENDERGEBNIS.exec(t);
     if (last && results.length) return { type: 'rechnung', values: results, solution: t, points: 1 };
   }
   // Längere Antworten, Beispiele oder Rechenwege: keine automatische Prüfung, Lösung aufdeckbar
@@ -503,23 +524,31 @@ async function extractSolutions(buf, colorHex = 'FF0000') {
 // Leerzeichen egal; Minus-/Malzeichen in jeder Schreibweise (− – - bzw. · × *)
 const norm = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '').replace(/[−–—]/g, '-').replace(/[·×⋅]/g, '*');
 
+// Lösung ist ein Betrag mit Tausenderpunkt ("1.450 €"): auch "1450", "1450 €" und "1.450,00 €" sind richtig.
+function sameAmount(alt, answer) {
+  const soll = RE_BETRAG.exec(norm(alt));
+  if (!soll || !soll[2] || !MIT_TAUSENDER.test(soll[1])) return false;
+  const ist = RE_BETRAG.exec(norm(answer));
+  return !!ist && readings(ist[1]).some((v) => Math.abs(v - toNumber(soll[1])) <= 1e-9);
+}
+
 function checkField(field, answer) {
   switch (field.type) {
     case 'text':
-      return field.alternatives.some((alt) => norm(alt) === norm(answer));
+      return field.alternatives.some((alt) => norm(alt) === norm(answer) || sameAmount(alt, answer));
     case 'zahl': {
-      const m = /-?\d+(?:[.,]\d+)?/.exec(String(answer ?? '').replace(/\s/g, ''));
+      const m = String(answer ?? '').replace(/\s/g, '').match(RE_ANTWORT);
       if (!m) return false;
-      return Math.abs(Number(m[0].replace(',', '.')) - field.value) <= field.tol + 1e-9;
+      return readings(m[0]).some((v) => Math.abs(v - field.value) <= field.tol + 1e-9);
     }
     case 'check':
       return !!answer === field.expected;
     case 'rechnung': {
       // Letzte Zahl der Antwort zählt; jedes Zwischen-/Endergebnis nach "=" ist richtig (z. B. 4600 MHz oder 4,6 GHz)
-      const nums = String(answer ?? '').replace(/(\d)\s+(?=\d{3}\b)/g, '$1').match(/-?\d+(?:[.,]\d+)?/g);
+      const nums = String(answer ?? '').replace(/(\d)\s+(?=\d{3}\b)/g, '$1').match(RE_ANTWORT);
       if (!nums) return false;
-      const v = Number(nums[nums.length - 1].replace(',', '.'));
-      return field.values.some((x) => Math.abs(v - x) <= Math.max(0.001, Math.abs(x) * 0.001));
+      const last = readings(nums[nums.length - 1]);
+      return field.values.some((x) => last.some((v) => Math.abs(v - x) <= Math.max(0.001, Math.abs(x) * 0.001)));
     }
     default:
       return null; // Freitext: keine Prüfung
