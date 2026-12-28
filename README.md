@@ -215,6 +215,7 @@ Beim Abgleich wird das Textfeld aus dem Blatt entfernt und durch ein Eingabefeld
 | --- | --- |
 | `NTFS` | Wort; Groß-/Kleinschreibung und Leerzeichen egal; Alternativen mit `\|` trennen |
 | `#24 ±1` | Zahl mit Toleranz (auch `+-`), Einheit dahinter erlaubt |
+| `#3939,30 €`, `#3.939,30 €` | Betrag; Nachkommastellen mit Komma. Ein Punkt vor genau drei Ziffern trennt Tausender: `1.500` ist 1500. In Schülerantworten zählen `3939,30` und `3.939,30` gleich |
 | `[x]` / `[ ]` | Ankreuzfeld: muss angekreuzt bzw. leer sein (Textfeld über das Kästchen legen) |
 | `X` / `✓` und `–` / `✗` | ebenso Ankreuzfeld: `X`/`✓` = ankreuzen, `–`/`✗` = leer lassen. Bei richtig/falsch in **beide** Kästchen ein Lösungsfeld legen (X und –), sonst verrät das einzelne Feld die Antwort |
 | `4 Steckplätze`, `256 GB (…)` | Zahl mit Einheit, auch als Wort; Klammerzusatz zählt nicht |
