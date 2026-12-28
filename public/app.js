@@ -932,8 +932,8 @@ function credTable(rows) {
 function classTabs(cls, active, teacher) {
   const tabs = [['heft', teacher ? 'Notizbuch' : 'Mein Lernportfolio']];
   tabs.push(['auftraege', 'Aufträge'], ['karten', 'Lernkarten'], ['vokabeln', 'Vokabeln'], ['lernstand', 'Lernstand']);
-  if (teacher) tabs.splice(2, 0, ['pruefungen', 'Prüfungen']);
-  if (teacher && !cls.archived) tabs.splice(3, 0, ['unterricht', 'Unterricht']);
+  if (teacher) tabs.splice(2, 0, ['praesentationen', 'Präsentationen'], ['pruefungen', 'Prüfungen']);
+  if (teacher && !cls.archived) tabs.splice(4, 0, ['unterricht', 'Unterricht']);
   if (teacher) tabs.push(['status', 'Statusmatrix'], ['mitglieder', 'Mitglieder'], ['material', 'Material']);
   return h('nav', { class: 'tabs' }, tabs.map(([k, l]) => h('a', { href: `#/klasse/${cls.id}/${k}`, class: k === active ? 'active' : '' }, l)));
 }
@@ -977,6 +977,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
   if (cls.archived) head.push(h('div', { class: 'banner info', style: 'margin-bottom:1rem;border-radius:6px' }, '📦 Archiv – dieses Lernportfolio ist aus einem früheren Schuljahr und nur noch zum Lesen.'));
 
   if (tab === 'status' && nb.teacher) return $app.replaceChildren(...head, await matrixView(cls));
+  if (tab === 'praesentationen' && nb.teacher) return $app.replaceChildren(...head, slidesView(nb));
   if (tab === 'pruefungen' && nb.teacher) return $app.replaceChildren(...head, examsView(nb, () => viewClass(id, tab)));
   if (tab === 'unterricht' && nb.teacher) return $app.replaceChildren(...head, await toolsView(cls, { h, api, toast }));
   if (tab === 'auftraege' && (nb.teacher || !cls.examRunning)) return $app.replaceChildren(...head, await jobsView(cls, { h, api, toast }, nb.teacher));
@@ -1034,7 +1035,10 @@ async function viewClass(id, tab = 'heft', sub = '') {
     if (running) body.push(h('a', { class: 'jnow', href: `#/klasse/${cls.id}/pruefungen` }, h('b', {}, '📝 Prüfung läuft: ', running.title), h('span', {}, 'zum Reiter „Prüfungen“')));
   }
   for (const sec of nb.sections.filter((x) => x.area !== 'eigene' && !(nb.teacher && x.area === 'pruefung'))) {
-    const items = sec.items.map((it) => {
+    // Präsentationen aus dem Lehrerbereich stehen im eigenen Reiter
+    const shown = sec.area === 'lehrer' ? sec.items.filter((it) => !isSlides(it, sec)) : sec.items;
+    if (sec.area === 'lehrer' && !shown.length) continue;
+    const items = shown.map((it) => {
       if (sec.area === 'pruefung') return examStudentItem(it);
       if (nb.teacher) {
         return h('li', {},
@@ -1048,11 +1052,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
           sec.area === 'bibliothek' && it.kind !== 'file' && it.kind !== 'karten' ? dueControl(it) : null,
           sec.area === 'bibliothek' ? h('span', { class: 'muted small' }, `${it.submitted} abgegeben · ${it.corrected} korrigiert · ${it.copies} Schüler`) : h('span', { class: 'badge' }, 'nur Lehrkräfte'),
           it.kind === 'pdf' && sec.area === 'bibliothek' ? h('a', { class: 'btn', href: `#/live/${it.id}`, title: 'Live-Blick: alle Schülerblätter auf einen Blick, mit Fragen' }, '👁 Live') : null,
-          it.kind === 'pdf' ? h('button', { title: 'Als gemeinsame Seite in den Zusammenarbeitsbereich stellen', onclick: async () => {
-            const r = await api(`/classes/${cls.id}/boards`, { body: { inArea: true, sheetId: it.id } });
-            toast('Im Zusammenarbeitsbereich abgelegt.');
-            location.hash = `#/seite/${r.id}`;
-          } }, '👥 Gruppenarbeit') : null
+          it.kind === 'pdf' ? h('button', { title: 'Als gemeinsame Seite in den Zusammenarbeitsbereich stellen', onclick: () => toBoard(cls, it) }, '👥 Gruppenarbeit') : null
         );
       }
       if (it.kind === 'karten') {
@@ -1086,16 +1086,17 @@ async function viewClass(id, tab = 'heft', sub = '') {
     });
     const list = items.length ? h('ul', { class: 'sheet-list' }, items) : h('p', { class: 'muted small' }, 'Noch nichts hier.');
     // Material aus Ordnern: aufklappbarer Baum wie im Material-Repo (LF › Kapitel › …)
-    if (sec.area === 'bibliothek' && sec.folder) {
-      const parts = sec.folder.split('/');
+    // Lehrerbereich: ein eigener Ast „Lehrerbereich › LF › Kapitel“ unter dem Material
+    if ((sec.area === 'bibliothek' || sec.area === 'lehrer') && sec.folder) {
       const titles = sec.title.split(' › ');
+      const parts = sec.area === 'lehrer' ? titles : sec.folder.split('/');
       let node = tree;
       parts.forEach((p, k) => {
         if (!node.children.has(p)) node.children.set(p, { title: titles[k] || p, key: parts.slice(0, k + 1).join('/'), children: new Map(), lists: [], items: [] });
         node = node.children.get(p);
       });
       node.lists.push(list);
-      node.items.push(...sec.items);
+      node.items.push(...shown);
       if (!treeSlot) {
         treeSlot = h('div', { class: 'tree' });
         body.push(treeSlot);
@@ -1159,6 +1160,40 @@ function sectionHead(title) {
   const parts = title.split(' › ');
   const last = parts.pop();
   return h('h3', {}, parts.length ? h('span', { class: 'muted', style: 'font-weight:400' }, parts.join(' › ') + ' › ') : null, last);
+}
+
+// ---------- Präsentationen (Lehrkraft) ----------
+// erkannt am Namen („2.1.1 PR Grundlagen …“, „PPT …“, „Präsentation …“) oder an einem Ordner „Präsentationen“
+const isSlides = (it, sec) => it.kind === 'pdf' && (/(^|[^A-Za-zÄÖÜäöüß])(PR|PPT|Pr(ä|ae)sentation(en)?)(?![A-Za-zÄÖÜäöüß])/.test(it.title.normalize('NFC')) || /(^|\/)[\d\s._-]*pr(ä|ae)sentation(en)?(\/|$)/i.test((sec.folder || '').normalize('NFC')));
+function slidesView(nb) {
+  const cls = nb.class;
+  const tree = { children: new Map(), lists: [], items: [] };
+  for (const sec of nb.sections.filter((x) => x.area === 'lehrer' || x.area === 'bibliothek')) {
+    const items = sec.items.filter((it) => isSlides(it, sec));
+    if (!items.length) continue;
+    // „Lehrerbereich“ und ein Ordner „Präsentationen“ sind keine eigene Ebene
+    const path = (sec.title || '').split(' › ').filter((t, k) => t && !(k === 0 && t === 'Lehrerbereich') && !/^[\d\s._-]*pr(ä|ae)sentation(en)?$/i.test(t.normalize('NFC')));
+    let node = tree;
+    path.forEach((t, k) => {
+      if (!node.children.has(t)) node.children.set(t, { title: t, key: `praesentationen/${path.slice(0, k + 1).join('/')}`, children: new Map(), lists: [], items: [] });
+      node = node.children.get(t);
+    });
+    node.items.push(...items);
+    node.lists.push(h('ul', { class: 'sheet-list' }, items.map((it) => h('li', {},
+      h('div', { class: 'title' }, h('a', { href: `#/vorschau/${it.id}` }, it.title), it.fieldCount ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, `${it.fieldCount} Lösungsfelder`) : null),
+      cls.archived ? null : h('button', { title: 'Als gemeinsame Seite in den Zusammenarbeitsbereich stellen', onclick: () => toBoard(cls, it) }, '👥 Gruppenarbeit'),
+      cls.archived ? null : h('button', { class: 'primary', title: 'Der Klasse zeigen und darauf schreiben – die Schüler können live folgen', onclick: () => startPresent({ classId: cls.id, sheetId: it.id }) }, '▶ Präsentieren')))));
+  }
+  if (!tree.items.length && !tree.children.size && !tree.lists.length) return h('p', { class: 'muted' }, 'Noch keine Präsentationen. Lege sie im Material-Repo in den Ordner „_Lehrer“ des Kapitels, mit „PR“ im Namen, z. B. „2.1.1 PR Grundlagen.pptx“.');
+  const info = (all) => ({ text: `${all.length} ${all.length === 1 ? 'Präsentation' : 'Präsentationen'}` });
+  return h('div', { class: 'tree' }, tree.lists, [...tree.children.values()].map((n) => renderFolder(n, cls.id, true, 0, info)));
+}
+async function toBoard(cls, it) {
+  try {
+    const r = await api(`/classes/${cls.id}/boards`, { body: { inArea: true, sheetId: it.id } });
+    toast('Im Zusammenarbeitsbereich abgelegt.');
+    location.hash = `#/seite/${r.id}`;
+  } catch (x) { toast(x.message, true); }
 }
 
 // ---------- Prüfungen ----------

@@ -88,7 +88,7 @@ label { display: block; font-size: .9rem; color: var(--quiet); margin: .6rem 0 .
 
 .tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--line); margin-bottom: 1rem; }
 .tabs { overflow-x: auto; scrollbar-width: none; }
-.tabs a { white-space: nowrap; flex: none; padding: .55rem 1rem; color: var(--quiet); border-bottom: 2px solid transparent; }
+.tabs a { white-space: nowrap; flex: none; padding: .55rem .8rem; color: var(--quiet); border-bottom: 2px solid transparent; }
 .tabs a.active { color: var(--ink); border-color: var(--accent); font-weight: 600; }
 .tabs a:hover { text-decoration: none; color: var(--ink); }
 
@@ -858,3 +858,4 @@ table.vocabtable td.act .mini { margin: 1px; }
 .vpick .sheet-list li { padding: 0; }
 .vpick .sheet-list button { width: 100%; justify-content: space-between; text-align: left; border: 0; background: none; padding: .55rem 1rem; }
 .vpick .sheet-list button:hover { background: var(--accent-soft); }
+@media (min-width: 761px) { .tabs { flex-wrap: wrap; } }

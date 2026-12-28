@@ -347,6 +347,10 @@ eigene Lernkarten (samt Lernstand) in die neue Klasse mit.
 
 ### Präsentieren und Folgen
 
+Lehrkräfte finden ihre Präsentationen im Reiter **Präsentationen**, geordnet nach Lernfeld und Kapitel, mit **▶ Präsentieren** direkt in
+der Liste. Erkannt werden sie an „PR“, „PPT“ oder „Präsentation“ im Namen (z. B. `_Lehrer/2.1.1 PR Grundlagen.pptx`) oder an einem
+Ordner „Präsentationen“. Anderes aus `_Lehrer` (z. B. Lösungen) bleibt im Notizbuch unter „Lehrerbereich“.
+
 In der Vorschau eines Arbeitsblatts **▶ Präsentieren** (oder in der Klasse **▶ Tafel präsentieren** für eine leere Tafel, auf
 jeder eigenen Seite der Lehrkraft ebenso). Das Heft legt ein Tafelbild an (beim nächsten Mal desselben Blatts wird es
 weiterverwendet). Alle in der Klasse sehen unten den Hinweis „… präsentiert – Folgen“ und sehen dann live dieselbe Stelle,
