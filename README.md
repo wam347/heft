@@ -101,7 +101,7 @@ Prüfungen liegen im Material-Repo in einem Ordner **`Prüfungen`** (auch `Pruef
 gern mit Nummer davor, z. B. `TAI11/90_Prüfungen/01_Kurzarbeit Dateisysteme.pptx`). Schüler sehen sie nicht, bis du sie startest.
 
 Lehrkräfte finden sie im eigenen Reiter **Prüfungen**: Laufendes steht oben, der Rest im zugeklappten Ordnerbaum wie im
-Material-Repo. Unterordner gehen auch, z. B. `Prüfungen/LF2 Betriebssysteme/…`.
+Material-Repo. Unterordner wie `Prüfungen/LF2 Betriebssysteme/…` werden zu Lernfeldern im Baum; der Ordner „Prüfungen“ selbst wird nicht gezeigt.
 
 1. **▶ Starten** (Reiter „Prüfungen“): Alle Schüler der Klasse bekommen die Prüfung.
    Solange sie läuft, sehen sie nur die Prüfung. Alle anderen Blätter, eigene Seiten, Teilen und

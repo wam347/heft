@@ -1168,17 +1168,19 @@ const EXAM_LABEL = { bereit: 'bereit', laeuft: 'läuft', eingesammelt: 'eingesam
 function examsView(nb, refresh) {
   const cls = nb.class;
   const wrap = h('div');
-  const tree = { children: new Map() };
+  const tree = { children: new Map(), lists: [], items: [] };
   const running = [];
   for (const sec of nb.sections.filter((x) => x.area === 'pruefung')) {
-    const parts = (sec.folder || 'Prüfungen').split('/');
-    const titles = (sec.title || '').split(' › ');
+    // Der Ordner „Prüfungen“ selbst fällt weg – so heißt ja schon der Reiter
+    const EXAM_DIR = /^(\d+[\s._-]*)?(prüfung|pruefung|prüfungen|pruefungen|klausur|klausuren|leistungsnachweis|leistungsnachweise)$/i;
+    const names = (sec.title || '').split(' › ');
+    const path = (sec.folder || '').split('/').map((p, k) => ({ p, title: names[k] || p })).filter((x) => x.p && !EXAM_DIR.test(x.p.normalize('NFC').trim()));
     running.push(...sec.items.filter((i) => i.examState === 'laeuft'));
     const items = sec.items.filter((i) => i.examState !== 'laeuft');
     if (!items.length) continue;
     let node = tree;
-    parts.forEach((p, k) => {
-      if (!node.children.has(p)) node.children.set(p, { title: titles[k] || p, key: parts.slice(0, k + 1).join('/'), children: new Map(), lists: [], items: [] });
+    path.forEach(({ p, title }, k) => {
+      if (!node.children.has(p)) node.children.set(p, { title, key: `pruefungen/${path.slice(0, k + 1).map((x) => x.p).join('/')}`, children: new Map(), lists: [], items: [] });
       node = node.children.get(p);
     });
     node.lists.push(h('ul', { class: 'sheet-list' }, items.map((it) => examTeacherItem(it, cls, refresh))));
@@ -1189,8 +1191,8 @@ function examsView(nb, refresh) {
     return { text: todo ? `${todo} zu korrigieren` : `${all.length} ${all.length === 1 ? 'Prüfung' : 'Prüfungen'}`, todo: !!todo };
   };
   if (running.length) wrap.append(h('div', { class: 'section' }, h('h3', {}, 'Läuft gerade'), h('ul', { class: 'sheet-list' }, running.map((it) => examTeacherItem(it, cls, refresh)))));
-  if (tree.children.size) wrap.append(h('div', { class: 'tree' }, [...tree.children.values()].map((n) => renderFolder(n, cls.id, true, 0, info))));
-  if (!running.length && !tree.children.size) wrap.append(h('p', { class: 'muted' }, 'Noch keine Prüfungen. Lege sie im Material-Repo der Klasse in einen Ordner „Prüfungen“, gern mit Unterordnern je Lernfeld. Schüler sehen sie erst, wenn du sie startest.'));
+  if (tree.children.size || tree.lists.length) wrap.append(h('div', { class: 'tree' }, tree.lists, [...tree.children.values()].map((n) => renderFolder(n, cls.id, true, 0, info))));
+  if (!running.length && !tree.children.size && !tree.lists.length) wrap.append(h('p', { class: 'muted' }, 'Noch keine Prüfungen. Lege sie im Material-Repo der Klasse in einen Ordner „Prüfungen“, gern mit Unterordnern je Lernfeld. Schüler sehen sie erst, wenn du sie startest.'));
   return wrap;
 }
 
