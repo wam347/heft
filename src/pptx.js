@@ -526,12 +526,64 @@ function checkField(field, answer) {
   }
 }
 
+// Ankreuzaufgaben: Kästchen, die zusammen eine Frage bilden – eine Tabellenzeile oder eine Liste untereinander.
+// Jede Gruppe enthält mindestens ein richtiges Kreuz; „nichts ankreuzen“ kann also nie die richtige Antwort sein.
+function checkGroups(fields) {
+  const hasX = (g) => g.some((f) => f.expected);
+  const out = [];
+  // Folge an großen Lücken teilen, aber nur, wenn danach jeder Teil ein richtiges Kreuz enthält
+  const split = (list, pos, factor) => {
+    const gaps = list.slice(1).map((f, i) => pos(f) - pos(list[i]));
+    const min = Math.min(...gaps);
+    const parts = [[list[0]]];
+    gaps.forEach((g, i) => (g > min * factor ? parts.push([list[i + 1]]) : parts.at(-1).push(list[i + 1])));
+    return parts.every(hasX) ? parts : [list];
+  };
+  for (const page of new Set(fields.map((f) => f.page))) {
+    const mid = (f) => f.y + f.h / 2;
+    const rows = [];
+    for (const f of fields.filter((x) => x.page === page && x.type === 'check').sort((a, b) => mid(a) - mid(b))) {
+      const last = rows.at(-1);
+      if (last && mid(f) - mid(last[0]) < 8) last.push(f);
+      else rows.push([f]);
+    }
+    const groups = [];
+    let column = [];
+    const flush = () => {
+      if (column.length) groups.push(...split(column, mid, 1.6));
+      column = [];
+    };
+    for (const row of rows) {
+      if (row.length > 1) {
+        flush();
+        groups.push(...split(row.sort((a, b) => a.x - b.x), (f) => f.x, 2.5));
+      } else {
+        if (column.length && Math.abs(column.at(-1).x - row[0].x) > 12) flush();
+        column.push(row[0]);
+      }
+    }
+    flush();
+    // Zeile ohne richtiges Kreuz: gehört zur Aufgabe daneben (sonst wäre leer lassen richtig, aber ohne Punkte)
+    for (let i = 0; i < groups.length; i++) {
+      if (hasX(groups[i]) || groups.length < 2) continue;
+      const to = i > 0 ? i - 1 : 1;
+      groups[to].push(...groups[i]);
+      groups.splice(i--, 1);
+    }
+    out.push(...groups.filter(hasX));
+  }
+  return out;
+}
+
 function evaluate(fields, answers = {}) {
+  // Ankreuzaufgabe ohne ein einziges Kreuz: nicht bearbeitet, 0 Punkte
+  const untouched = new Set(checkGroups(fields).filter((g) => !g.some((f) => answers[f.id])).flat().map((f) => f.id));
   let score = 0;
   let max = 0;
   const results = {};
   for (const f of fields) {
-    const ok = checkField(f, answers[f.id]);
+    let ok = checkField(f, answers[f.id]);
+    if (untouched.has(f.id)) ok = false;
     if (ok === null) continue;
     max += f.points;
     if (ok) score += f.points;
@@ -545,4 +597,4 @@ function publicFields(fields) {
   return fields.map(({ id, page, x, y, w, h, type, points, unit, lh }) => ({ id, page, x, y, w, h, type, points, unit, lh }));
 }
 
-module.exports = { extractSolutions, placeFieldsFromPdf, parseField, evaluate, checkField, publicFields };
+module.exports = { extractSolutions, placeFieldsFromPdf, parseField, evaluate, checkGroups, checkField, publicFields };

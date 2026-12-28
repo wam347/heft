@@ -193,6 +193,8 @@ Zwei Ankreuzfelder je Blatt (Notizbuch der Lehrkraft und Vorschau), nicht bei Pr
   Punkte und arbeiten weiter. Ist etwas leer, fragt das Heft nach. Jeder Durchgang wird mit Uhrzeit, Punkten und Zahl der ausgefüllten
   Felder gespeichert (ohne Änderung kein neuer). Erst nach einer Kontrolle gibt es **💡 Lösung ansehen**; spätere Durchgänge sind als
   „nach Lösung“ gekennzeichnet. Für Lernstand und Excel zählt der letzte Durchgang **vor** dem Ansehen der Lösung.
+- **Ankreuzaufgaben:** Eine Tabellenzeile (oder eine Liste von Kästchen untereinander) ohne ein einziges Kreuz gilt als nicht
+  bearbeitet und gibt 0 Punkte. Sonst zählt jedes Kästchen einzeln, auch ein richtig leer gelassenes. Gilt auch bei Prüfungen.
 - **☐ Abgabepflicht** (normal aus): Ohne Pflicht heißt der Knopf „Freiwillig abgeben“, und das Blatt gilt als erledigt, sobald es selbst
   kontrolliert und dabei mindestens zur Hälfte ausgefüllt war. Mit Pflicht ist es erst nach der Abgabe erledigt.
 
