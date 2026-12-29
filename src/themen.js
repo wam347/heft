@@ -39,6 +39,11 @@ CREATE TABLE IF NOT EXISTS topic_known (       -- schon gesehene Themen; alles a
   src TEXT NOT NULL,
   PRIMARY KEY (class_id, src)
 );
+CREATE TABLE IF NOT EXISTS topic_offered (     -- allgemeinbildende Fächer, die schon einmal als Spalte angelegt wurden
+  class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  fach TEXT NOT NULL,
+  PRIMARY KEY (class_id, fach)
+);
 `);
 db.addColumn('classes', 'themen', 'INTEGER NOT NULL DEFAULT 0'); // 1 = die Kreuze gelten
 db.addColumn('sheets', 'src', 'TEXT'); // Datei im Material (Pfad ab der obersten Ebene)
@@ -76,7 +81,8 @@ const inUse = (cls) => !!cls && !staff.isStaffName(cls.name) && !cls.archived;
 // ---------- Themen im Material ----------
 let cached = null;
 // { topics: Map(src → { src, dir, lf, name, files }), root: [Dateien außerhalb der Tabelle],
-//   exams: [Prüfungen eines Fachs, <Bereich>/<Fach>/00_Prüfungen/…], dirs: oberste Ordner mit Dateien }
+//   exams: [Prüfungen eines Fachs, <Bereich>/<Fach>/00_Prüfungen/…], dirs: oberste Ordner mit Dateien,
+//   subjects: Map(<Bereich>/<Fach> → { dir, lf }), auch ohne Themen }
 function catalog(fresh = false) {
   if (cached && !fresh) return cached;
   const topics = new Map();
@@ -91,7 +97,11 @@ function catalog(fresh = false) {
     /* Material fehlt noch */
   }
   const { wantFile, isSheetFile } = require('./sync');
+  const subjects = new Map();
+  const staffFiles = [];
   for (const d of all.filter((x) => !isStaff(x))) {
+    for (const s of verweis.listDir(path.join(cfg.MATERIAL_DIR, d.name)))
+      if (s.isDirectory() && !s.name.startsWith('_') && !isTeacherPart(s.name) && !isExamFolder(s.name)) subjects.set(`${d.name}/${s.name}`, { dir: d.name, lf: s.name });
     for (const f of verweis.ownFiles(cfg.MATERIAL_DIR, d.name, wantFile)) {
       used.add(d.name);
       const parts = f.folder ? f.folder.split('/') : [];
@@ -106,6 +116,10 @@ function catalog(fresh = false) {
         exams.push({ ...file, group: `${d.name}/${lf}`, rest: nfc(parts.slice(1).join('/')) });
         continue;
       }
+      if (second && verweis.isStaffDir(second)) {
+        staffFiles.push(file); // „00_Lehrer“ im Fach: nur Lehrerklasse
+        continue;
+      }
       const loose = !second || isTeacherPart(second);
       const src = nfc(`${d.name}/${lf}/${loose ? '.' : second}`);
       if (!topics.has(src)) topics.set(src, { src, dir: d.name, lf, name: loose ? '' : second, files: [] });
@@ -117,10 +131,10 @@ function catalog(fresh = false) {
       topics.get(src).files.push(file);
     }
   }
-  const sources = new Set([...root, ...exams, ...[...topics.values()].flatMap((t) => t.files)].map((f) => f.src));
+  const sources = new Set([...root, ...exams, ...staffFiles, ...[...topics.values()].flatMap((t) => t.files)].map((f) => f.src));
   // Blätter der Lehrerklasse: nicht in der Tabelle, können aber auch umziehen
   for (const d of all.filter(isStaff)) for (const f of verweis.ownFiles(cfg.MATERIAL_DIR, d.name, wantFile)) sources.add(nfc([d.name, f.folder, f.file].filter(Boolean).join('/')));
-  cached = { topics, root, exams, sources, dirs: used };
+  cached = { topics, root, exams, sources, subjects, dirs: used };
   return cached;
 }
 
@@ -185,7 +199,9 @@ function plan(cls, cat = catalog(), picks = picksOf(cls.id)) {
     for (const id of new Set(resolveTopic(t, picks).values())) if (cols.has(id)) n.set(id, (n.get(id) || 0) + 1);
   }
   for (const f of cat.exams) {
-    const id = [...(spots.get(f.group) || [])].sort((a, b) => b[1] - a[1] || cols.get(a[0]).sort - cols.get(b[0]).sort)[0]?.[0];
+    let id = [...(spots.get(f.group) || [])].sort((a, b) => b[1] - a[1] || cols.get(a[0]).sort - cols.get(b[0]).sort)[0]?.[0];
+    // Allgemeinbildendes Fach: auch ohne Kreuz, wenn die Klasse die Spalte hat
+    if (!id && isGeneral(f.dir)) id = [...cols.values()].find((c) => fachKey(c.title) === fachKey(f.group.split('/')[1]))?.id;
     if (own.includes(f.dir)) add(f, f.folder);
     else if (id) add(f, `${cols.get(id).folder}/${f.rest}`);
     else off.add(f.src);
@@ -196,8 +212,10 @@ function plan(cls, cat = catalog(), picks = picksOf(cls.id)) {
 }
 
 // ---------- Spalten ----------
-function addColumn(classId, { fach = '', title, folder, custom = 0 }) {
-  const sort = db.prepare('SELECT COALESCE(MAX(sort), 0) + 1 n FROM topic_columns WHERE class_id = ?').get(classId).n;
+const GENERAL_SORT = 1000; // allgemeinbildende Fächer stehen hinter den Lernfeldern
+function addColumn(classId, { fach = '', title, folder, custom = 0, sort: from = 0 }) {
+  const base = from >= GENERAL_SORT ? GENERAL_SORT : 0;
+  const sort = db.prepare('SELECT COALESCE(MAX(sort), ?) + 1 n FROM topic_columns WHERE class_id = ? AND (sort >= ?) = ?').get(base, classId, GENERAL_SORT, base ? 1 : 0).n;
   const id = db.prepare('INSERT INTO topic_columns (class_id, fach, title, folder, custom, sort) VALUES (?, ?, ?, ?, ?, ?)').run(classId, fach, title, folder, custom, sort).lastInsertRowid;
   return db.prepare('SELECT * FROM topic_columns WHERE id = ?').get(id);
 }
@@ -220,6 +238,27 @@ function ensureColumns(cls, folders) {
     else addColumn(cls.id, { title: displayTitle(folder), folder });
   }
 }
+// Allgemeinbildende Fächer: Bereich im Material, der für alle Klassen gilt
+const isGeneral = (dir) => /^(\d+[\s._-]*)?allgemeinbildende/i.test(nfc(dir));
+// „Religion/Ethik“, „Religion-Ethik“ und „Religion und Ethik“ sind dasselbe Fach
+const fachKey = (s) => nfc(s).toLowerCase().replace(/(^|[^\p{L}])und(?=[^\p{L}]|$)/gu, ' ').replace(/[^\p{L}\d]/gu, '');
+// Jede Klasse bekommt dafür einmal eine Spalte. Gelöschte kommen nicht wieder.
+function ensureGeneral(cls, cat) {
+  const offered = new Set(db.prepare('SELECT fach FROM topic_offered WHERE class_id = ?').all(cls.id).map((r) => r.fach));
+  const { displayTitle } = require('./sync');
+  for (const { dir, lf } of cat.subjects.values()) {
+    const title = displayTitle(nfc(lf));
+    const key = fachKey(title);
+    if (!isGeneral(dir) || offered.has(key)) continue;
+    db.prepare('INSERT OR IGNORE INTO topic_offered (class_id, fach) VALUES (?, ?)').run(cls.id, key);
+    if (columnsOf(cls.id).some((c) => [c.title, c.folder, c.fach].some((x) => fachKey(x) === key))) continue;
+    addColumn(cls.id, { title, folder: folderFor(title), custom: 1, sort: GENERAL_SORT });
+  }
+}
+const ensureAll = (cls, cat) => {
+  ensureColumns(cls, ownLfFolders(cls, cat));
+  ensureGeneral(cls, cat);
+};
 const ownLfFolders = (cls, cat) => {
   const own = ownDirs(cls);
   return [...cat.topics.values()].filter((t) => own.includes(t.dir)).map((t) => t.lf);
@@ -258,6 +297,7 @@ function copyFrom(cls, from) {
   const ins = db.prepare('INSERT INTO topic_picks (class_id, src, column_id) VALUES (?, ?, ?)');
   for (const [src, col] of picksOf(from.id)) ins.run(cls.id, src, col === null ? null : map.get(col));
   db.prepare('INSERT OR IGNORE INTO topic_known (class_id, src) SELECT ?, src FROM topic_known WHERE class_id = ?').run(cls.id, from.id);
+  db.prepare('INSERT OR IGNORE INTO topic_offered (class_id, fach) SELECT ?, fach FROM topic_offered WHERE class_id = ?').run(cls.id, from.id);
 }
 
 // Standard für eine neue Klasse: letzte Klasse gleichen Namens, sonst eine Parallelklasse
@@ -289,7 +329,7 @@ function prepare(cls, cat, legacyFor, log) {
   }
   db.transaction(() => {
     followRenames(cls, cat, log);
-    ensureColumns(cls, ownLfFolders(cls, cat));
+    ensureAll(cls, cat);
   })();
   return true;
 }
@@ -489,19 +529,35 @@ function waiting(cls, user) {
   return [...cat.topics.values()].filter((t) => own.has(`${t.dir}/${t.lf}`) && !known.has(t.src)).length;
 }
 
+// Welche Bereiche stehen in der Tabelle? Der Fachbereich der Klasse, die allgemeinbildenden Fächer und ihr eigener
+// Klassenordner. Ohne Fachbereich, oder wenn kein Ordner so heißt wie er: alles.
+function shownDirs(cls, cat) {
+  const dep = db.prepare('SELECT name FROM departments WHERE id = ?').get(cls.department_id ?? -1)?.name;
+  if (!dep || ![...cat.subjects.values()].some((s) => fachKey(s.dir) === fachKey(dep))) return () => true;
+  const own = ownDirs(cls);
+  return (dir) => fachKey(dir) === fachKey(dep) || isGeneral(dir) || own.includes(dir);
+}
+
 function view(cls, user) {
   const cat = catalog();
-  if (!cls.archived) db.transaction(() => ensureColumns(cls, ownLfFolders(cls, cat)))();
+  if (!cls.archived) db.transaction(() => ensureAll(cls, cat))();
   const { displayTitle, isDownload } = require('./sync');
   const picks = picksOf(cls.id);
   const own = groupsFor(user, cls, cat, picks);
   const mine = rollen.ownColumns(user, cls.id);
   const known = new Set(db.prepare('SELECT src FROM topic_known WHERE class_id = ?').all(cls.id).map((r) => r.src));
+  const shown = shownDirs(cls, cat);
   const groups = new Map();
+  const group1 = ({ dir, lf }) => {
+    const key = `${dir}/${lf}`;
+    if (!groups.has(key)) groups.set(key, { key, dir, own: own.has(key), allgemein: isGeneral(dir), title: displayTitle(lf), sort: lf, topics: [] });
+    return groups.get(key);
+  };
+  for (const s of cat.subjects.values()) if (isGeneral(s.dir)) group1(s); // auch ohne Themen
   for (const t of cat.topics.values()) {
-    const key = `${t.dir}/${t.lf}`;
-    if (!groups.has(key)) groups.set(key, { key, dir: t.dir, own: own.has(key), title: displayTitle(t.lf), sort: t.lf, topics: [] });
-    groups.get(key).topics.push({
+    // Anderer Fachbereich: nur, was schon angekreuzt ist (damit es sich abwählen lässt)
+    if (!shown(t.dir) && !picks.get(t.src) && !t.files.some((f) => f.sheet && picks.get(f.src))) continue;
+    group1(t).topics.push({
       src: t.src,
       title: t.name ? displayTitle(t.name) : 'Ohne Kapitel',
       sort: t.name,
@@ -513,7 +569,7 @@ function view(cls, user) {
         .map((f) => ({ src: f.src, title: displayTitle(f.file.replace(/\.[^.]+$/, '')), download: isDownload(f.folder, f.file), pick: picks.has(f.src) ? picks.get(f.src) : 'erben' })),
     });
   }
-  const list = [...groups.values()].sort((a, b) => b.own - a.own || collator.compare(a.dir, b.dir) || collator.compare(a.sort, b.sort));
+  const list = [...groups.values()].sort((a, b) => a.allgemein - b.allgemein || b.own - a.own || collator.compare(a.dir, b.dir) || collator.compare(a.sort, b.sort));
   for (const g of list) g.topics.sort((a, b) => collator.compare(a.sort, b.sort));
   const used = new Set([...picks.values()]);
   const cols0 = columnsOf(cls.id);
@@ -597,7 +653,7 @@ function register(api) {
     const cls = load(req, res, { lead: true });
     if (!cls) return;
     try {
-      ensureColumns(cls, ownLfFolders(cls, catalog()));
+      ensureAll(cls, catalog());
       res.json({ id: addColumn(cls.id, { ...columnInput(req, cls), custom: 1 }).id });
     } catch (e) {
       bad(res, 400, e.message);
@@ -635,7 +691,7 @@ function register(api) {
 
 // Spalten der Klasse anlegen, falls noch keine da sind (für die Auswahl der Fächer)
 function ensureFor(cls) {
-  if (inUse(cls)) db.transaction(() => ensureColumns(cls, ownLfFolders(cls, catalog())))();
+  if (inUse(cls)) db.transaction(() => ensureAll(cls, catalog()))();
 }
 
-module.exports = { register, ensureFor, catalog, plan, prepare, applyMoves, bindPath, inUse, waiting, fits, workedSql, countsSql };
+module.exports = { register, view, ensureFor, catalog, plan, prepare, applyMoves, bindPath, inUse, waiting, fits, workedSql, countsSql };

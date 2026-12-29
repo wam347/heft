@@ -164,6 +164,57 @@ const step = (t) => console.log('✓', t);
   assert.equal(themen.waiting(row(T), { id: 0, role: 'admin' }), 1, 'Prüfungen zählen nicht als neues Thema');
   step('00_Lehrer nur für die Lehrerklasse, 00_Prüfungen je Fach und für Schüler verborgen');
 
+  // Themen-Tabelle nach Fachbereich, allgemeinbildende Fächer für alle
+  const admin = { id: 0, role: 'admin' };
+  const AF = 'Allgemeinbildende Fächer';
+  const MT = 'Metalltechnik/Instandhaltung/6.1 Druck';
+  const dep = (n) => db.prepare('SELECT id FROM departments WHERE name = ?').get(n).id;
+  const setDep = (c, n) => db.prepare('UPDATE classes SET department_id = ? WHERE id = ?').run(n && dep(n), c);
+  const M1 = mkClass('IM11');
+  setDep(T, 'Informatik');
+  setDep(I, 'Informatik');
+  setDep(M1, 'Metalltechnik');
+  setDep(N, null);
+  fill(MT, '6.1');
+  for (const f of ['Deutsch', 'Religion und Ethik', 'Sport']) for (const o of ['00_Lehrer', '00_Prüfungen']) write(`${AF}/${f}/${o}/.gitkeep`, '');
+  await ok();
+  const spalten = (c) => themen.view(row(c), admin).columns.map((x) => x.title);
+  const dirs = (c) => [...new Set(themen.view(row(c), admin).groups.map((g) => g.dir))];
+  const gruppe = (c, k) => themen.view(row(c), admin).groups.find((g) => g.key === k);
+  assert.deepEqual(dirs(T), ['Informatik', AF]);
+  assert.deepEqual(dirs(M1), ['Metalltechnik', AF]);
+  assert.ok(dirs(N).includes('Metalltechnik') && dirs(N).includes('Informatik'), 'ohne Fachbereich: alles');
+  assert.deepEqual(gruppe(I, `${AF}/Sport`).topics, []);
+  assert.deepEqual(spalten(I).slice(-3), ['Deutsch', 'Religion und Ethik', 'Sport']);
+  assert.deepEqual(spalten(T).filter((x) => /Religion|Deutsch|Sport/.test(x)), ['Deutsch', 'Religion/Ethik', 'Sport'], 'keine doppelte Spalte');
+  step('Tabelle zeigt Fachbereich und allgemeinbildende Fächer, jede Klasse hat die Spalten');
+
+  // Kreuz aus einem anderen Fachbereich: bleibt samt Arbeit, bis es abgewählt wird
+  const col = (c, t) => db.prepare('SELECT id FROM topic_columns WHERE class_id = ? AND title = ?').get(c, t).id;
+  db.prepare('INSERT INTO topic_picks (class_id, src, column_id) VALUES (?, ?, ?)').run(I, MT, col(I, 'Sport'));
+  await ok();
+  assert.ok(hat(I).some((s) => s.src.startsWith(MT)));
+  assert.equal(gruppe(I, 'Metalltechnik/Instandhaltung').topics.length, 1);
+  db.prepare('DELETE FROM topic_picks WHERE class_id = ? AND src = ?').run(I, MT);
+  await ok();
+  assert.ok(!gruppe(I, 'Metalltechnik/Instandhaltung'));
+  // Gelöschte Spalte kommt nicht wieder
+  db.prepare('DELETE FROM topic_columns WHERE id = ?').run(col(I, 'Sport'));
+  await ok();
+  assert.ok(!spalten(I).includes('Sport') && spalten(T).includes('Sport'));
+  step('Kreuz aus anderem Fachbereich bleibt sichtbar, gelöschte Spalte bleibt weg');
+
+  // Inhalte im Fach: Prüfung für Klassen mit der Spalte, 00_Lehrer nur für die Lehrerklasse
+  write(`${AF}/Sport/00_Prüfungen/Regeln.pdf`, pdf);
+  write(`${AF}/Sport/00_Lehrer/Hallenplan.pdf`, pdf);
+  await ok();
+  assert.ok(pr(T).includes('Sport/00_Prüfungen|Regeln.pdf') && !pr(I).some((x) => x.includes('Regeln')));
+  assert.deepEqual([T, I, N, M1].map((c) => hat(c).filter((s) => s.src.includes('Hallenplan')).length), [0, 0, 0, 0]);
+  assert.equal(hat(L).find((s) => s.src.includes('Hallenplan')).folder, `${AF}/Sport`);
+  assert.deepEqual(gruppe(T, `${AF}/Sport`).topics, []);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM copies c JOIN sheets s ON s.id = c.sheet_id JOIN sections sec ON sec.id = s.section_id WHERE sec.area != 'bibliothek' AND s.class_id != ?").get(L).n, 0, 'keine Kopie für Schüler');
+  step('Fach mit 00_Prüfungen und 00_Lehrer: Schüler bekommen nichts');
+
   fs.rmSync(tmp, { recursive: true, force: true });
   process.exit(0);
 })().catch((e) => {
