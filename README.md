@@ -381,8 +381,9 @@ wurden einmalig auf den 30.07.2027 gesetzt. Termine erscheinen bei den Schülern
 bei den Terminen; sind am Vortag mehr als zwei Blätter fällig, kommt eine Sammel-Benachrichtigung. Lehrkräfte sehen zusätzlich „Zu korrigieren“ und „Wer hängt hinterher?“ (offene
 Blätter nach dem Abgabetermin oder seit über 14 Tagen). Farben und Logo nach der JBS-CI (RAL-Datei).
 
-Rechts im Kopfband steht das **Wetter** am Standort des Geräts (Open-Meteo, ohne Anmeldung; ist der Standort nicht
-freigegeben, gilt Memmingen – Antippen des Ortsnamens wählt einen anderen Ort). Darunter ein **Suchfeld fürs Internet**:
+Rechts im Kopfband steht das **Wetter** in Memmingen (Open-Meteo, ohne Anmeldung). Der Standort des Geräts wird nicht
+abgefragt. Antippen des Ortsnamens wählt einen anderen Ort, nur auf diesem Gerät. Die Daten holt der Server, das Gerät
+spricht nicht mit dem Wetterdienst; der Server braucht dafür Zugang zu `api.open-meteo.com` und `geocoding-api.open-meteo.com`. Darunter ein **Suchfeld fürs Internet**:
 Suchmaschine auswählen (Google, Ecosia, DuckDuckGo, Bing, Startpage, Qwant, Wikipedia, YouTube – wird je Gerät gemerkt),
 das Ergebnis öffnet sich in einem neuen Tab.
 

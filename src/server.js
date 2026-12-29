@@ -1039,6 +1039,7 @@ api.get('/sync/log', auth.requireTeacher, (_req, res) => {
 // ---------- Gemeinsame Seiten ----------
 boards.register(api);
 require('./home').register(api);
+require('./wetter').register(api, auth);
 themen.register(api);
 rollen.register(api, auth);
 require('./feedback').register(api);

@@ -1,5 +1,5 @@
-// Startseite: aktuelles Wetter am Standort (Open-Meteo, ohne Schlüssel) und Suchfeld für eine Suchmaschine
-const FALLBACK = { lat: 47.984, lon: 10.181, name: 'Memmingen' }; // Schule, falls der Standort nicht freigegeben ist
+// Startseite: aktuelles Wetter in Memmingen (oder an einem selbst gewählten Ort, Daten über den Server) und Suchfeld für eine Suchmaschine
+const FALLBACK = { lat: 47.984, lon: 10.181, name: 'Memmingen' }; // Schule
 const LS_PLACE = 'heft-wetter-ort';
 const LS_DATA = 'heft-wetter';
 const WMO = [
@@ -14,40 +14,21 @@ const wmo = (code, day = true) => {
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
-function locate() {
-  return new Promise((resolve) => {
-    const saved = read(LS_PLACE);
-    if (saved?.manual) return resolve(saved);
-    if (!navigator.geolocation) return resolve(saved || FALLBACK);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const p = { lat: Math.round(pos.coords.latitude * 100) / 100, lon: Math.round(pos.coords.longitude * 100) / 100 };
-        // gleicher Ort wie zuletzt: Namen weiterverwenden
-        if (saved && !saved.manual && Math.abs(saved.lat - p.lat) < 0.02 && Math.abs(saved.lon - p.lon) < 0.02) return resolve(saved);
-        try {
-          const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${p.lat}&longitude=${p.lon}&localityLanguage=de`);
-          const j = await r.json();
-          p.name = j.city || j.locality || j.principalSubdivision || 'Mein Standort';
-        } catch {
-          p.name = 'Mein Standort';
-        }
-        write(LS_PLACE, p);
-        resolve(p);
-      },
-      () => resolve(saved || FALLBACK),
-      { timeout: 8000, maximumAge: 30 * 60 * 1000 }
-    );
-  });
+// Der Standort des Geräts wird nie abgefragt; ein früher automatisch gemerkter Ort gilt nicht mehr
+function myPlace() {
+  const saved = read(LS_PLACE);
+  if (saved?.manual) return saved;
+  if (saved) {
+    try { localStorage.removeItem(LS_PLACE); localStorage.removeItem(LS_DATA); } catch {}
+  }
+  return FALLBACK;
 }
 
-async function fetchWeather(p) {
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}` +
-    '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day' +
-    '&hourly=temperature_2m,weather_code,precipitation_probability,is_day' +
-    '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=2&timezone=auto';
-  const r = await fetch(url);
-  if (!r.ok) throw new Error('Wetter nicht erreichbar');
-  return r.json();
+async function ask(path) {
+  const r = await fetch(`/api${path}`, { credentials: 'same-origin' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || 'Nicht erreichbar'), { status: r.status });
+  return j;
 }
 
 export function weatherBox(h) {
@@ -66,7 +47,7 @@ export function weatherBox(h) {
         h('span', { class: 'wx-icon', title: w.text }, w.icon),
         h('span', { class: 'wx-temp' }, `${Math.round(c.temperature_2m)}°`),
         h('div', { class: 'wx-info' },
-          h('button', { class: 'wx-place', title: 'Ort ändern', onclick: choosePlace }, '📍 ', place.name || 'Standort'),
+          h('button', { class: 'wx-place', title: 'Ort ändern', onclick: choosePlace }, '📍 ', place.name || 'Memmingen'),
           h('div', {}, w.text, ` · gefühlt ${Math.round(c.apparent_temperature)}°`),
           h('div', { class: 'wx-small' }, `↑ ${Math.round(d.daily.temperature_2m_max[0])}° ↓ ${Math.round(d.daily.temperature_2m_min[0])}° · 💧 ${d.daily.precipitation_probability_max[0] ?? 0} % · 💨 ${Math.round(c.wind_speed_10m)} km/h`))),
       h('div', { class: 'wx-next' }, next.map((i) => {
@@ -76,12 +57,12 @@ export function weatherBox(h) {
       stale ? h('div', { class: 'wx-small', style: 'opacity:.8' }, 'Stand von vorhin (ohne Verbindung)') : '');
   };
   async function load(force = false) {
+    const place = myPlace();
     const cached = read(LS_DATA);
     if (cached) render(cached.data, cached.place, false);
     if (!force && cached && Date.now() - cached.at < 20 * 60 * 1000) return;
     try {
-      const place = await locate();
-      const data = await fetchWeather(place);
+      const data = await ask(place.manual ? `/wetter?lat=${place.lat}&lon=${place.lon}` : '/wetter');
       write(LS_DATA, { at: Date.now(), place, data });
       render(data, place, false);
     } catch {
@@ -90,21 +71,18 @@ export function weatherBox(h) {
     }
   }
   async function choosePlace() {
-    const q = prompt('Ort für das Wetter (leer lassen = Standort des Geräts):', read(LS_PLACE)?.manual ? read(LS_PLACE).name : '');
+    const q = prompt('Ort für das Wetter (leer lassen = Memmingen):', read(LS_PLACE)?.manual ? read(LS_PLACE).name : '');
     if (q === null) return;
     if (!q.trim()) {
       localStorage.removeItem(LS_PLACE);
       return load(true);
     }
     try {
-      const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q.trim())}&count=1&language=de`);
-      const j = await r.json();
-      const g = j.results?.[0];
-      if (!g) return alert('Ort nicht gefunden.');
-      write(LS_PLACE, { lat: g.latitude, lon: g.longitude, name: g.name, manual: true });
+      const g = await ask(`/wetter/ort?q=${encodeURIComponent(q.trim())}`);
+      write(LS_PLACE, { ...g, manual: true });
       load(true);
-    } catch {
-      alert('Ort konnte nicht gesucht werden (keine Verbindung?).');
+    } catch (x) {
+      alert(x.status === 404 ? 'Ort nicht gefunden.' : 'Ort konnte nicht gesucht werden (keine Verbindung?).');
     }
   }
   load();
