@@ -7,6 +7,7 @@ const cfg = require('./config');
 const db = require('./db');
 const auth = require('./auth');
 const sync = require('./sync');
+const themen = require('./themen');
 const { renderHtmlSheet } = require('./html');
 const { exportCopy, exportHeft, exportBoard } = require('./export');
 const webapp = require('./webapp');
@@ -388,7 +389,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
     }
     if (items.length || sec.area === 'eigene') result.push({ id: sec.id, title: sec.title, area: sec.area, folder: sec.folder, items });
   }
-  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, beruf: cls.beruf || '', berufGuess: require('./export').guessBeruf(cls.archived_name || cls.name), sharingLocked: !!cls.sharing_locked, examRunning: running || null, archived: !!cls.archived }, teacher, sections: result });
+  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, beruf: cls.beruf || '', berufGuess: require('./export').guessBeruf(cls.archived_name || cls.name), sharingLocked: !!cls.sharing_locked, examRunning: running || null, archived: !!cls.archived, ...(teacher ? { themen: !staff.isStaffName(cls.name), neueThemen: themen.waiting(cls) } : {}) }, teacher, sections: result });
 });
 
 // Leere Seite (kariert/liniert/blanko) im eigenen Heft anlegen.
@@ -426,7 +427,7 @@ api.get('/classes/:id/matrix', auth.requireTeacher, (req, res) => {
   const sheets = db
     .prepare(
       `SELECT s.id, s.title, s.kind, sec.title AS section FROM sheets s JOIN sections sec ON sec.id = s.section_id
-       WHERE s.class_id = ? AND s.kind NOT IN ('blank', 'vokabeln') AND s.removed = 0 AND sec.area = 'bibliothek' ORDER BY sec.sort, s.sort, s.id`
+       WHERE s.class_id = ? AND s.kind NOT IN ('blank', 'vokabeln') AND (s.removed = 0 OR (s.removed = 2 AND EXISTS (SELECT 1 FROM copies k WHERE k.sheet_id = s.id AND ${themen.workedSql('k')}))) AND sec.area = 'bibliothek' ORDER BY sec.sort, s.sort, s.id`
     )
     .all(cls.id);
   const cells = db
@@ -1028,6 +1029,7 @@ api.get('/sync/log', auth.requireTeacher, (_req, res) => {
 // ---------- Gemeinsame Seiten ----------
 boards.register(api);
 require('./home').register(api);
+themen.register(api);
 require('./feedback').register(api);
 require('./search').register(api);
 require('./stickers').register(api);

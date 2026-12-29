@@ -34,16 +34,18 @@ function parseVerweis(text) {
   return { blocks, warnings };
 }
 
+// Kapitelnummer vorne im Namen, auch nach „_“, „_Auftrag “, „_Lernkarten “, „_Wortspeicher “
+const numberOf = (name) => /^_?(?:[a-zäöüß]+[\s_-]+)?(\d+(?:\.\d+)*[a-z]?)(?![\da-zäöüß])/.exec(nfc(name).toLowerCase())?.[1] || null;
+
 // Passt eine Angabe auf den Pfad (relativ zur Quelle)? „2.4“ trifft 2.4, 2.4.3 und 2.4.6a, nicht 2.40.
 function matches(pattern, rel) {
   const p = pattern.toLowerCase();
   const parts = nfc(rel).toLowerCase().split('/');
   if (/^\d+(\.\d+)*[a-z]?$/.test(p)) {
     return parts.some((part) => {
-      // Nummer vorne im Namen, auch nach „_“, „_Auftrag “, „_Lernkarten “, „_Wortspeicher “
-      const m = /^_?(?:[a-zäöüß]+[\s_-]+)?(\d+(?:\.\d+)*[a-z]?)(?![\da-zäöüß])/.exec(part);
-      if (!m) return false;
-      const rest = m[1].startsWith(p) ? m[1].slice(p.length) : null;
+      const no = numberOf(part);
+      if (!no) return false;
+      const rest = no.startsWith(p) ? no.slice(p.length) : null;
       return rest !== null && (rest === '' || rest.startsWith('.') || (/\d$/.test(p) && /^[a-z]$/.test(rest)));
     });
   }
@@ -131,4 +133,19 @@ function collect(root, base, want) {
   return { files: [...files.values()], warnings, missing };
 }
 
-module.exports = { collect, parseVerweis, matches, isVerweisFile, listDir };
+// Nur die Dateien, die wirklich in root/base liegen (ohne Verweise)
+function ownFiles(root, base, want) {
+  const out = [];
+  const walk = (rel, depth) => {
+    for (const d of listDir(path.join(root, base, rel))) {
+      const at = rel ? `${rel}/${d.name}` : d.name;
+      if (isVerweisFile(d.name) || !want(d)) continue;
+      if (d.isDirectory() && depth < MAX_DEPTH) walk(at, depth + 1);
+      else if (d.isFile()) out.push({ folder: rel, file: d.name, full: path.join(root, base, at) });
+    }
+  };
+  walk('', 0);
+  return out;
+}
+
+module.exports = { ownFiles, numberOf, findDir, collect, parseVerweis, matches, isVerweisFile, listDir };

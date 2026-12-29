@@ -27,6 +27,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Rückmeldung | Stempel („Super!“, „Bitte verbessern“ …), Kommentar und Sprachnachricht der Lehrkraft am Blatt; Schüler sehen sie oben am Blatt und als 💬 im Heft |
 | Suche | Über Titel und Text aller Blätter, eigene Eintragungen, Seiten, Notizblock, ToDos, Termine, Links und Pinnwand |
 | Benachrichtigungen | Aufs iPad/Handy/PC: neues Blatt, Abgabe morgen, Korrektur oder Rückmeldung da, Pinnwand-Nachricht (je Art abschaltbar) |
+| Themen | Je Klasse ankreuzen, welches Thema in welchem Fach oder Lernfeld drankommt; Stand gilt im nächsten Schuljahr als Standard |
 | Punkte | Als Excel-Datei je Klasse: Übersicht in Prozent und ein Reiter pro Lernfeld |
 | Aufträge | Unterricht nach der vollständigen Handlung: Kunden-Ticket je Gruppe, sechs Phasen, gemeinsame Planung und Doku, Gruppen wechseln |
 | Sicherung | Täglich automatisch in einen eigenen Ordner, 7 täglich + 4 wöchentlich + 6 monatlich |
@@ -171,7 +172,22 @@ TAI11/                            ← Ordnername = Klassenname im Heft
 - Wird eine Datei gelöscht, verschwindet sie aus der Bibliothek; die Schülerkopien bleiben erhalten.
 - **Parallelklassen:** Ein Ordner `IT10` gilt für die Klassen `IT10`, `IT10A`, `IT10B` … (Klassenname = Ordnername plus ein
   Buchstabe). Zusätzlich kann es einen Ordner `IT10A` mit Material nur für diese Klasse geben.
-- **Verweis statt Kopie:** Gleiche Inhalte für zwei Klassen liegen nur einmal im Material. In der anderen Klasse liegt
+- **Themen ankreuzen** (Reiter *Themen* je Klasse, für alle Lehrkräfte der Klasse): Zeilen sind die Themen (Kapitelordner) aus
+  allen Klassenordnern, Spalten die Fächer und Lernfelder der Klasse. Ein Kreuz gibt der Klasse das Thema mit Blättern,
+  Lernkarten, Vokabeln, Aufträgen und den Dateien aus `_Lehrer`. Ohne Kreuz bekommt sie es nicht.
+  - Je Thema höchstens ein Kreuz. Über den Pfeil lassen sich einzelne Blätter weglassen oder woanders ankreuzen; Dateien
+    mit derselben Kapitelnummer gehen mit.
+  - **Erster Start:** Der bisherige Stand (Klassenordner und `_Verweis.txt`) wird je Klasse einmal als Kreuze übernommen.
+    Danach gelten nur noch die Kreuze, auch wenn sich `_Verweis.txt` ändert.
+  - **Neues Blatt** in einem angekreuzten Thema: kommt von selbst. **Neues Thema:** wartet auf ein Kreuz, der Reiter zeigt „neu“.
+  - **Kreuz entfernt:** Unbearbeitete Blätter verschwinden. Wer schon gearbeitet hat, behält Blatt und Punkte, auch in Excel,
+    Lernstand und Statusmatrix. „Endgültig löschen“ betrifft diese Blätter nicht. Kreuz wieder gesetzt: alles ist wieder da.
+  - **Anderes Lernfeld:** Abgaben und Punkte wandern mit.
+  - **Ordner im Material umbenannt:** Das Kreuz zieht mit, wenn Name oder Kapitelnummer eindeutig passt.
+  - **Nächstes Schuljahr:** Eine neue Klasse startet mit den Kreuzen der letzten Klasse gleichen Namens, sonst mit denen einer
+    Parallelklasse. „Kreuze übernehmen von …“ holt sie jederzeit aus einer anderen Klasse.
+  - Prüfungen und die Lehrerklasse stehen nicht in der Tabelle, dort bleibt alles wie bisher.
+- **Verweis statt Kopie** (nur noch für den ersten Stand einer Klasse und für die Lehrerklasse, sonst gelten die Kreuze): Gleiche Inhalte für zwei Klassen liegen nur einmal im Material. In der anderen Klasse liegt
   im Lernfeld-Ordner nur eine Textdatei `_Verweis.txt`, zum Beispiel in `TAI11/LF4 Computersysteme`:
 
   ```

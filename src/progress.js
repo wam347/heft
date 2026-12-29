@@ -2,6 +2,7 @@
 const db = require('./db');
 const auth = require('./auth');
 const { doneSql, scoreSql, maxSql, runsSql } = require('./selfcheck');
+const { countsSql } = require('./themen');
 
 function compute(classId) {
   const students = db
@@ -11,7 +12,7 @@ function compute(classId) {
     .prepare(
       `SELECT c.student_id sid, c.status, ${scoreSql} score, ${maxSql} max, ${doneSql} finished, ${runsSql} runs, s.kind, sec.title secTitle, sec.area, sec.sort
        FROM copies c JOIN sheets s ON s.id = c.sheet_id JOIN sections sec ON sec.id = s.section_id
-       WHERE s.class_id = ? AND s.removed = 0 AND s.kind IN ('pdf', 'webapp', 'karten') AND sec.area IN ('bibliothek', 'pruefung')`
+       WHERE s.class_id = ? AND ${countsSql('s', 'c')} AND s.kind IN ('pdf', 'webapp', 'karten') AND sec.area IN ('bibliothek', 'pruefung')`
     )
     .all(classId);
   const order = new Map();

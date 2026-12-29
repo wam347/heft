@@ -124,7 +124,7 @@ function homeData(user) {
       const r = db
         .prepare(
           `SELECT SUM(c.status = 'abgegeben') toCorrect, COUNT(DISTINCT c.student_id) students
-           FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.class_id = ? AND s.removed = 0`
+           FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.class_id = ? AND s.removed != 1`
         )
         .get(c.id);
       Object.assign(item, { toCorrect: r.toCorrect || 0, students: db.prepare("SELECT COUNT(*) n FROM memberships WHERE class_id = ? AND role = 'student'").get(c.id).n });
@@ -260,7 +260,7 @@ function homeData(user) {
       .prepare(
         `SELECT s.id sheetId, s.title, cl.id classId, cl.name className, COUNT(*) n, MAX(c.submitted_at) last FROM copies c
          JOIN sheets s ON s.id = c.sheet_id JOIN classes cl ON cl.id = s.class_id
-         WHERE c.status = 'abgegeben' AND s.removed = 0 AND s.class_id IN (${inList(teachIds)})
+         WHERE c.status = 'abgegeben' AND s.removed != 1 AND s.class_id IN (${inList(teachIds)})
          GROUP BY s.id ORDER BY last DESC LIMIT 8`
       )
       .all(...teachIds);

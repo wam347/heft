@@ -14,6 +14,7 @@ const jobs = require('./auftrag');
 const verweis = require('./verweis');
 const { listDir } = verweis;
 const db = require('./db');
+const themen = require('./themen');
 const { extractSolutions, placeFieldsFromPdf } = require('./pptx');
 const { extractHtmlSheet, placeHtmlFields } = require('./html');
 const cfg = require('./config');
@@ -116,6 +117,18 @@ async function currentCommit() {
   } catch {
     return null;
   }
+}
+
+// „_“ vorne = nicht ins Lernportfolio (Ordner und Dateien), außer dem Lehrerbereich „_Lehrer“.
+// Ausnahme „_Lernkarten …“: der Stapel kommt in den Reiter Lernkarten, steht aber nicht in der Übersicht.
+const isExtraFile = (name) => jobs.isJobFile(name) || require('./cards').isCardFile(name) || require('./vocab').isVocabFile(name);
+const wantFile = (d) => !d.name.startsWith('_') || (d.isDirectory() ? /^_lehrer/i.test(d.name) : isExtraFile(d.name));
+// Steht die Datei als eigenes Blatt (oder Download) in der Übersicht?
+const isSheetFile = (file) => !file.startsWith('_') && !IGNORE_FILES.test(file) && !isSolutionFile(file) && !isExtraFile(file);
+function isDownload(folder, file) {
+  const ext = path.extname(file).toLowerCase();
+  if (require('./cards').isCardFile(file) || require('./vocab').isVocabFile(file)) return false;
+  return (isDownloadFolder(folder) && !WEBAPP_EXT.includes(ext)) || ![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT, ...HTML_EXT].includes(ext);
 }
 
 async function convertToPdf(file, buf) {
@@ -416,50 +429,59 @@ async function syncAll() {
     }
     // Archivierte Klassen bekommen kein Material mehr
     const classes = db.prepare('SELECT * FROM classes WHERE archived = 0').all();
-    const byName = new Map(classes.map((c) => [c.name.toLowerCase(), c]));
     const seen = new Set();
+    const off = new Set(); // „Klasse|Quelle“: im Material vorhanden, aber nicht angekreuzt
     const fresh = new Map(); // Klasse → neue Blätter (für Benachrichtigungen)
+    const usedDirs = new Set();
+    const classDirs = listDir(cfg.MATERIAL_DIR).filter((d) => d.isDirectory() && !d.name.startsWith('_'));
+    const cat = themen.catalog(true);
 
-    // Ordner "IT10" gilt für die Klasse IT10 und für Parallelklassen IT10A, IT10B … (ein Buchstabe dahinter).
-    const norm = (x) => String(x).toLowerCase().replace(/\s+/g, '');
-    const classesFor = (folder) =>
-      classes.filter((c) => norm(c.name) === norm(folder) || new RegExp(`^${norm(folder).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[a-z]$`).test(norm(c.name)));
-    for (const classDir of listDir(cfg.MATERIAL_DIR).filter((d) => d.isDirectory())) {
-      if (classDir.name.startsWith('_')) continue;
-      const targets = classesFor(classDir.name);
-      if (!targets.length) {
-        log('warn', `Ordner "${classDir.name}" passt zu keiner Klasse – bitte Klasse mit diesem Namen anlegen (oder z. B. ${classDir.name}A, ${classDir.name}B).`);
-        continue;
+    for (const cls of classes) {
+      if (themen.inUse(cls) && themen.prepare(cls, cat, legacyEntries, log)) {
+        const p = themen.plan(cls, cat);
+        for (const src of p.off) off.add(`${cls.id}|${src}`);
+        await importEntries(cls, p.entries);
+      } else {
+        const { entries, missing, warnings } = legacyEntries(cls);
+        for (const w of warnings) log('warn', w);
+        // Quelle eines Verweises fehlt (z. B. umbenannt): vorhandene Blätter nicht ausblenden
+        for (const prefix of missing) {
+          for (const table of ['sheets', 'job_templates'])
+            for (const r of db.prepare(`SELECT path FROM ${table} WHERE class_id = ? AND path IS NOT NULL`).all(cls.id)) if (r.path.startsWith(prefix)) seen.add(r.path);
+        }
+        await importEntries(cls, entries);
       }
-      for (const cls of targets) await importClassFolder(cls, classDir);
+    }
+    for (const d of classDirs)
+      if (!usedDirs.has(d.name) && !classes.some((c) => themen.fits(d.name, c.name)))
+        log('warn', `Ordner "${d.name}" wird von keiner Klasse verwendet – Klasse mit diesem Namen anlegen (oder z. B. ${d.name}A, ${d.name}B) oder Themen daraus im Reiter „Themen“ ankreuzen.`);
+
+    // Stand nach Klassenordner und Verweis-Dateien: für die Lehrerklasse und als erster Stand der Kreuze
+    function legacyEntries(cls) {
+      const out = { entries: [], missing: [], warnings: [] };
+      for (const d of classDirs.filter((x) => themen.fits(x.name, cls.name))) {
+        const exact = d.name.toLowerCase().replace(/\s+/g, '') === cls.name.toLowerCase().replace(/\s+/g, '');
+        const { files, warnings, missing } = verweis.collect(cfg.MATERIAL_DIR, d.name, wantFile);
+        out.warnings.push(...warnings);
+        for (const rel of missing) out.missing.push(`${[d.name, rel].filter(Boolean).join('/')}/`);
+        // Eigene Blätter je Klasse: bei Parallelklassen wird die Klasse an den Pfad gehängt
+        for (const { folder, file, full } of files)
+          out.entries.push({ folder, file, full, src: path.relative(cfg.MATERIAL_DIR, full).split(path.sep).join('/').normalize('NFC'), relPath: [d.name, folder, file].filter(Boolean).join('/') + (exact ? '' : ` → ${cls.name}`) });
+      }
+      return out;
     }
 
-    async function importClassFolder(cls, classDir) {
-      const exact = norm(cls.name) === norm(classDir.name);
-      // „_“ vorne = nicht ins Lernportfolio (Ordner und Dateien), außer dem Lehrerbereich „_Lehrer“.
-      // Ausnahme „_Lernkarten …“: der Stapel kommt in den Reiter Lernkarten, steht aber nicht in der Übersicht.
-      const want = (d) =>
-        !d.name.startsWith('_') ||
-        (d.isDirectory() ? /^_lehrer/i.test(d.name) : jobs.isJobFile(d.name) || require('./cards').isCardFile(d.name) || require('./vocab').isVocabFile(d.name));
-      const { files: entries, warnings, missing } = verweis.collect(cfg.MATERIAL_DIR, classDir.name, want);
-      for (const w of warnings) log('warn', w);
-      // Quelle eines Verweises fehlt (z. B. umbenannt): vorhandene Blätter nicht ausblenden
-      for (const rel of missing) {
-        const prefix = `${[classDir.name, rel].filter(Boolean).join('/')}/`;
-        for (const table of ['sheets', 'job_templates'])
-          for (const r of db.prepare(`SELECT path FROM ${table} WHERE class_id = ? AND path IS NOT NULL`).all(cls.id)) if (r.path.startsWith(prefix)) seen.add(r.path);
-      }
-      for (const { folder, file, full } of entries) {
-        const ext = path.extname(file).toLowerCase();
+    async function importEntries(cls, entries) {
+      for (const { folder, file, full, src, relPath: wanted } of entries) {
         if (IGNORE_FILES.test(file)) continue;
-        const isCards = require('./cards').isCardFile(file) || require('./vocab').isVocabFile(file);
-        const asDownload = !isCards && ((isDownloadFolder(folder) && !WEBAPP_EXT.includes(ext)) || ![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT, ...HTML_EXT].includes(ext));
+        usedDirs.add(src.split('/')[0]);
+        const asDownload = isDownload(folder, file);
         if (asDownload && fs.statSync(full).size > MAX_DOWNLOAD) {
-          log('warn', `${classDir.name}/${folder}/${file}: größer als 200 MB, wird nicht angeboten.`);
+          log('warn', `${src}: größer als 200 MB, wird nicht angeboten.`);
           continue;
         }
-        // Eigene Blätter je Klasse: bei Parallelklassen wird die Klasse an den Pfad gehängt
-        const relPath = [classDir.name, folder, file].filter(Boolean).join('/') + (exact ? '' : ` → ${cls.name}`);
+        // Dasselbe Blatt bleibt dasselbe, auch wenn es das Lernfeld wechselt (Abgaben und Punkte wandern mit)
+        const relPath = jobs.isJobFile(file) ? (seen.has(wanted) ? `${wanted} → 2` : wanted) : themen.bindPath(cls, src, wanted);
         seen.add(relPath);
         // Aufträge („_Auftrag ….txt“): Tickets für den Reiter Unterricht, kein Blatt
         if (jobs.isJobFile(file)) {
@@ -482,6 +504,7 @@ async function syncAll() {
           const section = ensureSection(cls.id, secFolder);
           const existed = db.prepare('SELECT 1 FROM sheets WHERE path = ? AND current_version_id IS NOT NULL').get(relPath);
           const r = await importFile(cls, section, full, relPath, summary.commit, asDownload);
+          db.prepare('UPDATE sheets SET src = ? WHERE id = ? AND src IS NOT ?').run(src, r.sheetId, src);
           if (r.changed) existed ? summary.aktualisiert++ : summary.neu++;
           const created = distributeSheet(r.sheetId);
           summary.verteilt += created;
@@ -502,11 +525,12 @@ async function syncAll() {
 
     jobs.hideMissing(seen);
     // Aus dem Repo entfernte Blätter ausblenden (Schülerkopien bleiben erhalten).
-    const stale = db.prepare("SELECT id, path FROM sheets WHERE kind != 'blank' AND removed = 0 AND path IS NOT NULL AND class_id NOT IN (SELECT id FROM classes WHERE archived = 1)").all();
+    const stale = db.prepare("SELECT id, path, class_id, src FROM sheets WHERE kind != 'blank' AND removed = 0 AND path IS NOT NULL AND class_id NOT IN (SELECT id FROM classes WHERE archived = 1)").all();
     for (const s of stale) {
       if (!seen.has(s.path)) {
-        db.prepare('UPDATE sheets SET removed = 1 WHERE id = ?').run(s.id);
-        log('info', `Entfernt: ${s.path}`);
+        const unticked = s.src && off.has(`${s.class_id}|${s.src}`);
+        db.prepare('UPDATE sheets SET removed = ? WHERE id = ?').run(unticked ? 2 : 1, s.id);
+        log('info', `${unticked ? 'Nicht mehr angekreuzt' : 'Entfernt'}: ${s.path}`);
       }
     }
     log(
@@ -520,6 +544,12 @@ async function syncAll() {
   } finally {
     running = null;
   }
+}
+
+// Nach einer Änderung in Heft: läuft schon ein Abgleich, danach noch einmal (der laufende kennt die Änderung nicht)
+async function syncAgain() {
+  while (running) await running.catch(() => {});
+  return syncAll();
 }
 
 function startTimer() {
@@ -538,22 +568,18 @@ function verifyWebhook(rawBody, signature) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-// Datei im Material zu einem Blattpfad; kommt sie über einen Verweis, die Datei in der Quelle.
-function materialFile(rel) {
-  const file = path.join(cfg.MATERIAL_DIR, rel);
-  if (fs.existsSync(file)) return file;
-  const [base, ...rest] = rel.split('/');
-  if (!fs.existsSync(path.join(cfg.MATERIAL_DIR, base))) return null;
-  const want = (d) => !d.name.startsWith('_') || (d.isDirectory() && /^_lehrer/i.test(d.name));
-  const hit = verweis.collect(cfg.MATERIAL_DIR, base, want).files.find((f) => [f.folder, f.file].filter(Boolean).join('/') === rest.join('/'));
-  return hit ? hit.full : null;
+// Datei im Material zu einem Blatt
+function materialFile(src) {
+  const dir = src && verweis.findDir(cfg.MATERIAL_DIR, path.posix.dirname(src));
+  const hit = dir && listDir(dir).find((d) => d.isFile() && d.name.normalize('NFC') === path.posix.basename(src));
+  return hit ? path.join(dir, hit.name) : null;
 }
 
 // Lösungsblatt zum Drucken (nur Lehrkräfte): PowerPoint/Word im Original mit roten Lösungen,
 // HTML mit eingeschaltetem Lösungsmodus, sonst Lösungen rot auf das leere Blatt geschrieben.
 async function solutionPdf(sheetId) {
   const row = db
-    .prepare('SELECT s.path, s.kind, v.hash, v.pdf_file, v.fields_json, v.meta_json FROM sheets s JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
+    .prepare('SELECT s.path, s.src, s.kind, v.hash, v.pdf_file, v.fields_json, v.meta_json FROM sheets s JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
     .get(sheetId);
   if (!row || row.kind !== 'pdf') return null;
   const target = path.join(cfg.PDF_DIR, `${row.hash}-loesung.pdf`);
@@ -569,7 +595,7 @@ async function solutionPdf(sheetId) {
       // Blätter mit eigenem Lösungsmodus (Strg+Alt+L) drucken ihn selbst
       if (/solmode/.test(src.toString('utf8'))) pdf = await convertToPdf('loesung.html', extractHtmlSheet(src, { withSolutions: true }).html);
     } else if (['.pptx', '.docx', '.odt', '.odp'].includes(ext) && fields.length) {
-      const file = materialFile(rel);
+      const file = materialFile(row.src);
       if (file) pdf = await convertToPdf(file, fs.readFileSync(file));
     }
   } catch (e) {
@@ -583,4 +609,4 @@ async function solutionPdf(sheetId) {
   return pdf;
 }
 
-module.exports = { hideSecrets, syncAll, startTimer, distributeSheet, distributeToClass, verifyWebhook, log, solutionPdf, healCopyVersion };
+module.exports = { displayTitle, wantFile, isSheetFile, isDownload, syncAgain, hideSecrets, syncAll, startTimer, distributeSheet, distributeToClass, verifyWebhook, log, solutionPdf, healCopyVersion };

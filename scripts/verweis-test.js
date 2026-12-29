@@ -1,4 +1,5 @@
 // Verweise im Material (_Verweis.txt): Inhalte liegen einmal, Blätter und Abgaben sind je Klasse getrennt.
+// Sie bestimmen den ersten Stand der Themen-Tabelle; danach gelten die Kreuze (siehe themen-test.js).
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -63,7 +64,11 @@ const rm = (rel) => fs.rmSync(path.join(M, rel), { recursive: true });
   const sheets = (c) => db.prepare('SELECT id, path, title FROM sheets WHERE class_id = ? AND removed = 0 ORDER BY path').all(cls[c]);
   const jobs = (c) => db.prepare('SELECT id, path FROM job_templates WHERE class_id = ? AND removed = 0 ORDER BY path').all(cls[c]);
   const warned = () => db.prepare("SELECT message FROM sync_log WHERE level = 'warn' ORDER BY id DESC").all().map((r) => r.message).join('\n');
-  const ok = async () => assert.equal((await syncAll()).fehler, 0);
+  // jedes Mal wie beim ersten Start mit der Themen-Tabelle
+  const ok = async () => {
+    db.exec('DELETE FROM topic_picks; DELETE FROM topic_known; UPDATE classes SET themen = 0');
+    assert.equal((await syncAll()).fehler, 0);
+  };
 
   await ok();
   const before = { s: sheets('TAI11'), j: jobs('TAI11') };

@@ -1,0 +1,194 @@
+// Reiter „Themen“: Tabelle Thema × Fach/Lernfeld zum Ankreuzen, mit Vorschau vor dem Speichern.
+// Noch nicht gespeicherte Kreuze bleiben erhalten, solange die App läuft (z. B. beim Wechsel in einen anderen Reiter).
+const drafts = new Map(); // Klasse → Map(src → Spalten-id | null | 'erben')
+const opened = new Set();
+const closed = new Set();
+const lf = (s) => /^(?:\d+[\s_.-]+)?LF\s*(\d+)/i.exec(s)?.[1];
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+export async function themenView(cls, { h, api, toast }, reload) {
+  let data = await api(`/classes/${cls.id}/themen`);
+  if (!drafts.has(cls.id)) drafts.set(cls.id, new Map());
+  const draft = drafts.get(cls.id);
+  const table = h('table', { class: 'topics' });
+  const bar = h('div', { class: 'card topics-save', hidden: true, 'aria-live': 'polite' });
+  const form = h('div');
+  const topics = () => data.groups.flatMap((g) => g.topics);
+
+  const topicPick = (t) => (draft.has(t.src) ? draft.get(t.src) : t.pick);
+  const filePick = (f) => (draft.has(f.src) ? draft.get(f.src) : f.pick);
+  const fileCol = (t, f) => (filePick(f) === 'erben' ? topicPick(t) : filePick(f));
+  const set = (item, saved, value) => (value === saved ? draft.delete(item.src) : draft.set(item.src, value));
+  const setTopic = (t, value) => {
+    set(t, t.pick, value);
+    for (const f of t.files) set(f, f.pick, 'erben');
+  };
+  const setFile = (t, f, value) => set(f, f.pick, value === topicPick(t) ? 'erben' : value);
+  // an | teil | '' für eine Spalte
+  const state = (t, col) => {
+    if (!t.files.length) return topicPick(t) === col ? 'an' : '';
+    const n = t.files.filter((f) => fileCol(t, f) === col).length;
+    return n === 0 ? '' : n === t.files.length ? 'an' : 'teil';
+  };
+  // Einträge, die es im Material nicht mehr gibt, nicht mitschleppen
+  const valid = new Set(topics().flatMap((t) => [t.src, ...t.files.map((f) => f.src)]));
+  for (const k of [...draft.keys()]) if (!valid.has(k)) draft.delete(k);
+
+  const box = (key, st, label, onclick) =>
+    h('td', {}, h('button', { class: `tick ${st}`, role: 'checkbox', 'data-key': key, 'aria-checked': st === 'an' ? 'true' : st === 'teil' ? 'mixed' : 'false', 'aria-label': label, disabled: data.readOnly, onclick },
+      h('i', {}, st === 'an' ? '✓' : st === 'teil' ? '–' : '')));
+  const arrow = (open, label, onclick) => h('button', { class: 'arrow', 'aria-expanded': String(open), onclick }, h('span', { 'aria-hidden': 'true' }, open ? '▾' : '▸'), label);
+
+  function render() {
+    const focus = document.activeElement?.dataset?.key;
+    const cols = data.columns;
+    const anyFach = cols.some((c) => c.fach);
+    const soft = (s) => s.replace(/\//g, '/\u200b'); // Umbruch nach „/“
+    const colHead = (c, span) => h('th', { scope: 'col', rowspan: span, class: c.fach ? 'sub' : null },
+      data.readOnly ? soft(c.title) : h('button', { title: 'Spalte bearbeiten', onclick: () => columnForm(c) }, soft(c.title)));
+    const top = [];
+    for (let i = 0; i < cols.length; ) {
+      if (!cols[i].fach) { top.push(colHead(cols[i], anyFach ? 2 : 1)); i++; continue; }
+      let n = 1;
+      while (cols[i + n]?.fach === cols[i].fach) n++;
+      top.push(h('th', { scope: 'colgroup', colspan: n }, cols[i].fach));
+      i += n;
+    }
+    const rows = [];
+    for (const g of data.groups) {
+      const chosen = g.topics.filter((t) => cols.some((c) => state(t, c.id)));
+      const key = `${cls.id}:${g.key}`;
+      const open = opened.has(key) || (!closed.has(key) && (g.own || chosen.length > 0));
+      rows.push(h('tr', { class: 'grp' }, h('th', { colspan: cols.length + 1 }, arrow(open, h('span', {}, g.title, h('small', {}, `liegt in ${g.dir} · ${chosen.length} von ${plural(g.topics.length, 'Thema', 'Themen')} angekreuzt`)), () => {
+        opened.delete(key); closed.delete(key);
+        (open ? closed : opened).add(key);
+        render();
+      }))));
+      if (!open) continue;
+      for (const t of g.topics) {
+        const tKey = `${cls.id}:${t.src}`;
+        const tOpen = opened.has(tKey);
+        const was = t.files.length ? t.files.map((f) => (f.pick === 'erben' ? t.pick : f.pick)) : [t.pick];
+        const is = t.files.length ? t.files.map((f) => fileCol(t, f)) : [topicPick(t)];
+        const changed = was.some((x, i) => x !== is[i]);
+        const cl = !changed ? '' : is.every((x) => x === null) ? 'del' : 'add';
+        const sheets = t.files.filter((f) => !f.download).length;
+        const info = [sheets ? plural(sheets, 'Blatt', 'Blätter') : null, t.files.length > sheets ? plural(t.files.length - sheets, 'Datei', 'Dateien') : null].filter(Boolean).join(', ');
+        const name = h('span', {}, t.title, h('small', {}, info), t.neu ? h('span', { class: 'badge neu' }, 'neu') : null);
+        rows.push(h('tr', { class: cl }, h('th', { scope: 'row' }, t.files.length ? arrow(tOpen, name, () => { tOpen ? opened.delete(tKey) : opened.add(tKey); render(); }) : h('span', { class: 'arrow' }, name)),
+          cols.map((c) => { const st = state(t, c.id); return box(`${t.src}|${c.id}`, st, `${t.title}: ${c.title}`, () => { setTopic(t, st === 'an' ? null : c.id); changedNow(); }); })));
+        if (tOpen) for (const f of t.files) rows.push(h('tr', { class: 'file' }, h('th', { scope: 'row' }, f.title, f.download ? h('small', {}, 'Download') : null),
+          cols.map((c) => { const on = fileCol(t, f) === c.id; return box(`${f.src}|${c.id}`, on ? 'an' : '', `${f.title}: ${c.title}`, () => { setFile(t, f, on ? null : c.id); changedNow(); }); })));
+      }
+    }
+    table.replaceChildren(
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col', rowspan: anyFach ? 2 : 1, class: 'first' }, 'Thema'), top), anyFach ? h('tr', {}, cols.filter((c) => c.fach).map((c) => colHead(c, 1))) : null),
+      h('tbody', {}, rows));
+    if (focus) table.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  }
+
+  // ---------- Vorschau und Speichern ----------
+  let timer;
+  let asked = 0;
+  function changedNow() {
+    render();
+    clearTimeout(timer);
+    timer = setTimeout(preview, 250);
+  }
+  const changes = () => Object.fromEntries(draft);
+  async function preview() {
+    const no = ++asked;
+    if (!draft.size) { bar.hidden = true; return; }
+    let p;
+    try { p = await api(`/classes/${cls.id}/themen/vorschau`, { body: { changes: changes() } }); }
+    catch (x) { toast(x.message, true); return; }
+    if (no !== asked) return;
+    const line = (a) => {
+      const n = a.blaetter ? plural(a.blaetter, 'Blatt', 'Blätter') : 'nur Zusatzdateien';
+      const who = plural(a.bearbeitet, 'Schüler hat', 'Schüler haben');
+      if (a.art === 'dazu') return [h('b', {}, `${a.thema} kommt dazu: `), `${n} für ${plural(p.students, 'Schüler', 'Schüler')} in „${a.nach}“.`];
+      if (a.art === 'wechsel') return [h('b', {}, `${a.thema} wechselt: `), `${n} nach „${a.nach}“. Abgaben und Punkte wandern mit.`];
+      return [h('b', {}, `${a.thema} fällt weg: `), `${n}. `, a.bearbeitet ? `${who} schon daran gearbeitet und ${a.bearbeitet === 1 ? 'behält' : 'behalten'} die bearbeiteten Blätter und Punkte.` : 'Noch niemand hat daran gearbeitet.'];
+    };
+    const save = h('button', { class: 'primary', onclick: async () => {
+      save.disabled = drop.disabled = true;
+      save.textContent = 'Speichere …';
+      try {
+        const r = await api(`/classes/${cls.id}/themen`, { method: 'PUT', body: { changes: changes() } });
+        draft.clear();
+        toast(!r.fertig ? 'Gespeichert. Die Blätter werden noch verteilt.' : r.fehler ? 'Gespeichert. Beim Abgleich gab es Fehler, siehe Reiter „Material“.' : 'Gespeichert und verteilt.', !!r.fehler);
+        reload();
+      } catch (x) {
+        toast(x.message, true);
+        save.disabled = drop.disabled = false;
+        save.textContent = 'Speichern';
+      }
+    } }, 'Speichern');
+    const drop = h('button', { onclick: () => { draft.clear(); bar.hidden = true; asked++; render(); } }, 'Verwerfen');
+    bar.replaceChildren(h('div', {}, h('b', {}, `Noch nicht gespeichert: ${plural(p.aenderungen.length, 'Änderung', 'Änderungen')}`), h('ul', {}, p.aenderungen.map((a) => h('li', {}, line(a))))), h('div', { class: 'row' }, drop, save));
+    bar.hidden = false;
+  }
+
+  // ---------- Spalten ----------
+  const refresh = async () => { data = await api(`/classes/${cls.id}/themen`); render(); };
+  function columnForm(col = null) {
+    const title = h('input', { value: col?.title || '', placeholder: 'z. B. Mathematik oder LF5 …', required: true, maxlength: 80 });
+    const fach = h('input', { value: col?.fach || '', placeholder: 'z. B. Anwendungsentwicklung', maxlength: 80 });
+    const close = () => form.replaceChildren();
+    const act = async (fn, msg) => { try { await fn(); close(); toast(msg); await refresh(); } catch (x) { toast(x.message, true); } };
+    const field = (label, inp) => h('label', { style: 'flex:1;min-width:14rem' }, label, inp);
+    form.replaceChildren(h('form', { class: 'card topics-form', onsubmit: (e) => {
+      e.preventDefault();
+      act(() => api(`/classes/${cls.id}/themen/spalten${col ? `/${col.id}` : ''}`, { method: col ? 'PUT' : 'POST', body: { title: title.value, fach: fach.value } }), 'Spalte gespeichert.');
+    } },
+    h('div', { class: 'row', style: 'align-items:flex-end' }, field('Fach oder Lernfeld', title), field('Überschrift darüber (kann leer bleiben)', fach),
+      h('button', { class: 'primary' }, 'Speichern'), h('button', { type: 'button', onclick: close }, 'Abbrechen'),
+      col?.custom && !col.used ? h('button', { type: 'button', class: 'danger', onclick: () => act(() => api(`/classes/${cls.id}/themen/spalten/${col.id}`, { method: 'DELETE' }), 'Spalte gelöscht.') }, 'Löschen') : null),
+    col && !col.custom ? h('p', { class: 'muted small', style: 'margin-bottom:0' }, `Im Lernportfolio heißt der Ordner weiter „${col.folder}“, wie im Material.`) : null));
+    title.focus();
+  }
+
+  // ---------- Kreuze einer anderen Klasse ----------
+  async function takeOver(id) {
+    const from = await api(`/classes/${id}/themen`);
+    const map = new Map();
+    const find = (c) => data.columns.find((x) => x.folder === c.folder) || data.columns.find((x) => x.title === c.title) || (lf(c.folder) && data.columns.find((x) => lf(x.folder) === lf(c.folder)));
+    const used = new Set(from.groups.flatMap((g) => g.topics).flatMap((t) => [t.pick, ...t.files.map((f) => f.pick)]));
+    for (const c of from.columns.filter((x) => used.has(x.id))) {
+      if (!find(c)) {
+        await api(`/classes/${cls.id}/themen/spalten`, { body: { title: c.title, fach: c.fach } });
+        data = await api(`/classes/${cls.id}/themen`);
+      }
+      map.set(c.id, find(c).id);
+    }
+    const other = new Map(from.groups.flatMap((g) => g.topics).map((t) => [t.src, t]));
+    const conv = (v) => (typeof v === 'number' ? map.get(v) : v);
+    for (const t of topics()) {
+      const o = other.get(t.src);
+      if (!o) continue;
+      set(t, t.pick, conv(o.pick));
+      for (const f of t.files) set(f, f.pick, conv(o.files.find((x) => x.src === f.src)?.pick ?? null));
+    }
+    changedNow();
+    if (!draft.size) toast('Die Kreuze sind schon gleich.');
+  }
+  const pick = h('select', { 'aria-label': 'Kreuze übernehmen von einer anderen Klasse', onchange: async () => {
+    const id = pick.value;
+    pick.value = '';
+    try { await takeOver(id); } catch (x) { toast(x.message, true); }
+  } }, h('option', { value: '' }, 'Kreuze übernehmen von …'), data.others.map((c) => h('option', { value: c.id }, c.name)));
+
+  const waiting = data.groups.filter((g) => g.own).flatMap((g) => g.topics).filter((t) => t.neu).length;
+  render();
+  if (draft.size) preview();
+  return h('div', { class: 'topics-page' },
+    h('div', { class: 'row', style: 'margin-bottom:.75rem' },
+      h('p', { class: 'muted', style: 'flex:1;min-width:16rem;margin:0' }, 'Ein Kreuz gibt der Klasse das Thema mit Blättern, Lernkarten, Vokabeln und Aufträgen. Themen ohne Kreuz bekommt sie nicht. Über den Pfeil lassen sich einzelne Blätter weglassen.'),
+      data.others.length && !data.readOnly ? pick : null,
+      data.readOnly ? null : h('button', { onclick: () => columnForm() }, '+ Fach oder Lernfeld')),
+    waiting && !data.readOnly ? h('div', { class: 'banner info', style: 'margin-bottom:.75rem;border-radius:6px' }, `${plural(waiting, 'neues Thema wartet', 'neue Themen warten')} auf dein Kreuz. `,
+      h('button', { onclick: async () => { try { await api(`/classes/${cls.id}/themen`, { method: 'PUT', body: { changes: {} } }); reload(); } catch (x) { toast(x.message, true); } } }, 'Als gesehen markieren')) : null,
+    form,
+    data.groups.length ? h('div', { class: 'matrix-wrap topics-wrap' }, table) : h('p', { class: 'muted' }, 'Im Material liegen noch keine Themen.'),
+    bar);
+}
