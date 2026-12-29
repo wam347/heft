@@ -72,20 +72,23 @@ function isTeacherFolder(folder) {
 
 // Anzeigename: reine Ordnungsnummern ("01_", "02 ") weg, Kapitelnummern wie "2.4" oder "2.4.3_" bleiben stehen
 function displayTitle(name) {
-  name = String(name).replace(/^_+/, ''); // „_“ vorne (nicht in der Übersicht) gehört nicht zum Titel
-  const m = /^(\d+(?:\.\d+)+)[\s_.-]*(.*)$/.exec(name);
+  // „_“ vorne (nicht in der Übersicht) und „TAI11_LF3_“ (gilt nicht für jede Klasse) gehören nicht zum Titel
+  name = String(name).replace(/^_+/, '').replace(/^[A-Z]{2,4}\d{2}[a-z]?_LF\d+_(?:\d+M_)?(?=.)/i, '');
+  const m = /^(\d+(?:\.\d+)+(?:[a-z](?![\p{L}\d]))?)[\s_.-]*(.*)$/u.exec(name);
   if (m) return `${m[1]} ${stripNumber(m[2] || '') || ''}`.trim();
   return stripNumber(name);
 }
 const folderTitle = displayTitle;
 
-function sectionTitle(folder) {
+// head: Name des Lernfelds in dieser Klasse (Spalte im Reiter „Themen“), sonst der oberste Ordner
+function sectionTitle(folder, head = null) {
   if (folder === '') return 'Allgemein';
   if (isTeacherFolder(folder)) {
-    const rest = folder.split('/').filter((p) => !verweis.isTeacherPart(p)).map(folderTitle);
+    const own = head && !verweis.isTeacherPart(folder.split('/')[0]);
+    const rest = folder.split('/').filter((p) => !verweis.isTeacherPart(p)).map((p, i) => (own && i === 0 ? head : folderTitle(p)));
     return ['Lehrerbereich', ...rest].join(' › ');
   }
-  return folder.split('/').map(folderTitle).join(' › ');
+  return folder.split('/').map((p, i) => (head && i === 0 ? head : folderTitle(p))).join(' › ');
 }
 
 // Token ohne Benutzernamen (https://TOKEN@github.com/…) → https://x-access-token:TOKEN@github.com/…
@@ -164,10 +167,11 @@ async function pageSizes(pdfBuf) {
   });
 }
 
-function ensureSection(classId, folder) {
+// label: derselbe Ordner mit den Nummern dieser Klasse, bestimmt Titel und Reihenfolge
+function ensureSection(classId, folder, label = folder, head = null) {
   let sec = db.prepare('SELECT * FROM sections WHERE class_id = ? AND folder = ?').get(classId, folder);
   const area = isTeacherFolder(folder) ? 'lehrer' : require('./exams').isExamFolder(folder) ? 'pruefung' : 'bibliothek';
-  const title = sectionTitle(folder);
+  const title = sectionTitle(label, head);
   if (sec && sec.area !== area && sec.area !== 'eigene') {
     db.prepare('UPDATE sections SET area = ? WHERE id = ?').run(area, sec.id);
     sec.area = area;
@@ -176,10 +180,14 @@ function ensureSection(classId, folder) {
     db.prepare('UPDATE sections SET title = ? WHERE id = ?').run(title, sec.id);
     sec.title = title;
   }
+  if (sec && sec.sort !== label && sec.area !== 'eigene') {
+    db.prepare('UPDATE sections SET sort = ? WHERE id = ?').run(label, sec.id);
+    sec.sort = label;
+  }
   if (!sec) {
     const id = db
       .prepare('INSERT INTO sections (class_id, folder, title, area, sort) VALUES (?, ?, ?, ?, ?)')
-      .run(classId, folder, title, area, folder).lastInsertRowid;
+      .run(classId, folder, title, area, label).lastInsertRowid;
     sec = db.prepare('SELECT * FROM sections WHERE id = ?').get(id);
   }
   return sec;
@@ -255,15 +263,21 @@ function parseWebapp(text) {
   return meta;
 }
 
-async function importFile(cls, section, fullPath, relPath, commit, asDownload = false) {
+// Titel und Reihenfolge eines vorhandenen Blatts nachziehen (Nummer dieser Klasse), ohne neue Version
+function setLabel(sheet, title, sort) {
+  if (sheet.title !== title || sheet.sort !== sort) db.prepare('UPDATE sheets SET title = ?, sort = ? WHERE id = ?').run(title, sort, sheet.id);
+}
+
+// label: Dateiname mit der Nummer dieser Klasse; die Datei selbst heißt weiter wie im Material
+async function importFile(cls, section, fullPath, relPath, commit, asDownload = false, label = path.basename(fullPath)) {
   const buf = fs.readFileSync(fullPath);
   const name = path.basename(fullPath);
   const ext = path.extname(name).toLowerCase();
-  if (asDownload) return importDownload(cls, section, buf, name, ext, relPath, commit);
+  if (asDownload) return importDownload(cls, section, buf, name, ext, relPath, commit, label);
   // Bei PowerPoint zählt auch die Version der Lösungserkennung: wird sie verbessert, werden die Blätter neu eingelesen.
   const EXTRACTOR = ext === '.pptx' ? `${cfg.LOESUNGSFARBE}:5` : HTML_EXT.includes(ext) ? 'html:2' : '';
   const hash = crypto.createHash('sha256').update(buf).update(EXTRACTOR).digest('hex');
-  const base = name.slice(0, name.length - ext.length);
+  const base = label.slice(0, label.length - ext.length);
   const cards = require('./cards');
   const vocab = require('./vocab');
   const kind = ext === '.webapp' ? 'webapp' : cards.isCardFile(name) ? 'karten' : vocab.isVocabFile(name) ? 'vokabeln' : 'pdf';
@@ -276,7 +290,7 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
     const due = section.area === 'bibliothek' && (kind === 'pdf' || kind === 'webapp') ? db.schoolYearEnd() : null;
     const id = db
       .prepare('INSERT INTO sheets (class_id, section_id, kind, path, title, sort, unlisted, due_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(cls.id, section.id, kind, relPath, displayTitle(base), name, unlisted, due).lastInsertRowid;
+      .run(cls.id, section.id, kind, relPath, displayTitle(base), label, unlisted, due).lastInsertRowid;
     sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(id);
   } else if (sheet.removed) {
     db.prepare('UPDATE sheets SET removed = 0 WHERE id = ?').run(sheet.id);
@@ -286,7 +300,7 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
     ? db.prepare('SELECT * FROM versions WHERE id = ?').get(sheet.current_version_id)
     : null;
   if (current && current.hash === hash) {
-    if (kind !== 'webapp' && sheet.title !== displayTitle(base)) db.prepare('UPDATE sheets SET title = ? WHERE id = ?').run(displayTitle(base), sheet.id);
+    setLabel(sheet, kind === 'webapp' ? sheet.title : displayTitle(base), label);
     // Abschnitt kann sich ändern, ohne dass die Datei sich ändert (z. B. Lösungsdatei → Lehrerbereich)
     if (sheet.section_id !== section.id) db.prepare('UPDATE sheets SET section_id = ? WHERE id = ?').run(section.id, sheet.id);
     return { changed: false, sheetId: sheet.id };
@@ -375,9 +389,10 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
   const versionId = db
     .prepare('INSERT INTO versions (sheet_id, hash, git_commit, pdf_file, pages_json, fields_json, meta_json) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run(sheet.id, hash, commit, pdfFile, JSON.stringify(pages), JSON.stringify(fields), JSON.stringify(meta)).lastInsertRowid;
-  db.prepare('UPDATE sheets SET current_version_id = ?, title = ?, section_id = ?, kind = ? WHERE id = ?').run(
+  db.prepare('UPDATE sheets SET current_version_id = ?, title = ?, sort = ?, section_id = ?, kind = ? WHERE id = ?').run(
     versionId,
     title,
+    label,
     section.id,
     kind,
     sheet.id
@@ -387,21 +402,26 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
 }
 
 // Datei zum Herunterladen (Packet-Tracer-Übung, ZIP, Vorlage …)
-function importDownload(cls, section, buf, name, ext, relPath, commit) {
+function importDownload(cls, section, buf, name, ext, relPath, commit, label = name) {
   const hash = crypto.createHash('sha256').update(buf).digest('hex');
   const base = name.slice(0, name.length - ext.length);
+  const title = displayTitle(label.slice(0, label.length - ext.length));
   let sheet = db.prepare('SELECT * FROM sheets WHERE path = ?').get(relPath);
   if (!sheet) {
     const id = db
       .prepare("INSERT INTO sheets (class_id, section_id, kind, path, title, sort) VALUES (?, ?, 'file', ?, ?, ?)")
-      .run(cls.id, section.id, relPath, displayTitle(base), name).lastInsertRowid;
+      .run(cls.id, section.id, relPath, title, label).lastInsertRowid;
     sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(id);
   } else if (sheet.removed) {
     db.prepare('UPDATE sheets SET removed = 0 WHERE id = ?').run(sheet.id);
   }
   const current = sheet.current_version_id ? db.prepare('SELECT * FROM versions WHERE id = ?').get(sheet.current_version_id) : null;
   const dlName = `${displayTitle(base).trim() || base}${ext}`;
-  if (current && current.hash === hash && sheet.kind === 'file' && JSON.parse(current.meta_json || '{}').name === dlName) return { changed: false, sheetId: sheet.id };
+  if (current && current.hash === hash && sheet.kind === 'file' && JSON.parse(current.meta_json || '{}').name === dlName) {
+    setLabel(sheet, title, label);
+    if (sheet.section_id !== section.id) db.prepare('UPDATE sheets SET section_id = ? WHERE id = ?').run(section.id, sheet.id);
+    return { changed: false, sheetId: sheet.id };
+  }
   const stored = `${hash.slice(0, 40)}${ext.replace(/[^.\w-]/g, '')}`;
   const target = path.join(cfg.FILE_DIR, stored);
   if (!fs.existsSync(target)) fs.writeFileSync(target, buf);
@@ -410,7 +430,7 @@ function importDownload(cls, section, buf, name, ext, relPath, commit) {
   const versionId = db
     .prepare("INSERT INTO versions (sheet_id, hash, git_commit, pdf_file, pages_json, fields_json, meta_json) VALUES (?, ?, ?, ?, '[]', '[]', ?)")
     .run(sheet.id, hash, commit, stored, JSON.stringify(meta)).lastInsertRowid;
-  db.prepare("UPDATE sheets SET current_version_id = ?, title = ?, section_id = ?, kind = 'file' WHERE id = ?").run(versionId, displayTitle(base), section.id, sheet.id);
+  db.prepare("UPDATE sheets SET current_version_id = ?, title = ?, sort = ?, section_id = ?, kind = 'file' WHERE id = ?").run(versionId, title, label, section.id, sheet.id);
   log('info', `${current ? 'Neue Version' : 'Neu'}: ${relPath} (Download, ${Math.max(1, Math.round(buf.length / 1024))} KB)`);
   return { changed: true, sheetId: sheet.id };
 }
@@ -485,7 +505,7 @@ async function syncAll() {
     }
 
     async function importEntries(cls, entries) {
-      for (const { folder, file, full, src, relPath: wanted } of entries) {
+      for (const { folder, file, full, src, relPath: wanted, label } of entries) {
         if (IGNORE_FILES.test(file)) continue;
         usedDirs.add(src.split('/')[0]);
         const asDownload = isDownload(folder, file);
@@ -499,7 +519,7 @@ async function syncAll() {
         // Aufträge („_Auftrag ….txt“): Tickets für den Reiter Unterricht, kein Blatt
         if (jobs.isJobFile(file)) {
           try {
-            const r = jobs.importTemplate(cls, folder, relPath, file, fs.readFileSync(full));
+            const r = jobs.importTemplate(cls, folder, relPath, file, fs.readFileSync(full), label?.renumber);
             if (r.changed) {
               r.isNew ? summary.neu++ : summary.aktualisiert++;
               log('info', `${r.isNew ? 'Neu' : 'Neue Version'}: ${relPath} (Auftrag, ${r.tickets} ${r.tickets === 1 ? 'Ticket' : 'Tickets'})`);
@@ -514,9 +534,10 @@ async function syncAll() {
         try {
           // Lösungsdateien landen automatisch im Lehrerbereich desselben Ordners
           const secFolder = isSolutionFile(file) && !isTeacherFolder(folder) ? [folder, '_Lehrer'].filter(Boolean).join('/') : folder;
-          const section = ensureSection(cls.id, secFolder);
+          const secLabel = label && (secFolder === folder ? label.folder : [label.folder, '_Lehrer'].filter(Boolean).join('/'));
+          const section = ensureSection(cls.id, secFolder, secLabel || secFolder, label?.head);
           const existed = db.prepare('SELECT 1 FROM sheets WHERE path = ? AND current_version_id IS NOT NULL').get(relPath);
-          const r = await importFile(cls, section, full, relPath, summary.commit, asDownload);
+          const r = await importFile(cls, section, full, relPath, summary.commit, asDownload, label?.file);
           db.prepare('UPDATE sheets SET src = ? WHERE id = ? AND src IS NOT ?').run(src, r.sheetId, src);
           if (r.changed) existed ? summary.aktualisiert++ : summary.neu++;
           const created = distributeSheet(r.sheetId);

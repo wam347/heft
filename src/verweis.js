@@ -35,7 +35,11 @@ function parseVerweis(text) {
 }
 
 // Kapitelnummer vorne im Namen, auch nach „_“, „_Auftrag “, „_Lernkarten “, „_Wortspeicher “
-const numberOf = (name) => /^_?(?:[a-zäöüß]+[\s_-]+)?(\d+(?:\.\d+)*[a-z]?)(?![\da-zäöüß])/.exec(nfc(name).toLowerCase())?.[1] || null;
+// oder nach Klasse und Lernfeld („TAI11_LF3_3.3.4_AB …“)
+const NUMBER = /^(_*(?:[a-z]{2,4}\d{2}[a-z]?_LF\d+_)?(?:[a-zäöüß]+[\s_-]+)?)(\d+(?:\.\d+)*[a-z]?)(?![\da-zäöüß])/i;
+const numberOf = (name) => NUMBER.exec(nfc(name))?.[2].toLowerCase() || null;
+// Nummer im Namen ersetzen; fn(Nummer) → neue Nummer oder null (bleibt)
+const renumber = (name, fn) => nfc(name).replace(NUMBER, (m, before, no) => before + (fn(no.toLowerCase()) || no));
 
 // Passt eine Angabe auf den Pfad (relativ zur Quelle)? „2.4“ trifft 2.4, 2.4.3 und 2.4.6a, nicht 2.40.
 function matches(pattern, rel) {
@@ -162,4 +166,4 @@ function ownFiles(root, base, want) {
   return [...out.values()];
 }
 
-module.exports = { ownFiles, isTeacherPart, isStaffDir, isExtraDir, withoutExtra, numberOf, findDir, collect, parseVerweis, matches, isVerweisFile, listDir };
+module.exports = { ownFiles, isTeacherPart, isStaffDir, isExtraDir, withoutExtra, numberOf, renumber, findDir, collect, parseVerweis, matches, isVerweisFile, listDir };

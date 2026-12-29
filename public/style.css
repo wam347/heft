@@ -927,6 +927,11 @@ table.topics .badge { margin-left: .5rem; }
 table.topics .arrow { display: flex; gap: .4rem; align-items: baseline; width: 100%; padding: .45rem .6rem; border: 0; border-radius: 0; background: none; text-align: left; font: inherit; color: inherit; }
 table.topics span.arrow { padding-left: 1.8rem; }
 table.topics .grp th { background: var(--bg); font-weight: 700; }
+table.topics .withnum { display: flex; align-items: center; }
+table.topics .withnum .arrow, table.topics .withnum > span { flex: 1; min-width: 0; }
+table.topics input.num { width: 4.6rem; min-height: 0; margin: .2rem 0 .2rem .5rem; padding: .2rem .35rem; font: inherit; font-size: .88rem; text-align: right; }
+table.topics input.num::placeholder { color: var(--quiet); opacity: 1; }
+table.topics .file input.num { margin-left: 0; margin-right: .5rem; }
 table.topics .file th { padding: .35rem .6rem .35rem 2.6rem; color: var(--quiet); }
 table.topics tr.add th, table.topics tr.add td { background: #e2f5e7; }
 table.topics tr.del th, table.topics tr.del td { background: var(--begonnen); }

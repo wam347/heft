@@ -33,7 +33,7 @@ function jobTree(h, classId, items) {
     }
     n.items.push(it);
   }
-  const cmp = (a, b) => a.key.localeCompare(b.key, 'de', { numeric: true, sensitivity: 'base' });
+  const cmp = (a, b) => a.title.localeCompare(b.title, 'de', { numeric: true, sensitivity: 'base' });
   const count = (n) => n.items.length + [...n.children.values()].reduce((s, c) => s + count(c), 0);
   const list = (n) => (n.items.length ? h('ul', { class: 'sheet-list' }, n.items.map((i) => i.node)) : null);
   const draw = (n, depth) => {

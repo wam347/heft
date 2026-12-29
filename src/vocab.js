@@ -67,16 +67,16 @@ function teacherList(classId, user) {
   const teacher = auth.teachesClass(user, classId);
   const rows = db
     .prepare(
-      `SELECT s.id, s.title, s.sort, sec.folder, sec.title AS section, sec.area, v.meta_json
+      `SELECT s.id, s.title, s.path, s.sort, sec.folder, sec.sort AS secSort, sec.title AS section, sec.area, v.meta_json
        FROM sheets s JOIN sections sec ON sec.id = s.section_id JOIN versions v ON v.id = s.current_version_id
        WHERE s.class_id = ? AND s.kind = 'vokabeln' AND s.removed = 0 AND ${teacher ? rollen.sichtSql(user) : "sec.area = 'bibliothek'"}`
     )
     .all(classId)
-    .sort((a, b) => natural(a.folder, b.folder) || natural(a.sort.replace(/^_+/, ''), b.sort.replace(/^_+/, '')));
+    .sort((a, b) => natural(a.secSort, b.secSort) || natural(a.sort.replace(/^_+/, ''), b.sort.replace(/^_+/, '')));
   const out = [];
   for (const r of rows) {
     const list = JSON.parse(r.meta_json || '{}').entries || [];
-    const folder = subChapter(r.folder, r.title);
+    const folder = subChapter(r.folder, r.path);
     list.forEach((e, i) => out.push({ id: `s${r.id}-${i}`, ...Object.fromEntries(FIELDS.map((f) => [f, e[f] || ''])), folder, source: r.title }));
   }
   return out;
@@ -85,38 +85,51 @@ const teacherRev = (classId) =>
   db.prepare("SELECT group_concat(current_version_id || ':' || removed) r FROM sheets WHERE class_id = ? AND kind = 'vokabeln'").get(classId)?.r || '';
 
 // Lernfelder/Kapitel der Klasse zum Filtern: Ordner aus dem Material (LF › 3.4) und darunter die Unterkapitel aus den
-// Dateinamen (3.4.1 …) – drei Ebenen reichen. Ein Unterkapitel heißt intern „<Ordner>/#3.4.1“.
+// Dateinamen (3.4.1 …) – drei Ebenen reichen. Ein Unterkapitel heißt intern „<Ordner>/#3.4.1“, immer mit der Nummer aus
+// dem Dateinamen: So behalten Einträge ihr Kapitel, wenn die Klasse eine eigene Nummer bekommt.
 const MAX_DEPTH = 2;
 const CHAPTER = /^(\d+\.\d+\.\d+)(?:\s+(.*))?$/;
-function subChapter(folder, title) {
-  const m = CHAPTER.exec(String(title || '').trim());
-  if (!m || !folder || folder.split('/').length > MAX_DEPTH) return folder || '';
-  return `${folder}/#${m[1]}`;
+function fileChapter(sheetPath) {
+  const file = String(sheetPath || '').replace(/ → [^/]+$/, '').split('/').pop().replace(/\.[^.]+$/, '');
+  return CHAPTER.exec(require('./sync').displayTitle(file).trim())?.[1] || null;
+}
+function subChapter(folder, sheetPath) {
+  const no = fileChapter(sheetPath);
+  if (!no || !folder || folder.split('/').length > MAX_DEPTH) return folder || '';
+  return `${folder}/#${no}`;
 }
 function foldersOf(classId) {
   const map = new Map();
-  const secs = db.prepare("SELECT id, folder, title FROM sections WHERE class_id = ? AND area = 'bibliothek'").all(classId);
+  const secs = db.prepare("SELECT id, folder, title, sort FROM sections WHERE class_id = ? AND area = 'bibliothek'").all(classId);
   for (const sec of secs) {
     if (!sec.folder) continue;
     const parts = sec.folder.split('/');
     const titles = sec.title.split(' › ');
+    const sorts = String(sec.sort || sec.folder).split('/');
     parts.slice(0, MAX_DEPTH + 1).forEach((_, k) => {
       const f = parts.slice(0, k + 1).join('/');
-      if (!map.has(f)) map.set(f, { folder: f, title: titles[k] || parts[k], depth: k });
+      if (!map.has(f)) map.set(f, { folder: f, title: titles[k] || parts[k], depth: k, sort: sorts.slice(0, k + 1).join('/') });
     });
     if (parts.length > MAX_DEPTH) continue;
     // Unterkapitel aus den Titeln der Blätter und Dateien im Ordner; Name = Nummer + erstes Arbeitsblatt
-    const sheets = db.prepare("SELECT title, kind FROM sheets WHERE section_id = ? AND removed = 0 ORDER BY CASE kind WHEN 'pdf' THEN 0 ELSE 1 END, sort").all(sec.id);
+    const sheets = db.prepare("SELECT title, path, kind FROM sheets WHERE section_id = ? AND removed = 0 ORDER BY CASE kind WHEN 'pdf' THEN 0 ELSE 1 END, sort").all(sec.id);
     for (const sh of sheets) {
-      const m = CHAPTER.exec(String(sh.title).trim());
-      if (!m) continue;
-      const f = `${sec.folder}/#${m[1]}`;
+      const no = fileChapter(sh.path);
+      if (!no) continue;
+      const m = /^(\d+(?:\.\d+)+[a-z]?)(?:\s+(.*))?$/.exec(String(sh.title).trim()) || [null, no, sh.title];
+      const f = `${sec.folder}/#${no}`;
       if (map.has(f)) continue;
       const name = String(m[2] || '').replace(/^(AB|Arbeitsblatt|Info|Infoblatt|Vokabeln|Wortspeicher|Glossar|Lernkarten)\b\s*/i, '').trim();
-      map.set(f, { folder: f, title: name ? `${m[1]} ${name}` : m[1], depth: parts.length });
+      map.set(f, { folder: f, title: name ? `${m[1]} ${name}` : m[1], depth: parts.length, sort: `${sorts.join('/')}/${m[1]}` });
     }
   }
-  return [...map.values()].sort((a, b) => natural(a.folder.replace('/#', '/'), b.folder.replace('/#', '/')));
+  // Ebene für Ebene vergleichen, damit ein Kapitel direkt über seinen Unterkapiteln steht
+  const cmp = (a, b) => {
+    const [x, y] = [a.sort.split('/'), b.sort.split('/')];
+    for (let i = 0; i < Math.min(x.length, y.length); i++) if (natural(x[i], y[i])) return natural(x[i], y[i]);
+    return x.length - y.length;
+  };
+  return [...map.values()].sort(cmp).map(({ sort, ...f }) => f);
 }
 const NONE = '#ohne'; // Einträge ohne Kapitel
 const inFolder = (entry, folder) => (folder === NONE ? !entry.folder : false) || !folder || entry.folder === folder || String(entry.folder || '').startsWith(`${folder}/`);
@@ -295,12 +308,12 @@ function register(api) {
       if (m) {
         const sid = Number(m[1]);
         if (!sheetCache.has(sid)) {
-          const s = db.prepare("SELECT s.class_id, s.title, sec.folder, sec.area, v.meta_json FROM sheets s JOIN sections sec ON sec.id = s.section_id JOIN versions v ON v.id = s.current_version_id WHERE s.id = ? AND s.kind = 'vokabeln' AND s.removed = 0").get(sid);
+          const s = db.prepare("SELECT s.class_id, s.title, s.path, sec.folder, sec.area, v.meta_json FROM sheets s JOIN sections sec ON sec.id = s.section_id JOIN versions v ON v.id = s.current_version_id WHERE s.id = ? AND s.kind = 'vokabeln' AND s.removed = 0").get(sid);
           sheetCache.set(sid, s || null);
         }
         const s = sheetCache.get(sid);
         const e = s && (JSON.parse(s.meta_json || '{}').entries || [])[Number(m[2])];
-        return e ? { ...e, sheetId: sid, class_id: s.class_id, folder: subChapter(s.folder, s.title), area: s.area, owner_id: null, fromTeacher: true } : null;
+        return e ? { ...e, sheetId: sid, class_id: s.class_id, folder: subChapter(s.folder, s.path), area: s.area, owner_id: null, fromTeacher: true } : null;
       }
       return db.prepare('SELECT * FROM vocab WHERE id = ?').get(Number(id));
     };

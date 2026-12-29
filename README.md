@@ -205,6 +205,14 @@ TAI11/                            ← Ordnername = Klassenname im Heft
     mit derselben Kapitelnummer gehen mit.
   - **Erster Start:** Der bisherige Stand (Klassenordner und `_Verweis.txt`) wird je Klasse einmal als Kreuze übernommen.
     Danach gelten nur noch die Kreuze, auch wenn sich `_Verweis.txt` ändert.
+  - **Nummer je Klasse:** Vor jedem angekreuzten Thema und Blatt steht ein Feld für die Nummer in dieser Klasse. Leer gilt die
+    graue Nummer: beim Blatt die vom Thema abgeleitete, sonst die aus dem Material. Aus `2.4` → `4.3` wird bei `2.4.2` die `4.3.2`, auch bei
+    Lernkarten, Wortspeicher, Auftrag und Präsentation. Die Reihenfolge im Lernportfolio folgt dieser Nummer. Dateien und Ordner
+    heißen weiter wie im Material, Abgaben, Punkte und Versionen ändern sich nicht. Die Nummer im Dateinamen verbindet die Dateien
+    eines Blatts und muss deshalb innerhalb eines Themas einheitlich bleiben.
+  - **Lernfelder umbenennen:** Klick auf die Spalte. Der neue Name steht danach auch im Lernportfolio, in Excel und im Lernstand.
+  - **Unterrichtsverteilungsplan:** Lernfelder und Nummern aus `src/plaene.js` werden je Klasse (IT10, TAI11, TAI12) genau einmal
+    eingetragen. In TAI11 ziehen dabei Kreuze ins Lernfeld laut Plan um. Danach gilt nur, was in der Tabelle steht.
   - **Neues Blatt** in einem angekreuzten Thema: kommt von selbst. **Neues Thema:** wartet auf ein Kreuz, der Reiter zeigt „neu“
     (in Klassenordnern der Klasse und in Fächern, aus denen sie schon etwas hat).
   - **Kreuz entfernt:** Unbearbeitete Blätter verschwinden. Wer schon gearbeitet hat, behält Blatt und Punkte, auch in Excel,

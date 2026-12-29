@@ -66,6 +66,8 @@ const step = (t) => console.log('✓', t);
   });
   const T = mkClass('TAI11');
   const I = mkClass('IT10A');
+  // Plan der Schule (nummern-test.js) hier ohne Wirkung
+  for (const c of [T, I]) db.prepare("INSERT INTO topic_offered (class_id, fach) VALUES (?, 'plan-2026')").run(c);
   const OLD = mkClass('IT10');
   await ok();
   db.prepare("UPDATE copies SET status = 'abgegeben', score = 7, max_score = 10").run();

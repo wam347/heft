@@ -15,6 +15,7 @@ const auth = require('./auth');
 const staff = require('./staff');
 const rollen = require('./rollen');
 const verweis = require('./verweis');
+const { planFor } = require('./plaene');
 const { isExamFolder } = require('./exams');
 
 db.exec(`
@@ -37,6 +38,12 @@ CREATE TABLE IF NOT EXISTS topic_picks (
 CREATE TABLE IF NOT EXISTS topic_known (       -- schon gesehene Themen; alles andere ist „neu“
   class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
   src TEXT NOT NULL,
+  PRIMARY KEY (class_id, src)
+);
+CREATE TABLE IF NOT EXISTS topic_numbers (     -- eigene Nummer der Klasse für ein Thema oder Blatt; ohne Eintrag gilt die im Material
+  class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  src TEXT NOT NULL,
+  number TEXT NOT NULL,
   PRIMARY KEY (class_id, src)
 );
 CREATE TABLE IF NOT EXISTS topic_offered (     -- allgemeinbildende Fächer, die schon einmal als Spalte angelegt wurden
@@ -62,19 +69,6 @@ const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
 const { isTeacherPart } = verweis;
 const lfNumber = (name) => /^(?:\d+[\s_.-]+)?LF\s*(\d+)/i.exec(nfc(name))?.[1] || null;
 const bad = (res, code, msg) => res.status(code).json({ error: msg });
-
-// Spalten der TAI11, wie die Schule sie führt. Ordner im Material mit derselben Lernfeld-Nummer gehören dazu.
-const STANDARD = [
-  { klasse: /^TAI11[a-z]?$/i, spalten: [
-    ['Betriebssysteme', 'LF1 Betriebssysteme und Hardware'],
-    ['Betriebssysteme', 'LF2 Lokale Administration von Betriebssystemen'],
-    ['Netzwerktechnik', 'LF3 Netzwerke planen und realisieren'],
-    ['Computersysteme', 'LF4 Computersysteme bereitstellen'],
-    ['Anwendungsentwicklung', 'LF5 Entwicklung von Anwendungen'],
-    ['Anwendungsentwicklung', 'LF6 Datenbankanwendungen'],
-    ['', 'Mathematik'], ['', 'Deutsch'], ['', 'Englisch'], ['', 'Religion/Ethik'], ['', 'Politik und Gesellschaft'],
-  ] },
-];
 
 const inUse = (cls) => !!cls && !staff.isStaffName(cls.name) && !cls.archived;
 
@@ -170,6 +164,43 @@ function resolveTopic(topic, picks) {
   return out;
 }
 
+// ---------- Nummern je Klasse ----------
+// Die Nummer im Namen der Datei bleibt und verbindet Blatt, Lernkarten, Wortspeicher, Auftrag und Präsentation.
+// Angezeigt wird die Nummer der Klasse: vom Blatt, sonst vom Thema (2.4 → 4.3 macht aus 2.4.2 die 4.3.2), sonst die im Namen.
+const NUMBER_OK = /^\d{1,3}(\.\d{1,3})+[a-z]?$/;
+const numbersOf = (classId) => new Map(db.prepare('SELECT src, number FROM topic_numbers WHERE class_id = ?').all(classId).map((r) => [r.src, r.number]));
+function labeler(topic, numbers) {
+  const base = numbers.get(topic.src) || null;
+  const from = verweis.numberOf(topic.name);
+  const byNumber = new Map();
+  for (const f of topic.files) if (f.sheet && f.number && numbers.has(f.src) && !byNumber.has(f.number)) byNumber.set(f.number, numbers.get(f.src));
+  const viaTopic = (no) => (base && from && no.startsWith(from) && /^(\.|[a-z]?$)/.test(no.slice(from.length)) ? base + no.slice(from.length) : null);
+  const at = (own) => (no) => own || byNumber.get(no) || viaTopic(no);
+  return (f) => {
+    const own = (f.sheet && numbers.get(f.src)) || null;
+    const parts = f.rest.split('/');
+    return {
+      file: own && !f.number ? `${own} ${f.file}` : verweis.renumber(f.file, at(own)),
+      folder: parts.map((p, i) => (!topic.name ? p : i === 0 && base && !from ? `${base} ${p}` : verweis.renumber(p, viaTopic))).join('/'),
+      renumber: (text) => verweis.renumber(text, at(own)),
+    };
+  };
+}
+// changes: { src: Nummer | null (wie im Material) }
+function withNumbers(cls, cat, changes) {
+  const numbers = numbersOf(cls.id);
+  const files = new Set([...cat.topics.values()].flatMap((t) => t.files.filter((f) => f.sheet).map((f) => f.src)));
+  for (const [raw, v] of Object.entries(changes && typeof changes === 'object' ? changes : {})) {
+    const src = nfc(raw);
+    if (!files.has(src) && !cat.topics.get(src)?.name) throw new Error('Das Material hat sich geändert. Bitte die Seite neu laden.');
+    const no = String(v ?? '').replace(/\s+/g, '').toLowerCase();
+    if (!no) numbers.delete(src);
+    else if (NUMBER_OK.test(no)) numbers.set(src, no);
+    else throw new Error(`„${no.slice(0, 20)}“ geht nicht als Nummer. Erlaubt ist zum Beispiel 4.3, 4.3.2 oder 4.3a.`);
+  }
+  return numbers;
+}
+
 // Alles, was die Klasse nach den Kreuzen bekommt; off: Quellen, die da sind, aber nicht angekreuzt
 function plan(cls, cat = catalog(), picks = picksOf(cls.id)) {
   const own = ownDirs(cls);
@@ -177,17 +208,21 @@ function plan(cls, cat = catalog(), picks = picksOf(cls.id)) {
   const main = own[0] || cls.name.replace(/\//g, '-');
   const entries = [];
   const off = new Set();
-  const add = (f, folder) => {
+  const numbers = numbersOf(cls.id);
+  // col: Spalte der Klasse; name: Beschriftung der Datei (Nummern dieser Klasse)
+  const add = (f, folder, col = null, name = null) => {
     const dir = own.includes(f.dir) ? f.dir : main;
     const suffix = norm(dir) === norm(cls.name.replace(/\//g, '-')) ? '' : ` → ${cls.name}`;
-    entries.push({ folder, file: f.file, full: f.full, src: f.src, relPath: [dir, folder, f.file].filter(Boolean).join('/') + suffix });
+    entries.push({ folder, file: f.file, full: f.full, src: f.src, relPath: [dir, folder, f.file].filter(Boolean).join('/') + suffix,
+      label: { file: name?.file || f.file, folder: name ? [col.folder, name.folder].filter(Boolean).join('/') : folder, head: col?.title || null, renumber: name?.renumber } });
   };
   for (const f of cat.root) if (own.includes(f.dir)) add(f, f.folder);
   for (const t of cat.topics.values()) {
+    const name = labeler(t, numbers);
     for (const [f, id] of resolveTopic(t, picks)) {
       // Prüfungen der eigenen Klasse kommen immer; die Lehrkraft startet sie selbst
       if (f.exam && own.includes(f.dir)) add(f, f.folder);
-      else if (cols.has(id)) add(f, [cols.get(id).folder, f.rest].filter(Boolean).join('/'));
+      else if (cols.has(id)) add(f, [cols.get(id).folder, f.rest].filter(Boolean).join('/'), cols.get(id), name(f));
       else off.add(f.src);
     }
   }
@@ -203,7 +238,7 @@ function plan(cls, cat = catalog(), picks = picksOf(cls.id)) {
     // Allgemeinbildendes Fach: auch ohne Kreuz, wenn die Klasse die Spalte hat
     if (!id && isGeneral(f.dir)) id = [...cols.values()].find((c) => fachKey(c.title) === fachKey(f.group.split('/')[1]))?.id;
     if (own.includes(f.dir)) add(f, f.folder);
-    else if (id) add(f, `${cols.get(id).folder}/${f.rest}`);
+    else if (id) add(f, `${cols.get(id).folder}/${f.rest}`, cols.get(id));
     else off.add(f.src);
   }
   // Eigene Dateien zuerst: sie behalten bei gleichem Namen den Pfad
@@ -224,7 +259,7 @@ const folderFor = (title) => title.replace(/[/\\]+/g, '-').replace(/\s+/g, ' ').
 // Spalten anlegen, die es noch nicht gibt: Standard der Klasse und eigene Lernfeld-Ordner im Material
 function ensureColumns(cls, folders) {
   if (!columnsOf(cls.id).length) {
-    for (const [fach, title] of STANDARD.find((s) => s.klasse.test(cls.name.trim()))?.spalten || []) addColumn(cls.id, { fach, title, folder: folderFor(title), custom: 1 });
+    for (const [fach, title] of planFor(cls.name)?.spalten || []) addColumn(cls.id, { fach, title, folder: folderFor(title), custom: 1 });
   }
   const { displayTitle } = require('./sync');
   const present = new Set(folders.map(nfc));
@@ -255,9 +290,56 @@ function ensureGeneral(cls, cat) {
     addColumn(cls.id, { title, folder: folderFor(title), custom: 1, sort: GENERAL_SORT });
   }
 }
+// Unterrichtsverteilungsplan (plaene.js): einmal je Klasse Lernfelder und Nummern eintragen. Eigene Angaben bleiben.
+const PLAN = 'plan-2026';
+function ensurePlan(cls, cat) {
+  const p = planFor(cls.name);
+  if (!p || db.prepare('SELECT 1 FROM topic_offered WHERE class_id = ? AND fach = ?').get(cls.id, PLAN)) return;
+  const groups = Object.entries(p.nummern || {});
+  const topics = [...cat.topics.values()].filter((t) => t.name);
+  if (groups.length && !topics.some((t) => p.nummern[`${t.dir}/${t.lf}`])) return; // Material (noch) nicht da
+  const { displayTitle } = require('./sync');
+  const lfOf = (c) => lfNumber(c.title) || lfNumber(c.folder);
+  if (p.ergaenzen) {
+    const order = [];
+    for (const [fach, title] of p.spalten) {
+      const c = columnsOf(cls.id).find((x) => lfOf(x) === lfNumber(title));
+      if (!c) order.push(addColumn(cls.id, { fach, title, folder: folderFor(title), custom: 1 }).id);
+      else {
+        order.push(c.id);
+        // Nur Namen, die noch vom Ordner im Material stammen
+        if (c.custom || c.fach || c.title !== displayTitle(c.folder)) continue;
+        db.prepare('UPDATE topic_columns SET title = ?, fach = ? WHERE id = ?').run(title, fach, c.id);
+        rollen.renameFach(cls.id, c.title, fach);
+      }
+    }
+    const rest = columnsOf(cls.id).filter((c) => c.sort < GENERAL_SORT && !order.includes(c.id)).map((c) => c.id);
+    [...order, ...rest].forEach((id, i) => db.prepare('UPDATE topic_columns SET sort = ? WHERE id = ?').run(i + 1, id));
+  }
+  const ins = db.prepare('INSERT OR IGNORE INTO topic_numbers (class_id, src, number) VALUES (?, ?, ?)');
+  const picks = picksOf(cls.id);
+  const cols = columnsOf(cls.id);
+  for (const t of topics) {
+    const list = p.nummern?.[`${t.dir}/${t.lf}`];
+    if (!list) continue;
+    const own = list[verweis.numberOf(t.name)];
+    if (own) ins.run(cls.id, t.src, own);
+    for (const f of t.files) if (f.sheet && f.number && f.number !== verweis.numberOf(t.name) && list[f.number]) ins.run(cls.id, f.src, list[f.number]);
+    const now = own && p.ziehtUm && cols.find((c) => c.id === picks.get(t.src));
+    const to = now && lfOf(now) && cols.find((c) => lfOf(c) === own.split('.')[0]);
+    if (!to || to.id === now.id) continue;
+    db.prepare('UPDATE topic_picks SET column_id = ? WHERE class_id = ? AND src = ?').run(to.id, cls.id, t.src);
+    // Eigene Vokabeln und laufende Aufträge ziehen mit
+    const [x, y] = [`${now.folder}/${t.name}`, `${to.folder}/${t.name}`];
+    for (const table of ['vocab', 'jobs'])
+      db.prepare(`UPDATE ${table} SET folder = ? || substr(folder, ?) WHERE class_id = ? AND (folder = ? OR substr(folder, 1, ?) = ?)`).run(y, x.length + 1, cls.id, x, x.length + 1, `${x}/`);
+  }
+  db.prepare('INSERT INTO topic_offered (class_id, fach) VALUES (?, ?)').run(cls.id, PLAN);
+}
 const ensureAll = (cls, cat) => {
   ensureColumns(cls, ownLfFolders(cls, cat));
   ensureGeneral(cls, cat);
+  ensurePlan(cls, cat);
 };
 const ownLfFolders = (cls, cat) => {
   const own = ownDirs(cls);
@@ -296,6 +378,8 @@ function copyFrom(cls, from) {
   const map = new Map(columnsOf(from.id).map((c) => [c.id, addColumn(cls.id, c).id]));
   const ins = db.prepare('INSERT INTO topic_picks (class_id, src, column_id) VALUES (?, ?, ?)');
   for (const [src, col] of picksOf(from.id)) ins.run(cls.id, src, col === null ? null : map.get(col));
+  db.prepare('DELETE FROM topic_numbers WHERE class_id = ?').run(cls.id);
+  db.prepare('INSERT INTO topic_numbers (class_id, src, number) SELECT ?, src, number FROM topic_numbers WHERE class_id = ?').run(cls.id, from.id);
   db.prepare('INSERT OR IGNORE INTO topic_known (class_id, src) SELECT ?, src FROM topic_known WHERE class_id = ?').run(cls.id, from.id);
   db.prepare('INSERT OR IGNORE INTO topic_offered (class_id, fach) SELECT ?, fach FROM topic_offered WHERE class_id = ?').run(cls.id, from.id);
 }
@@ -337,7 +421,7 @@ function prepare(cls, cat, legacyFor, log) {
 // ---------- Umzug ----------
 // Quelle in Kreuzen und Blättern ändern: der Ordner oder das Blatt selbst und alles darunter
 function moveSrc(classId, from, to) {
-  for (const table of ['topic_picks', 'topic_known', 'sheets']) {
+  for (const table of ['topic_picks', 'topic_known', 'topic_numbers', 'sheets']) {
     // Gibt es das Ziel schon als Kreuz, gilt das vorhandene
     db.prepare(`UPDATE OR IGNORE ${table} SET src = ? || substr(src, ?) WHERE class_id = ? AND (src = ? OR substr(src, 1, ?) = ?)`).run(to, from.length + 1, classId, from, from.length + 1, `${from}/`);
     if (table !== 'sheets') db.prepare(`DELETE FROM ${table} WHERE class_id = ? AND (src = ? OR substr(src, 1, ?) = ?)`).run(classId, from, from.length + 1, `${from}/`);
@@ -383,15 +467,15 @@ function applyMoves(cat, log) {
   if (!moves.length) return;
   const exists = (src) => cat.topics.has(src) || cat.sources.has(src);
   const target = (src) => moves.reduce((s, [a, b]) => (s === a ? b : s.startsWith(`${a}/`) ? b + s.slice(a.length) : s), src);
-  const used = db.prepare('SELECT src FROM topic_picks WHERE class_id = ? UNION SELECT src FROM topic_known WHERE class_id = ? UNION SELECT src FROM sheets WHERE class_id = ? AND src IS NOT NULL');
+  const used = db.prepare('SELECT src FROM topic_picks WHERE class_id = ? UNION SELECT src FROM topic_known WHERE class_id = ? UNION SELECT src FROM topic_numbers WHERE class_id = ? UNION SELECT src FROM sheets WHERE class_id = ? AND src IS NOT NULL');
   for (const cls of db.prepare('SELECT * FROM classes').all()) {
     let n = 0;
     db.transaction(() => {
-      for (const { src } of used.all(cls.id, cls.id, cls.id)) {
+      for (const { src } of used.all(cls.id, cls.id, cls.id, cls.id)) {
         const to = target(src);
         if (to === src || exists(src) || !exists(to)) continue;
         // Nur diese Quelle, nicht alles darunter: einzelne Dateien können woanders liegen
-        for (const table of ['topic_picks', 'topic_known', 'sheets']) {
+        for (const table of ['topic_picks', 'topic_known', 'topic_numbers', 'sheets']) {
           db.prepare(`UPDATE OR IGNORE ${table} SET src = ? WHERE class_id = ? AND src = ?`).run(to, cls.id, src);
           if (table !== 'sheets') db.prepare(`DELETE FROM ${table} WHERE class_id = ? AND src = ?`).run(cls.id, src);
         }
@@ -464,8 +548,9 @@ function withChanges(cls, cat, changes) {
   return picks;
 }
 
-function diff(cls, cat, picks) {
+function diff(cls, cat, picks, numbers = numbersOf(cls.id)) {
   const before = picksOf(cls.id);
+  const was = numbersOf(cls.id);
   const students = db.prepare("SELECT COUNT(*) n FROM memberships WHERE class_id = ? AND role = 'student'").get(cls.id).n;
   const worked = db.prepare(`SELECT DISTINCT c.student_id id FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.class_id = ? AND s.src = ? AND ${workedSql('c')}`);
   const { displayTitle } = require('./sync');
@@ -486,7 +571,18 @@ function diff(cls, cat, picks) {
       out.push({ art, thema: t.name ? displayTitle(t.name) : `${displayTitle(t.lf)}, ohne Kapitel`, blaetter: list.filter(([f]) => f.sheet).length, nach: art === 'weg' ? null : titles.get(list[0][1]), bearbeitet: ids.size });
     }
   }
-  return { students, aenderungen: out };
+  // Nummern: geänderte Einträge, und Themen im selben Lernfeld mit gleicher Nummer
+  const clean = (name) => displayTitle(verweis.renumber(name, () => ' ')).trim();
+  const taken = new Map();
+  for (const t of cat.topics.values()) {
+    const [vorher, jetzt] = [labeler(t, was), labeler(t, numbers)];
+    for (const [src, no, name, f] of [[t.src, verweis.numberOf(t.name), t.name], ...t.files.filter((f) => f.sheet).map((f) => [f.src, f.number, f.file.replace(/\.[^.]+$/, ''), f])])
+      if (was.get(src) !== numbers.get(src)) out.push({ art: 'nummer', thema: clean(name), von: f ? verweis.numberOf(vorher(f).file) : was.get(src) || no, nach: numbers.get(src) || (f ? verweis.numberOf(jetzt(f).file) : no) });
+    const no = t.name && (numbers.get(t.src) || verweis.numberOf(t.name));
+    if (no && titles.has(picks.get(t.src))) (taken.get(`${picks.get(t.src)}|${no}`) || taken.set(`${picks.get(t.src)}|${no}`, []).get(`${picks.get(t.src)}|${no}`)).push(clean(t.name));
+  }
+  const doppelt = [...taken].filter(([, l]) => l.length > 1).map(([k, l]) => ({ nummer: k.split('|')[1], themen: l }));
+  return { students, aenderungen: out, doppelt };
 }
 
 // Fächer im Material, die zur Klasse gehören: eigener Klassenordner oder schon ein Kreuz darin
@@ -520,6 +616,17 @@ function foreignChange(cat, before, after, mine) {
   return false;
 }
 
+// Eine Nummer am Thema gilt für alle seine Blätter: Dann müssen auch alle angekreuzten zum eigenen Fach gehören
+function foreignNumber(cat, picks, before, after, mine) {
+  for (const t of cat.topics.values()) {
+    const cols = resolveTopic(t, picks);
+    const ok = (id) => id != null && mine.has(id);
+    if (before.get(t.src) !== after.get(t.src) && !([...cols.values()].some(ok) && [...cols.values()].every((id) => id == null || mine.has(id)))) return true;
+    for (const f of t.files) if (f.sheet && before.get(f.src) !== after.get(f.src) && !ok(cols.get(f))) return true;
+  }
+  return false;
+}
+
 // Neue Themen in den Fächern der Klasse, die noch auf ein Kreuz warten
 function waiting(cls, user) {
   if (!inUse(cls) || !cls.themen) return 0;
@@ -547,6 +654,7 @@ function view(cls, user) {
   const { displayTitle, isDownload } = require('./sync');
   const picks = picksOf(cls.id);
   const own = groupsFor(user, cls, cat, picks);
+  const numbers = numbersOf(cls.id);
   const mine = rollen.ownColumns(user, cls.id);
   const known = new Set(db.prepare('SELECT src FROM topic_known WHERE class_id = ?').all(cls.id).map((r) => r.src));
   const shown = shownDirs(cls, cat);
@@ -566,10 +674,12 @@ function view(cls, user) {
       sort: t.name,
       neu: !!cls.themen && !known.has(t.src),
       pick: picks.get(t.src) ?? null,
+      no: verweis.numberOf(t.name),
+      nummer: numbers.get(t.src) || null,
       files: t.files
         .filter((f) => f.sheet)
         .sort((a, b) => collator.compare(a.file, b.file))
-        .map((f) => ({ src: f.src, title: displayTitle(f.file.replace(/\.[^.]+$/, '')), download: isDownload(f.folder, f.file), pick: picks.has(f.src) ? picks.get(f.src) : 'erben' })),
+        .map((f) => ({ src: f.src, title: displayTitle(f.file.replace(/\.[^.]+$/, '')), download: isDownload(f.folder, f.file), no: f.number, nummer: numbers.get(f.src) || null, pick: picks.has(f.src) ? picks.get(f.src) : 'erben' })),
     });
   }
   const list = [...groups.values()].sort((a, b) => a.allgemein - b.allgemein || b.own - a.own || collator.compare(a.dir, b.dir) || collator.compare(a.sort, b.sort));
@@ -619,7 +729,7 @@ function register(api) {
     const cls = load(req, res);
     if (!cls) return;
     try {
-      res.json(diff(cls, catalog(), withChanges(cls, catalog(), req.body?.changes)));
+      res.json(diff(cls, catalog(), withChanges(cls, catalog(), req.body?.changes), withNumbers(cls, catalog(), req.body?.nummern)));
     } catch (e) {
       bad(res, 409, e.message);
     }
@@ -632,11 +742,15 @@ function register(api) {
       const picks = withChanges(cls, catalog(), req.body?.changes);
       const mine = rollen.ownColumns(req.user, cls.id);
       if (mine && foreignChange(catalog(), picksOf(cls.id), picks, mine)) return bad(res, 403, 'Du kannst nur Themen in deinem Fach ankreuzen.');
+      const numbers = withNumbers(cls, catalog(), req.body?.nummern);
+      if (mine && foreignNumber(catalog(), picks, numbersOf(cls.id), numbers, mine)) return bad(res, 403, 'Du kannst nur Nummern in deinem Fach ändern.');
       const groups = mine && groupsFor(req.user, cls, catalog());
       db.transaction(() => {
         db.prepare('DELETE FROM topic_picks WHERE class_id = ?').run(cls.id);
         const ins = db.prepare('INSERT INTO topic_picks (class_id, src, column_id) VALUES (?, ?, ?)');
         for (const [src, col] of picks) ins.run(cls.id, src, col);
+        db.prepare('DELETE FROM topic_numbers WHERE class_id = ?').run(cls.id);
+        for (const [src, no] of numbers) db.prepare('INSERT INTO topic_numbers (class_id, src, number) VALUES (?, ?, ?)').run(cls.id, src, no);
         // Lehrkräfte haben nur die Themen ihrer Fächer gesehen und die, die sie geändert haben
         markKnown(cls.id, catalog(), mine && ((t) => groups.has(`${t.dir}/${t.lf}`) || t.src in (req.body?.changes || {})));
         db.prepare('UPDATE classes SET themen = 1 WHERE id = ?').run(cls.id);
@@ -673,7 +787,7 @@ function register(api) {
       // Spalten aus dem Material behalten ihren Ordner, sonst stimmt er nicht mehr mit dem Repo überein
       db.prepare('UPDATE topic_columns SET title = ?, fach = ?, folder = ? WHERE id = ?').run(v.title, v.fach, col.custom ? v.folder : col.folder, col.id);
       rollen.renameFach(cls.id, col.fach || col.title, v.fach || v.title);
-      if (col.custom && v.folder !== col.folder) require('./sync').syncAgain().catch(() => {});
+      if (v.title !== col.title || (col.custom && v.folder !== col.folder)) require('./sync').syncAgain().catch(() => {});
       res.json({ ok: true });
     } catch (e) {
       bad(res, 400, e.message);

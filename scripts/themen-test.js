@@ -125,7 +125,7 @@ const step = (t) => console.log('✓', t);
   assert.equal(sheets(T).filter((s) => s.src?.startsWith(T39)).length, 9, 'Vorschau ändert nichts');
   const excel = async () => {
     const wb = await points.buildWorkbook(db.prepare('SELECT * FROM classes WHERE id = ?').get(T));
-    return JSON.stringify(wb.getWorksheet('LF3 Netzwerktechnik')?.getSheetValues() || []);
+    return JSON.stringify(wb.getWorksheet('LF3 Netzwerke planen und realis')?.getSheetValues() || []);
   };
   await save(T, { [T39]: null });
   assert.ok(sheets(T).every((s) => !s.src?.startsWith(T39)));
@@ -222,7 +222,7 @@ const step = (t) => console.log('✓', t);
 
   // Lernstand zählt abgewählte Blätter nur bei denen, die daran gearbeitet haben
   await save(T, { 'IT10/LF3 Netze/3.9 Stromversorgung': null });
-  const done = Object.fromEntries(progress.compute(T).students.map((s) => [s.name, s.lf['LF3 Netzwerktechnik']]));
+  const done = Object.fromEntries(progress.compute(T).students.map((s) => [s.name, s.lf['LF3 Netzwerke planen und realisieren']]));
   assert.equal(done.mario.total, done.luigi.total + 1);
   await save(T, { 'IT10/LF3 Netze/3.9 Stromversorgung': lf3 });
 
