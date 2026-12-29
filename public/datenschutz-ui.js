@@ -28,6 +28,10 @@ const TEXT = [
     'Den Zeitzuschlag bei Prüfungen sehen alle Lehrkräfte deiner Klasse.',
     'Deine Mitschüler sehen nur, was du teilst oder was ihr zusammen macht.',
     'Umfragen sind anonym. JBS speichert nur, wie oft eine Antwort gewählt wurde.',
+    'Spielst du beim Live-Quiz mit, sieht die Klasse deinen Namen am Beamer. Dort stehen auch die Punkte der ersten fünf. Mitspielen ist freiwillig. JBS speichert davon nichts, und es zählt nicht für die Note.',
+    'Die Lehrkraft sieht, welche Aufgaben in der Klasse oft falsch sind. Namen stehen nicht dabei.',
+    'Den Wochenrückblick siehst nur du.',
+    'Die Klassen-Pizza zeigt, wie viele Blätter die ganze Klasse geschafft hat. Wer wie viel gemacht hat, steht dort nicht.',
   ]],
   ['Gehen Daten an andere?', [
     'Deine Blätter liegen auf dem Server von JBS.',
@@ -52,7 +56,7 @@ const TEXT = [
     'Du kannst dich auch beim Bayerischen Landesbeauftragten für den Datenschutz beschweren.',
   ]],
   ['Für Lehrkräfte', [
-    'JBS speichert deinen Namen, deine Klassen und Fächer, deine Korrekturen und Rückmeldungen.',
+    'JBS speichert deinen Namen, deine Klassen und Fächer, deine Korrekturen, Rückmeldungen und Textbausteine. Deine Textbausteine siehst nur du.',
     'Ein Protokoll hält fest, wer Daten löscht, Sicherungen einspielt, Passwörter zurücksetzt oder Rechte ändert. Nur Admins sehen es. Einträge werden nach 90 Tagen gelöscht.',
   ]],
 ];

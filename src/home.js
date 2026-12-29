@@ -116,6 +116,7 @@ function homeData(user) {
            WHERE c.student_id = ? AND s.class_id = ? AND s.removed = 0 AND s.kind IN ('pdf','webapp') AND sec.area = 'bibliothek'`
         )
         .get(user.id, c.id);
+      item.pizza = require('./pizza').stand(c.id);
       Object.assign(item, { total: r.total || 0, done: r.done || 0, open: r.open || 0, fresh: r.fresh || 0 });
     } else if (teachIds.includes(c.id)) {
       const r = db

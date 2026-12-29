@@ -1068,6 +1068,7 @@ require('./quiz').register(api);
 require('./fehler').register(api);
 require('./textbausteine').register(api);
 require('./woche').register(api);
+require('./pizza').register(api);
 require('./auftrag').register(api);
 require('./progress').register(api);
 require('./schoolyear').register(api);

@@ -26,6 +26,10 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Blattkopf | Name, Datum und Klasse stehen ab dem ersten Öffnen durch den Schüler im Kopf des Blatts |
 | Webapps | Eigene Apps als Seite im Notizbuch mit automatischer Anmeldung (signiertes Token); Ergebnisse kommen signiert zurück, das beste zählt – siehe [WEBAPPS.md](WEBAPPS.md) |
 | Rückmeldung | Stempel („Super!“, „Bitte verbessern“ …), Kommentar und Sprachnachricht der Lehrkraft am Blatt; Schüler sehen sie oben am Blatt und als 💬 im Heft |
+| Fehlerübersicht | Je Blatt: welche Aufgaben oft falsch sind, mit den häufigsten falschen Antworten, ohne Namen |
+| Live-Quiz | Fragen aus Lernkarten und Wortspeichern am Beamer, Antworten auf dem eigenen Gerät; nichts wird gespeichert |
+| Wochenrückblick | Schüler sehen, was sie in der Woche gemacht haben, zum Kopieren ins Berichtsheft |
+| Klassen-Pizza | Alle 16 erledigten Blätter der Klasse ein neuer Belag, ohne Namen |
 | Suche | Über Titel und Text aller Blätter, eigene Eintragungen, Seiten, Notizblock, ToDos, Termine, Links und Pinnwand |
 | Benachrichtigungen | Aufs iPad/Handy/PC: neues Blatt, Abgabe morgen, Korrektur oder Rückmeldung da, Pinnwand-Nachricht (je Art abschaltbar) |
 | Themen | Je Klasse ankreuzen, welches Thema in welchem Fach oder Lernfeld drankommt; Stand gilt im nächsten Schuljahr als Standard |
@@ -466,8 +470,26 @@ wird nach dem Abgleich im Hintergrund erfasst), eigene Eintragungen, Seiten und 
 Kommentar oder 🎙 Sprachnachricht (bis 3 Minuten). Der Schüler sieht sie oben am Blatt, im Heft als „💬 Rückmeldung“
 und unter „Heute dran“. Bei Prüfungen erst nach der Freigabe.
 
+**Textbausteine:** Beim Schreiben einer Rückmeldung lässt sich ein häufiger Kommentar speichern und später mit einem Klick
+einsetzen. Jede Lehrkraft hat ihre eigenen (höchstens 60). Technik: `src/textbausteine.js`.
+
+**Fehlerübersicht:** 📊 am Blatt im Notizbuch und in der Vorschau. Zeigt je Aufgabe, wie viele sie falsch hatten, und die
+häufigsten falschen Antworten. Umschalten zwischen erstem Versuch und letztem Stand vor der Lösung. Ohne Namen, also auch
+für den Beamer. Gezählt wird nur die aktuelle Fassung des Blatts, Freitexte nicht. Technik: `src/fehler.js`.
+
 **Punkte als Excel:** In der Statusmatrix „⤓ Punkte als Excel“. Ein Reiter pro Lernfeld (oberste Ordnerebene im
 Material-Repo, Prüfungen eigener Reiter) mit Punkten je Blatt, Summe und Prozent; dazu eine Übersicht in Prozent je Lernfeld.
+
+### Klassen-Pizza und Wochenrückblick
+
+**Klassen-Pizza:** links im Kopfband der Schüler, bei Lehrkräften auf der Klassenseite (dort auch für den Beamer). Alle 16
+erledigten Blätter kommt ein Belag dazu, nach acht Belägen (128 Blätter) wandert die Pizza ins Regal und die nächste beginnt.
+Es zählt jedes Blatt einmal, das abgegeben oder ohne Abgabepflicht selbst kontrolliert ist, auch rückwirkend; Prüfungen nicht.
+Einmal gezählt bleibt gezählt, auch wenn das Blatt zurückgegeben oder ein Konto gelöscht wird. Anzahl und Beläge stehen oben
+in `src/pizza.js` (Bilder dazu in `public/pizza-ui.js`), der Platz ist je eine Zeile mit `pizzaKachel` in `public/app.js`.
+
+**Wochenrückblick:** 🗓 auf der Klassenseite der Schüler. Blätter, Aufträge und Lernkarten der Woche nach Fach, zum Ändern und
+Kopieren. Lehrkräfte sehen ihn nicht, während einer Prüfung ist er gesperrt. Technik: `src/woche.js`.
 
 ### Schreiben wie in GoodNotes
 
@@ -604,6 +626,10 @@ wenn alle abgegeben haben.
   auf allen Schülergeräten, geantwortet wird anonym. Ergebnis live, auf Wunsch am Beamer und für die Schüler.
   Gespeichert wird nur, wie oft eine Antwort gewählt wurde. Wer schon abgestimmt hat, steht nur im Arbeitsspeicher, solange die
   Umfrage läuft. Deshalb lässt sich eine Stimme nicht ändern, und ein Neustart beendet offene Umfragen. Technik: `src/umfrage.js`.
+- **Live-Quiz:** Fragen aus Lernkarten und Wortspeichern der Klasse, vier Antworten, 5 bis 20 Fragen. Der Beamer zeigt Frage, Namen
+  der Mitspieler und die ersten fünf mit Punkten, den eigenen Platz sieht jeder nur auf seinem Gerät. Mitspielen ist freiwillig.
+  Alles steht nur im Arbeitsspeicher und ist nach dem Beenden, nach zwei Stunden Ruhe oder einem Neustart weg. Eine Prüfung
+  beendet das Quiz. Technik: `src/quiz.js`.
 - **Zufällig aufrufen:** niemand kommt doppelt dran, bis alle einmal dran waren; Anwesenheit abhaken. Auch am Beamer.
 - **Gruppen auslosen:** nach Gruppengröße (höchstens … Personen, niemand bleibt allein) oder Anzahl; wer schon zusammen war,
   kommt möglichst nicht wieder zusammen, am Beamer zeigen, auf Knopfdruck je Gruppe eine gemeinsame Seite
@@ -762,6 +788,8 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/lldap-abgleich.js` | In LLDAP gelöschte Konten abmelden |
 | `src/wetter.js` | Wetter für die Startseite über den Server |
 | `src/chat.js` | Gruppen-Chat der Aufträge: Rechte, Löschen, nur im Arbeitsspeicher |
+| `src/fehler.js`, `src/textbausteine.js` | Fehlerübersicht je Blatt, Textbausteine der Lehrkräfte |
+| `src/quiz.js`, `src/pizza.js`, `src/woche.js` | Live-Quiz, Klassen-Pizza, Wochenrückblick |
 | `src/wechsel.js` | Klassenwechsel eines Schülers mit seinem Stand |
 | `src/krypto.js` | Verschlüsselte Sicherungen (ZIP mit AES-256) |
 | `src/export.js` | PDF-Export von Blatt und Heft |

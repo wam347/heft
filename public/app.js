@@ -17,7 +17,8 @@ import { foldable, underSubjects } from './folds.js';
 import { jobsView, viewJob } from './auftrag-ui.js';
 import { errorsView } from './fehler-ui.js';
 import { weekView } from './woche-ui.js';
-import { watchClassroom, stopClassroom, refreshPill, toolsView, progressView, schoolYearView } from './classroom-ui.js';
+import { pizzaKachel } from './pizza-ui.js';
+import { watchClassroom, stopClassroom, refreshPill, toolsView, progressView, schoolYearView, beamer } from './classroom-ui.js';
 import { openScanner, uploadScan, fitOnPage } from './scan.js';
 
 const $app = document.getElementById('app');
@@ -735,12 +736,15 @@ async function viewHome() {
   };
   const unsub = offline.onChange((st) => { if (showReady(st) === false) unsub(); });
   showReady(null);
+  const pizzen = d.classes.map((c) => c.pizza).filter(Boolean);
   const hero = h('div', { class: 'hero' + (!isTeacher && d.exams.length ? ' exam' : '') },
     h('div', { class: 'hero-main' },
       h('h1', {}, `${hello}, ${first}`),
       h('div', { class: 'sub' }, `${['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'][now.getDay()]}, ${now.getDate()}. ${MONAT[now.getMonth()]} · `,
         d.classes.filter((c) => !c.staff).map((c) => c.name).join(', ') || 'noch keine Klasse'),
-      h('div', { class: 'actions' }, actions, offlineInfo)),
+      h('div', { class: 'actions' }, actions, offlineInfo),
+      // Klassen-Pizza: zum Verschieben diese Zeile an eine andere Stelle setzen
+      pizzen.length ? h('div', { class: 'pizza-reihe' }, pizzen.map((p) => pizzaKachel(h, p, { mitName: pizzen.length > 1 }))) : null),
     h('div', { class: 'hero-side' }, weatherBox(h), searchForm()));
 
   // Klassen
@@ -1127,6 +1131,8 @@ async function viewClass(id, tab = 'heft', sub = '') {
         h('button', { title: 'Leere Tafel zeigen – die Schüler folgen live. Ein Arbeitsblatt präsentierst du über seine Vorschau.', onclick: () => startPresent({ classId: cls.id }) }, '▶ Tafel präsentieren')
       )
     );
+    const pizza = cls.archived ? null : await api(`/classes/${cls.id}/pizza`).catch(() => null);
+    if (pizza) body.push(h('div', { style: 'margin-bottom:1rem' }, pizzaKachel(h, pizza, { beamer })));
   }
   if (bd.locked && !nb.teacher && !examMode) {
     body.push(h('div', { class: 'banner info', style: 'margin-bottom:1rem;border-radius:6px' }, '🔒 Teilen und Zusammenarbeit sind gerade von der Lehrkraft gesperrt.'));
