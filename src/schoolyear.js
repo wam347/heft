@@ -108,6 +108,7 @@ function register(api) {
     const zip = new JSZip();
     const safe = (s) => String(s).replace(/[\\/:*?"<>|]+/g, '-').trim();
     const studs = db.prepare("SELECT u.id, u.display_name name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.class_id = ? AND m.role = 'student' ORDER BY u.display_name").all(cls.id);
+    require('./protokoll').merken(req.user, 'download', `Alle Lernportfolios als ZIP, ${cls.name} (${studs.length})`);
     for (const s of studs) zip.file(`Lernportfolio ${safe(s.name)} ${safe(cls.name)}.pdf`, await exportHeft(s.id, cls.id));
     const buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' });
     const name = `Lernportfolios ${safe(cls.name)}.zip`;

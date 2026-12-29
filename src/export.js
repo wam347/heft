@@ -593,6 +593,44 @@ async function exportCopy(copyId) {
   return Buffer.from(await out.save());
 }
 
+// Übersicht einer Prüfung: Punkte und schriftliche Rückmeldungen, die nicht auf den Blättern selbst stehen
+async function exportExamOverview(sheetId) {
+  const { out, fonts } = await newDoc();
+  const s = db.prepare('SELECT s.title, c.name AS klasse, e.started_at, e.collected_at FROM sheets s JOIN classes c ON c.id = s.class_id LEFT JOIN exams e ON e.sheet_id = s.id WHERE s.id = ?').get(sheetId);
+  const M = 56, W = A4.w - 2 * M;
+  let page, y;
+  const neu = () => { page = out.addPage([A4.w, A4.h]); y = A4.h - 60; };
+  const zeile = (text, { font = fonts.regular, size = 11, x = 0, vor = 4 } = {}) => {
+    const lines = [];
+    for (const para of String(text).replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ').split('\n')) {
+      let line = '';
+      for (const ch of para.split(/(?<= )/).flatMap((w) => (font.widthOfTextAtSize(w, size) > W - x ? [...w] : [w]))) {
+        if (line && font.widthOfTextAtSize((line + ch).trimEnd(), size) > W - x) { lines.push(line); line = ''; }
+        line += ch;
+      }
+      lines.push(line);
+    }
+    y -= vor;
+    for (const l of lines) {
+      if (y < 60) neu();
+      page.drawText(l.trimEnd(), { x: M + x, y, size, font, color: rgb(0.1, 0.1, 0.1) });
+      y -= size * 1.35;
+    }
+  };
+  const tag = (t) => (t ? new Date(`${t.replace(' ', 'T')}Z`).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'medium', timeStyle: 'short' }) : '–');
+  neu();
+  zeile(`Ergebnisse: ${s.title}`, { font: fonts.bold, size: 16 });
+  zeile(`Klasse ${s.klasse} · gestartet ${tag(s.started_at)} · eingesammelt ${tag(s.collected_at)}`, { size: 9.5 });
+  for (const c of db.prepare('SELECT c.*, u.display_name AS name FROM copies c JOIN users u ON u.id = c.student_id WHERE c.sheet_id = ? ORDER BY u.display_name').all(sheetId)) {
+    zeile(c.name, { font: fonts.bold, vor: 12 });
+    zeile(`${c.score != null ? `${fmtNum(c.score)}${c.max_score != null ? ` von ${fmtNum(c.max_score)}` : ''} Punkte` : 'keine Punkte eingetragen'} · ${c.status} · abgegeben ${tag(c.submitted_at)}`, { x: 12, vor: 0 });
+    for (const f of db.prepare('SELECT f.kind, f.text, u.display_name AS von FROM feedback f LEFT JOIN users u ON u.id = f.author_id WHERE f.copy_id = ? ORDER BY f.id').all(c.id)) {
+      zeile(`${f.kind === 'audio' ? 'Sprachnachricht (eigene Datei)' : f.kind === 'stamp' ? `Stempel: ${f.text}` : `Kommentar: ${f.text}`}${f.von ? ` (${f.von})` : ''}`, { x: 12, vor: 0 });
+    }
+  }
+  return Buffer.from(await out.save());
+}
+
 const STATUS = { offen: 'offen', begonnen: 'begonnen', abgegeben: 'abgegeben', korrigiert: 'korrigiert' };
 
 // Das ganze Heft eines Schülers in einer Klasse: Deckblatt mit Inhaltsverzeichnis, dann alle Blätter.
@@ -911,4 +949,4 @@ async function exportSolution(pdfBuf, fields) {
 }
 
 module.exports = {
-  guessBeruf, exportCopy, exportHeft, exportBoard, exportJobDoc, exportSolution, exportFillable };
+  guessBeruf, exportExamOverview, exportCopy, exportHeft, exportBoard, exportJobDoc, exportSolution, exportFillable };

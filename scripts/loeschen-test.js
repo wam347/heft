@@ -90,7 +90,7 @@ const hat = (dir, name) => [DATA, path.join(SICH, 'dateien')].map((b) => fs.exis
   assert.equal((await admin(`/loeschen/konto/${n("SELECT id FROM users WHERE username = 'admin'")}`, { bestaetigung: 'admin' })).code, 409);
   assert.equal((await admin('/loeschen/faellig', { ids: [peach.id] })).code, 409, 'nicht fällig');
   let v = await admin('/loeschen');
-  assert.deepEqual([v.jahre, v.faellig.length, v.spaeter.length], [2, 0, 0]);
+  assert.deepEqual([v.tage, v.faellig.length, v.spaeter.length], [30, 0, 0]);
   step('Nur der Admin löscht, nur mit Bestätigung; wer noch in der Schule ist, ist nie fällig');
 
   // ---------- Einzelnes Konto ----------
@@ -143,16 +143,29 @@ const hat = (dir, name) => [DATA, path.join(SICH, 'dateien')].map((b) => fs.exis
   await admin(`/classes/${T2}/reaktivieren`, {});
   assert.equal((await admin('/loeschen')).spaeter.length, 1, 'wieder da: Frist endet');
   await admin(`/classes/${T2}/hochstufen`, { nurArchivieren: true });
-  sql("UPDATE users SET verlassen_am = datetime('now', '-2 years', '+2 days') WHERE id = ?", toad.id);
+  // Verlassen am → fällig am: 30 Tage, von Juni bis September frühestens am 30. September
+  const jahr = new Date().getFullYear();
+  for (const [weg, soll] of [[`${jahr}-01-10`, `${jahr}-02-09`], [`${jahr}-05-31`, `${jahr}-06-30`], [`${jahr}-06-01`, `${jahr}-09-30`], [`${jahr}-07-31`, `${jahr}-09-30`], [`${jahr}-09-15`, `${jahr}-10-15`], [`${jahr}-09-30`, `${jahr}-10-30`]]) {
+    sql('UPDATE users SET verlassen_am = ? WHERE id = ?', `${weg} 12:00:00`, toad.id);
+    const w = await admin('/loeschen');
+    assert.equal([...w.faellig, ...w.spaeter].find((u) => u.id === toad.id).faelligAm, soll, weg);
+  }
+  // In LLDAP gelöscht: wirklich weg, die Sommerregel gilt nicht
+  sql("UPDATE users SET verlassen_am = ?, ldap_fehlt_seit = ? WHERE id = ?", `${jahr}-07-31 12:00:00`, `${jahr}-07-31 12:00:00`, toad.id);
+  v = await admin('/loeschen');
+  assert.equal([...v.faellig, ...v.spaeter].find((u) => u.id === toad.id).faelligAm, `${jahr}-08-30`);
+  sql("UPDATE users SET ldap_fehlt_seit = NULL, verlassen_am = datetime('now', '-28 days') WHERE id = ?", toad.id);
   assert.equal((await admin('/loeschen/faellig', { ids: [toad.id] })).code, 409, 'zwei Tage zu früh');
-  sql("UPDATE users SET verlassen_am = datetime('now', '-2 years', '-1 day') WHERE id IN (?, ?)", toad.id, peach.id);
+  sql("UPDATE users SET verlassen_am = datetime('now', '-31 days') WHERE id IN (?, ?)", toad.id, peach.id);
+  // Fällt der Testlauf selbst in den Sommer, weiter zurück
+  if (!(await admin('/loeschen')).faellig.length) sql("UPDATE users SET verlassen_am = datetime('now', '-1 year', '-31 days') WHERE id IN (?, ?)", toad.id, peach.id);
   v = await admin('/loeschen');
   assert.deepEqual(v.faellig.map((u) => u.id).sort(), [peach.id, toad.id].sort());
   assert.equal((await admin('/loeschen/faellig', { ids: [toad.id, boo.id] })).code, 409, 'alles oder nichts');
   assert.equal(n('SELECT COUNT(*) FROM users WHERE id = ?', toad.id), 1);
   assert.equal((await admin('/loeschen/faellig', { ids: v.faellig.map((u) => u.id) })).konten, 2);
   assert.deepEqual([hat('bilder', beide), hat('bilder', eigen)], [[false, false], [false, false]]);
-  step('Frist: ab dem Verlassen der Schule zwei Jahre, der Server prüft selbst nach');
+  step('Frist: 30 Tage ab dem Verlassen, im Sommer frühestens 30. September; der Server prüft selbst nach');
 
   // ---------- Klassen und Archive ----------
   const arch = n("SELECT id FROM classes WHERE name LIKE 'TAI11 (%'");

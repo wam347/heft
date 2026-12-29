@@ -49,8 +49,8 @@ module.exports = {
   LLDAP_BASE_DN: (process.env.LLDAP_BASE_DN || 'dc=schule,dc=lokal').trim(),
   // Klasse, in der alle Lehrkräfte automatisch Teilnehmende sind (gemeinsamer Lehrerbereich); "aus" = keine
   LEHRER_KLASSE: /^(aus|off|none)$/i.test(process.env.LEHRER_KLASSE || '') ? '' : (process.env.LEHRER_KLASSE || 'Lehrer').trim(),
-  // Löschfrist: so viele Jahre nach dem Verlassen der Schule zeigt das Heft dem Admin ein Konto zum Löschen
-  LOESCHFRIST_JAHRE: /^[1-9]\d?$/.test(process.env.LOESCHFRIST_JAHRE || '') ? Number(process.env.LOESCHFRIST_JAHRE) : 2,
+  // Löschfrist: so viele Tage nach dem Verlassen der Schule zeigt das Heft dem Admin ein Konto zum Löschen
+  LOESCHFRIST_TAGE: /^[1-9]\d{0,3}$/.test(process.env.LOESCHFRIST_TAGE || '') ? Number(process.env.LOESCHFRIST_TAGE) : 30,
   SESSION_DAYS: Number(process.env.SESSION_DAYS || 30),
   // Automatische Sicherung: Ordner und Uhrzeit (HH:MM); BACKUP_TIME=aus schaltet sie ab
   BACKUP_DIR: path.resolve(process.env.BACKUP_DIR || (DATA_DIR === '/data' ? '/backup' : path.join(DATA_DIR, 'backup'))),

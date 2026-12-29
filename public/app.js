@@ -7,7 +7,9 @@ import { vocabView, stopVocab } from './vocab-ui.js';
 import { viewLive } from './live-ui.js';
 import { deleteCard } from './loeschen-ui.js';
 import { teilPanel } from './teil-ui.js';
-import { weatherBox, webSearch } from './weather.js';
+import { protocolCard } from './protokoll-ui.js';
+import { privacyView } from './datenschutz-ui.js';
+import { weatherBox } from './weather.js';
 import { themenView } from './themen-ui.js';
 import { teachersCard, staffRoles } from './rollen-ui.js';
 import { foldable, underSubjects } from './folds.js';
@@ -737,7 +739,7 @@ async function viewHome() {
         d.classes.filter((c) => !c.staff).map((c) => c.name).join(', ') || 'noch keine Klasse'),
       h('div', { class: 'actions' }, actions, offlineInfo),
       searchForm()),
-    h('div', { class: 'hero-side' }, weatherBox(h), webSearch(h)));
+    h('div', { class: 'hero-side' }, weatherBox(h)));
 
   // Klassen
   const classBox = box('▤', isTeacher ? 'Meine Klassen' : 'Meine Lernportfolios', {
@@ -925,7 +927,7 @@ async function viewHome() {
     );
     out.push(f);
   }
-  if (me.role === 'admin') out.push(await adminTeachers(), await adminWebapps(), backupCard(), deleteCard({ h, api, toast }));
+  if (me.role === 'admin') out.push(await adminTeachers(), await adminWebapps(), backupCard(), deleteCard({ h, api, toast }), protocolCard({ h, api, fmt }));
   $app.replaceChildren(...out);
 }
 
@@ -1371,12 +1373,13 @@ function examTeacherItem(it, cls, refresh) {
       : h('button', { title: 'Bei den Schülern aus dem Lernportfolio nehmen. Bei dir bleibt alles erhalten.', onclick: () => act('hide', 'Bei den Schülern ausgeblendet.', 'Prüfung bei allen Schülern aus dem Lernportfolio nehmen? Bei dir bleibt sie mit Korrektur erhalten.', { hidden: true }) }, '🙈 Bei Schülern ausblenden'));
   }
   if (st !== 'bereit') buttons.push(h('a', { class: 'btn', href: `/api/exams/${it.id}/export.zip`, title: 'Alle Prüfungen als PDF (je Schüler und gesamt) in einer ZIP-Datei' }, '⤓ ZIP'));
+  if (st === 'eingesammelt' || st === 'freigegeben') buttons.push(h('button', { class: 'danger', onclick: () => examSaveDelete(it, cls, refresh) }, '⤓ Als PDF sichern und löschen …'));
   // Liegt die Prüfung in keinem Fach, sehen sie nur die Leitungen, bis hier eines gewählt ist
   const fach = cls.leitung && cls.faecher?.length && !cls.archived ? h('select', { 'aria-label': `Fach der Prüfung ${it.title}`, title: 'Lehrkräfte dieses Fachs sehen und korrigieren die Prüfung', style: 'width:auto', onchange: async () => {
     try { await api(`/exams/${it.id}/fach`, { method: 'PUT', body: { fach: fach.value } }); toast('Fach gespeichert.'); } catch (x) { toast(x.message, true); }
     refresh();
   } }, h('option', { value: '' }, 'Fach wählen …'), cls.faecher.map((f) => h('option', { value: f, selected: f === it.fach }, f))) : null;
-  const progress = st === 'bereit' ? 'noch nicht gestartet' : `${it.submitted + it.corrected} von ${it.copies} abgegeben · ${it.corrected} korrigiert`;
+  const progress = st === 'bereit' ? (it.examDeletedAt ? `Abgaben als PDF gesichert und gelöscht am ${fmt(it.examDeletedAt)}` : 'noch nicht gestartet') : `${it.submitted + it.corrected} von ${it.copies} abgegeben · ${it.corrected} korrigiert`;
   return h('li', {},
     h('div', { class: 'title' }, h('a', { href: `#/vorschau/${it.id}` }, it.title),
       it.fieldCount ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, `${it.fieldCount} Felder`) : null,
@@ -1386,6 +1389,60 @@ function examTeacherItem(it, cls, refresh) {
     it.examHidden ? h('span', { class: 'badge', title: 'Schüler sehen diese Prüfung nicht mehr' }, 'ausgeblendet') : null,
     h('span', { class: 'row', style: 'gap:.4rem' }, buttons),
     panel);
+}
+
+// Prüfung abschließen: erst die PDFs herunterladen, dann (mit eigener Bestätigung) alle Abgaben löschen
+function examSaveDelete(it, cls, refresh) {
+  let stand = null;
+  const info = h('p', { class: 'small', 'aria-live': 'polite' });
+  const ok = h('input', { type: 'checkbox', disabled: true, onchange: () => { del.disabled = !ok.checked; } });
+  const del = h('button', { class: 'danger', disabled: true, onclick: async () => {
+    if (!confirm(`Alle Abgaben von „${it.title}“ in ${cls.name} endgültig löschen?\nDas lässt sich nicht rückgängig machen.`)) return;
+    del.disabled = true;
+    try {
+      const r = await api(`/exams/${it.id}/loeschen`, { body: { gesichert: true, stand } });
+      toast(`${r.abgaben} Abgaben gelöscht.`);
+      box.remove();
+      refresh();
+    } catch (x) { info.className = 'error small'; info.textContent = x.message; ok.checked = false; }
+  } }, 'Abgaben löschen …');
+  const load = h('button', { class: 'primary', onclick: async () => {
+    load.disabled = ok.disabled = del.disabled = true;
+    ok.checked = false;
+    stand = null;
+    info.className = 'small';
+    info.textContent = '⏳ PDFs werden erstellt …';
+    try {
+      const res = await fetch(`/api/exams/${it.id}/export.zip`, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Herunterladen fehlgeschlagen.');
+      const blob = await res.blob();
+      const soll = Number(res.headers.get('Content-Length'));
+      if (!blob.size || (soll && !res.headers.get('Content-Encoding') && soll !== blob.size)) throw new Error('Die Datei ist nicht vollständig angekommen. Bitte noch einmal herunterladen.');
+      const url = URL.createObjectURL(blob);
+      const a = h('a', { href: url, download: `${cls.name} ${it.title}.zip`.replace(/[\\/:*?"<>|]+/g, ' ') });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      stand = res.headers.get('X-Heft-Stand');
+      ok.disabled = false;
+      info.textContent = '✓ Heruntergeladen. Bitte die ZIP öffnen und kurz prüfen, ob alle Prüfungen da sind.';
+    } catch (x) {
+      info.className = 'error small';
+      info.textContent = x.message;
+    }
+    load.disabled = false;
+  } }, '⤓ PDFs herunterladen');
+  const box = h('div', { class: 'modal-back', onclick: (e) => e.target === box && box.remove() });
+  box.append(h('div', { class: 'modal', style: 'max-width:520px' },
+    h('h2', { style: 'margin-top:0' }, 'Prüfung sichern und löschen'),
+    h('p', {}, `„${it.title}“, ${cls.name}: ${it.submitted + it.corrected} von ${it.copies} abgegeben, ${it.corrected} korrigiert.`),
+    it.submitted ? h('p', { class: 'error small' }, `${it.submitted} ${it.submitted === 1 ? 'Abgabe ist' : 'Abgaben sind'} noch nicht als korrigiert markiert.`) : null,
+    h('p', {}, h('b', {}, '1. Sichern')), h('p', { class: 'small' }, 'Die ZIP enthält eine PDF je Schüler, eine PDF mit allen Prüfungen und eine Übersicht der Ergebnisse.'), load, info,
+    h('p', {}, h('b', {}, '2. Löschen')), h('p', { class: 'small' }, 'Danach sehen auch die Schüler ihre Prüfung und die Punkte nicht mehr. Leistungsnachweise hebt die Schule zwei Jahre auf, gezählt ab Ende des Schuljahres. Das gilt jetzt für deine PDFs.'),
+    h('label', { class: 'chk' }, ok, ' Ich habe die PDFs geöffnet und sicher abgelegt.'),
+    h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:.8rem' }, h('button', { onclick: () => box.remove() }, 'Schließen'), del)));
+  document.body.append(box);
 }
 
 // Einsammeln: alle oder nur wer keinen Zeitzuschlag hat
@@ -1600,8 +1657,14 @@ async function membersView(cls) {
   const teachers = await teachersCard(cls, { h, api, toast, me });
   const members = await api(`/classes/${cls.id}/members`);
   const students = (rows) => rows.filter((u) => u.role === 'student');
-  if (!cls.leitung) return h('div', {}, teachers, h('h2', {}, 'Schüler'),
-    h('table', { class: 'list' }, h('tr', {}, h('th', {}, 'Name')), students(members).map((u) => h('tr', {}, h('td', {}, u.displayName)))));
+  let extras = new Map();
+  try { extras = new Map((await api(`/classes/${cls.id}/zeitzuschlag`)).map((x) => [x.userId, x])); } catch {}
+  if (!cls.leitung) {
+    const zuschlag = (x) => (x ? [x.percent ? `+${x.percent} %` : '', x.minutes ? `+${x.minutes} min` : ''].filter(Boolean).join(' ') : '–');
+    return h('div', {}, teachers, h('h2', {}, 'Schüler'),
+      h('table', { class: 'list' }, h('tr', {}, h('th', {}, 'Name'), h('th', { title: 'Nachteilsausgleich bei Prüfungen, festgelegt von der Klassenleitung' }, 'Zeitzuschlag')),
+        students(members).map((u) => h('tr', {}, h('td', {}, u.displayName), h('td', {}, zuschlag(extras.get(u.id)))))));
+  }
   const result = h('div');
   const addStudents = h('form', {
     onsubmit: async (e) => {
@@ -1622,8 +1685,6 @@ async function membersView(cls) {
   h('div', { style: 'margin-top:.5rem' }, h('button', { class: 'primary' }, 'Konten anlegen')));
 
   const listBox = h('div');
-  let extras = new Map();
-  try { extras = new Map((await api(`/classes/${cls.id}/zeitzuschlag`)).map((x) => [x.userId, x])); } catch {}
   const extraCell = (u) => {
     const x = extras.get(u.id) || { percent: 0, minutes: 0 };
     const save = async () => {
@@ -1903,7 +1964,7 @@ async function viewSettings() {
     me.role !== 'student' ? h('section', { class: 'card', style: 'max-width:420px' }, h('h2', { style: 'margin-top:0;font-size:1.1rem' }, '📅 Schuljahreswechsel'),
       h('p', { class: 'small muted' }, 'Klassen hochstufen (z. B. IT10A → IT11A), alte Lernportfolios archivieren, alle Lernportfolios einer Klasse als ZIP.'),
       h('a', { class: 'btn', href: '#/schuljahr' }, 'Zum Schuljahreswechsel')) : '',
-    me.role === 'admin' ? backupCard() : '', me.role === 'admin' ? deleteCard({ h, api, toast }) : ''));
+    me.role === 'admin' ? backupCard() : '', me.role === 'admin' ? deleteCard({ h, api, toast }) : '', me.role === 'admin' ? protocolCard({ h, api, fmt }) : ''));
 }
 
 // Benachrichtigungen (je Gerät einschalten, Arten für das ganze Konto)
@@ -2035,6 +2096,11 @@ async function route() {
   document.querySelector('main').className = '';
   document.body.classList.remove('viewing');
   const hash = location.hash || '#/';
+  // Infoseite: auch ohne Anmeldung
+  if (hash === '#/datenschutz' && (me || !(await fetch('/api/me', { credentials: 'same-origin' }).catch(() => null))?.ok)) {
+    renderUser();
+    return privacyView({ h, crumbs, $app, me });
+  }
   if (!me && hash !== '#/login') {
     try {
       me = (await api('/me')).user;
@@ -2048,6 +2114,7 @@ async function route() {
     }
   }
   renderUser();
+  if (me && hash === '#/datenschutz') return privacyView({ h, crumbs, $app, me });
   if (me?.mustChangePassword && hash !== '#/login') return viewSettings();
   if (me) {
     watchPresentations();

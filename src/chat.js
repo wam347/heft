@@ -31,10 +31,10 @@ function wipe(fn, d = db) {
 }
 const purge = () => wipe(() => db.prepare(`DELETE FROM job_chat WHERE at < datetime('now', '-${CHAT_TAGE} days')`).run().changes);
 const removeJob = (jobId) => wipe(() => db.prepare('DELETE FROM job_chat WHERE group_id IN (SELECT id FROM job_groups WHERE job_id = ?)').run(jobId));
-// Kopie der Datenbank für die Sicherung: ohne Chats, sonst lägen sie dort noch Monate
+// Kopie der Datenbank für die Sicherung: ohne Chats und ohne Protokoll, sonst lägen sie dort noch Monate
 function stripFile(file) {
   const d = new (require('better-sqlite3'))(file);
-  try { wipe(() => d.prepare('DELETE FROM job_chat').run(), d); } finally { d.close(); }
+  try { wipe(() => { d.prepare('DELETE FROM job_chat').run(); d.prepare('DELETE FROM protokoll').run(); }, d); } finally { d.close(); }
 }
 
 const count = (groupId) => db.prepare('SELECT COUNT(*) n FROM job_chat WHERE group_id = ? AND deleted IS NULL').get(groupId).n;

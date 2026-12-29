@@ -81,16 +81,16 @@ function renderOverlays(ctx) {
   }
   // Umfrage für Schüler
   let ov = document.getElementById('poll-overlay');
-  const polls = [...state.values()].map((s) => s.poll).filter((p) => p && p.myVote === null && p.open && me?.role === 'student');
+  const polls = [...state.values()].map((s) => s.poll).filter((p) => p && !p.dabei && p.open && me?.role === 'student');
   const results = [...state.values()].map((s) => s.poll).filter((p) => p && p.showResults && me?.role === 'student' && !polls.includes(p));
   const p = polls[0] || results[0];
   if (!p) return ov?.remove();
-  if (ov?.dataset.key === `${p.id}:${p.myVote === null}:${p.showResults}:${JSON.stringify(p.counts || p.words || '')}`) return;
+  if (ov?.dataset.key === `${p.id}:${!p.dabei}:${p.showResults}:${JSON.stringify(p.counts || p.words || '')}`) return;
   if (!ov) {
     ov = h('div', { id: 'poll-overlay' });
     document.body.append(ov);
   }
-  ov.dataset.key = `${p.id}:${p.myVote === null}:${p.showResults}:${JSON.stringify(p.counts || p.words || '')}`;
+  ov.dataset.key = `${p.id}:${!p.dabei}:${p.showResults}:${JSON.stringify(p.counts || p.words || '')}`;
   const vote = async (answer) => {
     try {
       await api(`/polls/${p.id}/vote`, { body: { answer } });
@@ -99,7 +99,7 @@ function renderOverlays(ctx) {
   };
   const box = h('div', { class: 'pollcard' },
     h('div', { class: 'pq' }, '📊 ', p.question),
-    p.myVote === null && p.open
+    !p.dabei && p.open
       ? (p.kind === 'wort'
         ? (() => {
           const inp = h('input', { maxlength: 40, placeholder: 'Ein Wort oder kurz …' });
@@ -107,7 +107,7 @@ function renderOverlays(ctx) {
         })()
         : h('div', { class: 'popts' }, p.options.map((o, i) => h('button', { onclick: () => vote(i) }, o))))
       : pollResults(h, p),
-    p.myVote === null && p.open ? h('div', { class: 'muted small' }, 'Anonym – die Lehrkraft sieht nur, wie viele was gewählt haben.') : h('button', { class: 'x', style: 'align-self:flex-end', onclick: () => ov.remove() }, 'Schließen'));
+    !p.dabei && p.open ? h('div', { class: 'muted small' }, 'Anonym: Gespeichert wird nur, wie oft eine Antwort gewählt wurde. Deine Stimme lässt sich danach nicht ändern.') : h('button', { class: 'x', style: 'align-self:flex-end', onclick: () => ov.remove() }, 'Schließen'));
   ov.replaceChildren(box);
 }
 

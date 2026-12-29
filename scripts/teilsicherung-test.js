@@ -116,7 +116,7 @@ const hat = (dir, name) => [DATA, path.join(SICH, 'dateien')].map((b) => fs.exis
   const ua = new Database(uralt);
   ua.pragma('foreign_keys = OFF');
   for (const [t, c] of [['users', 'verlassen_am'], ['users', 'ldap'], ['classes', 'archived'], ['boards', 'share_class'], ['decks', 'class_deck'], ['copies', 'kopf_json']]) ua.exec(`ALTER TABLE ${t} DROP COLUMN ${c}`);
-  for (const t of ['job_members', 'job_fields', 'job_groups', 'jobs', 'polls', 'poll_votes', 'time_extra']) ua.exec(`DROP TABLE ${t}`);
+  for (const t of ['job_members', 'job_fields', 'job_groups', 'jobs', 'polls', 'poll_counts', 'time_extra']) ua.exec(`DROP TABLE ${t}`);
   ua.close();
   let alt = await admin('/backup/auswahl', fs.readFileSync(uralt), 'POST', 'application/octet-stream');
   assert.deepEqual([alt.code, alt.klassen.length, alt.konten.length], [200, 2, 4], alt.error);

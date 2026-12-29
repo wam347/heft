@@ -161,7 +161,7 @@ const login = async (u) => { const c = client(); assert.equal((await c('/login',
 
   // ---------- Verwalten ----------
   const kid = (await luigi(`/classes/${T}/members`)).list.find((u) => u.role === 'student');
-  for (const [p, body, m] of [[`/classes/${T}/students`, { names: 'X Y' }], [`/classes/${T}/daten`, { beruf: 'x' }, 'PUT'], [`/classes/${T}/zeitzuschlag`], [`/classes/${T}/members/${kid.id}`, null, 'DELETE'], [`/users/${kid.id}/reset-password`, {}], [`/classes/${T}/themen/spalten`, { title: 'LF9 X' }], [`/exams/${exam.id}/fach`, { fach: 'Betriebssysteme' }, 'PUT']])
+  for (const [p, body, m] of [[`/classes/${T}/students`, { names: 'X Y' }], [`/classes/${T}/daten`, { beruf: 'x' }, 'PUT'], [`/classes/${T}/zeitzuschlag`, { userId: kid.id, percent: 25 }, 'PUT'], [`/classes/${T}/members/${kid.id}`, null, 'DELETE'], [`/users/${kid.id}/reset-password`, {}], [`/classes/${T}/themen/spalten`, { title: 'LF9 X' }], [`/exams/${exam.id}/fach`, { fach: 'Betriebssysteme' }, 'PUT']])
     assert.ok([403, 404].includes((await peach(p, body, m)).code), p);
   assert.equal((await peach(`/classes/${T}/hochstufen`, { name: 'TAI12' })).code, 404);
   assert.equal((await luigi(`/classes/${T}/zeitzuschlag`)).code, 200);
