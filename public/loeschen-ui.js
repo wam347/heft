@@ -1,6 +1,6 @@
 // Karte „Konten und Klassen löschen“ (nur Admin): fällige Konten nach der Löschfrist, einzelne Konten, Klassen und Archive.
 export function deleteCard({ h, api, toast }) {
-  const card = h('section', { class: 'card', style: 'max-width:640px' }, h('h2', { style: 'margin-top:0;font-size:1.1rem' }, '🗑 Konten und Klassen löschen ', h('span', { class: 'muted small' }, '– nur für Administratoren')));
+  const card = h('section', { class: 'card' }, h('h2', { style: 'margin-top:0;font-size:1.1rem' }, '🗑 Konten und Klassen löschen ', h('span', { class: 'muted small' }, '– nur für Administratoren')));
   const body = h('div', {}, h('p', { class: 'muted small' }, '…'));
   card.append(body);
   const day = (s) => (s ? String(s).slice(0, 10).split('-').reverse().join('.') : '');
