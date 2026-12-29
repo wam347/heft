@@ -1,6 +1,7 @@
 // Aufträge: Reiter mit Ordnerbaum, Start und Übersicht (Lehrkraft), Gruppenansicht mit sechs Phasen (Schüler), Leiste
 import { foldable } from './folds.js';
 import { beamer } from './classroom-ui.js';
+import { groupChat } from './chat-ui.js';
 
 const deDate = (d) => String(d).split('-').reverse().join('.');
 const ICON = ['🎫', '📖', '💡', '🔧', '✅', '📝'];
@@ -10,14 +11,14 @@ const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k !
 export function renderJobPill(ctx, jobs) {
   const { h } = ctx;
   let el = document.getElementById('job-pill');
-  const mine = jobs.filter((j) => j && !j.teacher && j.groupId && location.hash !== `#/auftrag/${j.groupId}`);
+  const mine = jobs.filter((j) => j && !j.teacher && j.groupId && location.hash.split('/').slice(0, 3).join('/') !== `#/auftrag/${j.groupId}`);
   if (!mine.length) return el?.remove();
   if (!el) {
     el = h('div', { id: 'job-pill' });
     document.body.append(el);
   }
-  put(el, mine.map((j) => h('a', { href: `#/auftrag/${j.groupId}` },
-    h('span', {}, ICON[j.phase]), h('b', {}, j.phase === 0 ? `Neues Ticket${j.von ? ` von ${j.von}` : ''}` : `${j.phase + 1}. ${j.phaseName}`), h('span', { class: 'lbl' }, `${j.groupName} · öffnen`))));
+  put(el, mine.map((j) => h('a', { href: `#/auftrag/${j.groupId}${j.chat ? '/chat' : ''}` },
+    h('span', {}, ICON[j.phase]), h('b', {}, j.phase === 0 ? `Neues Ticket${j.von ? ` von ${j.von}` : ''}` : `${j.phase + 1}. ${j.phaseName}`), h('span', { class: 'lbl' }, `${j.groupName} · öffnen`), j.chat ? h('span', { class: 'cbadge', 'aria-label': `${j.chat} neue Nachrichten im Gruppen-Chat` }, `💬 ${j.chat}`) : null)));
 }
 
 // ---------- Ordnerbaum wie im Lernportfolio (LF › Kapitel › Auftrag) ----------
@@ -226,7 +227,7 @@ export async function viewJob(groupId, ctx) {
         else setTyping();
       }
     } catch (x) {
-      if (!x.offline && alive) { alive = false; put(root, h('div', { class: 'card' }, h('p', {}, x.message), h('a', { href: '#/' }, 'Zur Startseite'))); }
+      if (!x.offline && alive) { alive = false; chat?.stop(); put(root, h('div', { class: 'card' }, h('p', {}, x.message), h('a', { href: '#/' }, 'Zur Startseite'))); }
     } finally {
       busy = false;
       if (again) { again = false; refresh(); }
@@ -236,13 +237,15 @@ export async function viewJob(groupId, ctx) {
   window.addEventListener('heft-auftrag', onMsg);
   const iv = setInterval(refresh, 10000); // falls die Live-Verbindung fehlt; löst auch abgelaufene „schreibt gerade“
   crumbs({ label: d.class.name, href: `#/klasse/${d.class.id}/auftraege` }, { label: 'Auftrag', href: `#/auftrag/${d.id}` });
-  put($app, root);
+  const chat = d.makeup ? null : groupChat(d.id, ctx);
+  put($app, root, chat?.el);
   render();
   document.getElementById('job-pill')?.remove();
   return async () => {
     alive = false;
     clearInterval(iv);
     window.removeEventListener('heft-auftrag', onMsg);
+    chat?.stop();
     await flush();
   };
 }
@@ -348,7 +351,7 @@ async function jobCard(cls, ctx) {
         h('tr', {}, h('th', {}, 'Gruppe'), h('th', {}, 'Ticket'), j.phases.slice(2).map((p) => h('th', {}, p.name))),
         j.groups.map((g) => [
           h('tr', {},
-            h('td', {}, h('a', { href: `#/auftrag/${g.id}` }, h('b', {}, g.name)), g.makeup ? h('span', { class: 'badge begonnen', style: 'margin-left:.4rem' }, 'allein') : null, h('div', { class: 'small' }, g.members.map((m) => m.name + (m.role ? ` (${m.role})` : '')).join(', '))),
+            h('td', {}, h('a', { href: `#/auftrag/${g.id}` }, h('b', {}, g.name)), g.makeup ? h('span', { class: 'badge begonnen', style: 'margin-left:.4rem' }, 'allein') : null, h('div', { class: 'small' }, g.members.map((m) => m.name + (m.role ? ` (${m.role})` : '')).join(', ')), g.makeup ? null : h('a', { class: 'small', href: `#/auftrag/${g.id}/chat` }, `💬 Chat (${g.chat})`)),
             h('td', { class: 'small' }, h('b', {}, j.tickets[g.ticket].name), h('div', {}, j.tickets[g.ticket].betreff)),
             g.progress.slice(2).map((p) => h('td', {}, h('span', { class: 'badge ' + (!p.filled ? 'offen' : p.filled < p.total ? 'begonnen' : 'korrigiert') }, `${p.filled}/${p.total}`)))),
           h('tr', { class: 'jmore' }, h('td', { colspan: 6 }, h('details', { open: openGroups.has(g.id), ontoggle: (e) => (e.target.open ? openGroups.add(g.id) : openGroups.delete(g.id)) }, h('summary', {}, 'Antworten ansehen'),
@@ -383,12 +386,13 @@ async function jobCard(cls, ctx) {
   render();
   let t = null;
   const onMsg = (e) => {
-    if (!card.isConnected) return window.removeEventListener('heft-auftrag', onMsg);
-    if (e.detail.type !== 'auftrag' || e.detail.classId !== cls.id || draft) return;
+    if (!card.isConnected) { window.removeEventListener('heft-auftrag', onMsg); return window.removeEventListener('heft-chat', onMsg); }
+    if (e.detail.classId !== cls.id || draft) return;
     clearTimeout(t);
     t = setTimeout(() => run(reload), 600);
   };
   window.addEventListener('heft-auftrag', onMsg);
+  window.addEventListener('heft-chat', onMsg); // Zahl der Nachrichten
   return card;
 }
 

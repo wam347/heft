@@ -29,7 +29,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Benachrichtigungen | Aufs iPad/Handy/PC: neues Blatt, Abgabe morgen, Korrektur oder Rückmeldung da, Pinnwand-Nachricht (je Art abschaltbar) |
 | Themen | Je Klasse ankreuzen, welches Thema in welchem Fach oder Lernfeld drankommt; Stand gilt im nächsten Schuljahr als Standard |
 | Punkte | Als Excel-Datei je Klasse: Übersicht in Prozent und ein Reiter pro Lernfeld |
-| Aufträge | Unterricht nach der vollständigen Handlung: Kunden-Ticket je Gruppe, sechs Phasen, gemeinsame Planung und Doku, Gruppen wechseln |
+| Aufträge | Unterricht nach der vollständigen Handlung: Kunden-Ticket je Gruppe, sechs Phasen, gemeinsame Planung und Doku, Gruppen-Chat, Gruppen wechseln |
 | Sicherung | Täglich automatisch in einen eigenen Ordner, 7 täglich + 4 wöchentlich + 6 monatlich |
 | Export | Ein Blatt oder das ganze Heft als PDF: Deckblatt (Johann-Bierwirth-Schule, Logo, Klasse mit Schuljahr, Ausbildungsberuf), Gesamtinhalt, je Lernfeld/Fach eine eigene Inhaltsseite – alle Einträge anklickbar; Lesezeichen (oben Deckblatt und Inhalt, je Lernfeld auf seine Inhaltsseite), „↑ Inhalt“ unten auf jeder Seite, Seitenzahlen; Notizfläche verbreitert die Seite; Unicode-Schrift, also auch Ukrainisch und Türkisch |
 
@@ -523,12 +523,25 @@ Planung, Ausführung, Kontrolle, Bewertung.
 3. **▶ Weiter** schaltet die nächste Phase bei allen frei und startet auf Wunsch den Timer. Frühere Phasen bleiben offen.
 4. Die Gruppe schreibt gemeinsam; schreibt jemand in einem Feld, ist es für die anderen so lange gesperrt. Für Skizzen und Fotos
    hat jede Gruppe eine gemeinsame Seite.
-5. **🖥 Vergleich** zeigt am Beamer die Gruppen mit demselben Ticket nebeneinander.
-6. **✔ Abschließen:** Die Doku (Ticket, Planung, Ausführung, Kontrolle, Bewertung) steht bei allen aus der Gruppe im Lernportfolio
+5. **💬 Gruppen-Chat:** Unten rechts im Auftrag stimmt sich die Gruppe ab, siehe unten.
+6. **🖥 Vergleich** zeigt am Beamer die Gruppen mit demselben Ticket nebeneinander.
+7. **✔ Abschließen:** Die Doku (Ticket, Planung, Ausführung, Kontrolle, Bewertung) steht bei allen aus der Gruppe im Lernportfolio
    und im Heft-PDF. Ohne Punkte und Note.
 
 **Nachzügler:** „kommt dazu“ steckt sie in die kleinste Gruppe, „arbeitet allein“ gibt ein eigenes Ticket mit allen Phasen. Bei
 einem durchgeführten Auftrag geht auch „nachholen lassen“. Die Anwesenheit wird nach 14 Tagen gelöscht.
+
+**Gruppen-Chat:** Jede Gruppe hat je Auftrag einen eigenen Chat.
+
+- Es schreiben nur die Mitglieder der Gruppe, solange der Auftrag läuft. Danach können sie nur noch lesen. Neue Nachrichten zeigt
+  die rote Leiste „Auftrag öffnen“ auch auf allen anderen Seiten. Es gibt keine Benachrichtigung aufs Gerät.
+- Wer den Auftrag als Lehrkraft sieht (Lehrkräfte des Fachs, Leitungen, Admin), kann mitlesen und Nachrichten löschen. Das steht für
+  die Schüler immer oben im Chat. In der Übersicht des Auftrags führt „💬 Chat“ zur jeweiligen Gruppe.
+- Eigene Nachrichten kann jeder löschen. Es bleibt nur der Hinweis, dass dort etwas gelöscht wurde.
+- **Löschfrist:** Jede Nachricht wird 30 Tage nach dem Schreiben gelöscht, mit dem Auftrag sofort (`CHAT_TAGE` in `src/chat.js`).
+  Chats stehen weder in der Doku noch im Heft-PDF, in der Suche oder in der Sicherung. Nach dem Einspielen einer Sicherung sind
+  sie deshalb leer.
+- Während einer Prüfung ist der Chat für Schüler gesperrt. Wer allein arbeitet, hat keinen Chat.
 
 **Ticketdatei** neben dem Arbeitsblatt im Material-Repo, der Name beginnt mit `_Auftrag`, z. B. `_Auftrag 2.4.4 Arbeitsspeicher.txt`:
 
@@ -633,6 +646,7 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/auth.js` | Anmeldung, Sitzungen, Rechte |
 | `src/sync.js` | git-Abgleich, Umwandlung, Verteilung, Versionen |
 | `src/auftrag.js` | Aufträge: Ticketdatei, Anwesenheit, Gruppen, Phasen, Doku |
+| `src/chat.js` | Gruppen-Chat der Aufträge: Rechte, Löschen, Löschfrist |
 | `src/export.js` | PDF-Export von Blatt und Heft |
 | `src/pptx.js` | Lösungsfelder aus PowerPoint lesen, Auswertung |
 | `src/webapp.js` | Token und Ergebnis-Schnittstelle für eigene Webapps |
