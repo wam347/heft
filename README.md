@@ -77,6 +77,8 @@ Jede Nacht um `BACKUP_TIME` (Standard 02:30, Zeitzone `TZ`, Standard Europe/Berl
 
 - `db/heft-JJJJ-MM-TT.sqlite.gz` – die Datenbank (alle Einträge, Korrekturen, Termine …), konsistent auch während des Betriebs.
   Aufbewahrt werden die letzten 7 Tage, 4 Wochen (je eine) und 6 Monate (je eine).
+- `db/heft-JJJJ-MM-TT_HHMMSS-von-hand.sqlite.gz` und `…-vor-einspielen.sqlite.gz` – Sicherungen über „Jetzt sichern“ und vor dem
+  Einspielen. Sie überschreiben die Nachtsicherung nicht. Es bleiben je die 5 neuesten, höchstens 30 Tage.
 - `dateien/` – Spiegel aller Dateien (PDFs, Bilder, Downloads, Sprachnachrichten). Da sie sich nie ändern, wird nur Neues kopiert.
 - `letzte-sicherung.json` – Ergebnis der letzten Sicherung.
 
@@ -85,12 +87,12 @@ Ohne Angabe ist `/backup` ein eigenes Docker-Volume (`heft-backup`). Besser auf 
 `sudo chown -R 1000:1000 /mnt/platte2/heft-backup`). Zusätzlich empfiehlt sich eine Kopie außer Haus (z. B. Hetzner Storage Box).
 Die Karte **💾 Datensicherung** steht für Admins auf der Startseite (unter Lehrkräfte und Webapps) und unter **Einstellungen**:
 
-- **⬇ Sicherung herunterladen** – der jetzige Stand als eine Datei `lernportfolio-sicherung-JJJJ-MM-TT.tar.gz`
+- **⬇ Sicherung des gesamten Lernportfolios** – der jetzige Stand als eine Datei `lernportfolio-sicherung-JJJJ-MM-TT.tar.gz`
   (Datenbank + alle PDFs, Bilder, Downloads, Sprachnachrichten).
 - **⬆ Sicherung einspielen …** – so eine Datei (oder eine Datenbank-Sicherung `heft-….sqlite.gz`) hochladen. Vorher wird
   der jetzige Stand automatisch gesichert („vor dem Einspielen“), dann startet der Server neu (Docker:
   `restart: unless-stopped`) und die Seite lädt nach ca. 10 Sekunden neu.
-- **Automatische Sicherungen** – jede einzeln herunterladen (⤓) oder zurückholen (↺ Einspielen); die Dateien kommen dabei
+- **Sicherung der Datenbank** – jede einzeln herunterladen (⤓) oder zurückholen (↺ Einspielen); die Dateien kommen dabei
   aus dem Sicherungsordner.
 
 Hinter einem Reverse Proxy (z. B. Nginx Proxy Manager) muss die erlaubte Upload-Größe für große Sicherungen reichen
