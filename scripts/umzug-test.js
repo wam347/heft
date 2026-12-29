@@ -131,6 +131,39 @@ const step = (t) => console.log('✓', t);
   assert.ok(themen.catalog().topics.has(TEC) && themen.catalog().topics.has(TEC2));
   step('Alter Ordner neu belegt: nichts springt zurück');
 
+  // Bereiche mit „00_Lehrer“ und „00_Prüfungen“ je Fach: Schüler bekommen davon nichts
+  const L = mkClass('Lehrer');
+  write('Lehrer/Fortbildung/Blatt.pdf', pdf);
+  await ok();
+  db.prepare("UPDATE copies SET status = 'abgegeben' WHERE sheet_id IN (SELECT id FROM sheets WHERE class_id = ?)").run(L);
+  const lehrer = state(L).blaetter;
+  const [EX, EX2] = ['Informatik/Betriebssysteme/00_Prüfungen/Kurzarbeit.pdf', 'Informatik/IT-Technik/00_Prüfungen/Test.pdf'];
+  const exam = db.prepare("SELECT id FROM sheets WHERE class_id = ? AND src = 'TAI11/Prüfungen/Kurzarbeit.pdf'").get(T).id;
+  mv('Unterricht', 'Informatik');
+  mv('TAI11/Prüfungen/Kurzarbeit.pdf', EX);
+  write(EX2, pdf);
+  mv('Lehrer', '00_Lehrer');
+  write('Informatik/00_Lehrer/Plan/Verteilung.pdf', pdf);
+  write('Informatik/00_Lehrer/Lose.pdf', pdf);
+  // Andere Schreibweise der Umlaute (Mac) wird auch erkannt
+  write('Informatik/Betriebssysteme/00_Prüfungen/Mac.pdf'.normalize('NFD'), pdf);
+  fs.appendFileSync(path.join(M, '_Umzug.txt'), 'Unterricht -> Informatik\nTAI11/Prüfungen -> Informatik/Betriebssysteme/00_Prüfungen\nLehrer -> 00_Lehrer\n');
+  const kopien = state(T).blaetter;
+  await ok();
+  const hat = (c) => db.prepare('SELECT s.id, s.src, sec.folder, sec.area FROM sheets s JOIN sections sec ON sec.id = s.section_id WHERE s.class_id = ? AND s.removed = 0').all(c);
+  const pr = (c) => hat(c).filter((s) => s.area === 'pruefung').map((s) => `${s.folder}|${s.src.split('/').pop()}`).sort();
+  assert.deepEqual(state(T).blaetter.filter((b) => kopien.some((k) => k.id === b.id)), kopien, 'Umzug des obersten Ordners');
+  assert.equal(hat(T).find((s) => s.src === EX).id, exam, 'Prüfung bleibt dieselbe');
+  assert.deepEqual(pr(T), ['LF2 Betriebssysteme/00_Prüfungen|Kurzarbeit.pdf', 'LF2 Betriebssysteme/00_Prüfungen|Mac.pdf']);
+  assert.deepEqual(pr(I), ['LF2 IT-Technik/00_Prüfungen|Test.pdf']);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM copies c JOIN sheets s ON s.id = c.sheet_id JOIN sections sec ON sec.id = s.section_id WHERE sec.area != 'bibliothek' AND s.class_id != ?").get(L).n, 0, 'keine Kopie für Schüler');
+  for (const c of [T, I, N]) assert.ok(!hat(c).some((s) => /00_Lehrer/.test(s.src)));
+  assert.ok(![...themen.catalog().topics.keys()].some((t) => /00_/.test(t)), 'weder Lehrerordner noch Prüfungen in der Tabelle');
+  assert.deepEqual(state(L).blaetter.filter((b) => b.id === lehrer[0].id), lehrer, 'Arbeit in der Lehrerklasse zieht mit');
+  assert.deepEqual(hat(L).map((s) => [s.folder, s.area]).sort(), [['Fortbildung', 'bibliothek'], ['Informatik', 'bibliothek'], ['Informatik/Plan', 'bibliothek']]);
+  assert.equal(themen.waiting(row(T), { id: 0, role: 'admin' }), 1, 'Prüfungen zählen nicht als neues Thema');
+  step('00_Lehrer nur für die Lehrerklasse, 00_Prüfungen je Fach und für Schüler verborgen');
+
   fs.rmSync(tmp, { recursive: true, force: true });
   process.exit(0);
 })().catch((e) => {

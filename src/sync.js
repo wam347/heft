@@ -4,7 +4,9 @@
 //   <Klasse>/<Abschnitt>/<Datei>       z. B. TAI11/01_LF2 Betriebssysteme/03_Dateisysteme.pptx
 //   <Klasse>/_Lehrer/<Datei>           nur für Lehrkräfte sichtbar
 //   <Klasse>/<Abschnitt>/_Zusatz/       Lernkarten, Vokabeln, Aufträge; zählt wie <Klasse>/<Abschnitt>
-//   Unterricht/<Fach>/<Thema>/<Datei>  gleich aufgebaut, für alle Klassen (Kreuze, siehe themen.js); _Umzug.txt: verschobene Ordner
+//   <Bereich>/<Fach>/<Thema>/<Datei>   gleich aufgebaut, für alle Klassen (Kreuze, siehe themen.js); _Umzug.txt: verschobene Ordner
+//   <Bereich>/<Fach>/00_Prüfungen/     Prüfungen des Fachs, für Klassen mit einem Kreuz im Fach
+//   00_Lehrer/, <Bereich>/00_Lehrer/   Lehrerklasse
 //   <Klasse>/<Abschnitt>/_Verweis.txt  holt die Dateien eines anderen Ordners dazu (siehe verweis.js)
 // Führende Nummern ("01_", "03 - ") bestimmen die Reihenfolge und werden im Titel ausgeblendet.
 const fs = require('fs');
@@ -65,7 +67,7 @@ function stripNumber(name) {
 
 // Unterordner beliebig tief ("LF2 IT-Technik/01 Hardware"); Lehrerbereich, wenn ein Teil mit _Lehrer beginnt
 function isTeacherFolder(folder) {
-  return folder.split('/').some((part) => /^_?lehrer/i.test(part));
+  return folder.split('/').some(verweis.isTeacherPart);
 }
 
 // Anzeigename: reine Ordnungsnummern ("01_", "02 ") weg, Kapitelnummern wie "2.4" oder "2.4.3_" bleiben stehen
@@ -80,7 +82,7 @@ const folderTitle = displayTitle;
 function sectionTitle(folder) {
   if (folder === '') return 'Allgemein';
   if (isTeacherFolder(folder)) {
-    const rest = folder.split('/').filter((p) => !/^_?lehrer/i.test(p)).map(folderTitle);
+    const rest = folder.split('/').filter((p) => !verweis.isTeacherPart(p)).map(folderTitle);
     return ['Lehrerbereich', ...rest].join(' › ');
   }
   return folder.split('/').map(folderTitle).join(' › ');
@@ -456,20 +458,28 @@ async function syncAll() {
       }
     }
     for (const d of classDirs)
-      if (!usedDirs.has(d.name) && !classes.some((c) => themen.fits(d.name, c.name)))
+      if (!usedDirs.has(d.name) && !verweis.isTeacherPart(d.name) && cat.dirs.has(d.name) && !classes.some((c) => themen.fits(d.name, c.name)))
         log('warn', `Ordner "${d.name}" wird von keiner Klasse verwendet – Klasse mit diesem Namen anlegen (oder z. B. ${d.name}A, ${d.name}B) oder Themen daraus im Reiter „Themen“ ankreuzen.`);
 
     // Stand nach Klassenordner und Verweis-Dateien: für die Lehrerklasse und als erster Stand der Kreuze
     function legacyEntries(cls) {
       const out = { entries: [], missing: [], warnings: [] };
-      for (const d of classDirs.filter((x) => themen.fits(x.name, cls.name))) {
-        const exact = d.name.toLowerCase().replace(/\s+/g, '') === cls.name.toLowerCase().replace(/\s+/g, '');
+      const staffClass = require('./staff').isStaffName(cls.name);
+      const dirs = classDirs.filter((x) => themen.fits(x.name, cls.name) || (staffClass && verweis.isStaffDir(x.name))).map((d) => ({ name: d.name, at: '' }));
+      // Lehrerklasse: dazu „00_Lehrer“ in jedem Bereich, im Heft unter dem Namen des Bereichs
+      if (staffClass)
+        for (const d of classDirs.filter((x) => !verweis.isTeacherPart(x.name)))
+          for (const s of listDir(path.join(cfg.MATERIAL_DIR, d.name))) if (s.isDirectory() && verweis.isStaffDir(s.name)) dirs.push({ name: `${d.name}/${s.name}`, at: d.name });
+      for (const d of dirs) {
+        const exact = staffClass || d.name.toLowerCase().replace(/\s+/g, '') === cls.name.toLowerCase().replace(/\s+/g, '');
         const { files, warnings, missing } = verweis.collect(cfg.MATERIAL_DIR, d.name, wantFile);
         out.warnings.push(...warnings);
         for (const rel of missing) out.missing.push(`${[d.name, rel].filter(Boolean).join('/')}/`);
         // Eigene Blätter je Klasse: bei Parallelklassen wird die Klasse an den Pfad gehängt
-        for (const { folder, file, full } of files)
-          out.entries.push({ folder, file, full, src: verweis.withoutExtra(path.relative(cfg.MATERIAL_DIR, full).split(path.sep).join('/').normalize('NFC')), relPath: [d.name, folder, file].filter(Boolean).join('/') + (exact ? '' : ` → ${cls.name}`) });
+        for (const { folder: inner, file, full } of files) {
+          const folder = [d.at, inner].filter(Boolean).join('/');
+          out.entries.push({ folder, file, full, src: verweis.withoutExtra(path.relative(cfg.MATERIAL_DIR, full).split(path.sep).join('/').normalize('NFC')), relPath: [d.name, inner, file].filter(Boolean).join('/') + (exact ? '' : ` → ${cls.name}`) });
+        }
       }
       return out;
     }

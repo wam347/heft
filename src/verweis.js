@@ -53,6 +53,11 @@ function matches(pattern, rel) {
   return parts.includes(p);
 }
 
+// Ordner nur für Lehrkräfte: „_Lehrer“, „Lehrer…“ und mit Nummer davor („00_Lehrer“)
+const isTeacherPart = (name) => /^(_|\d+[\s._-]*)?lehrer/i.test(name);
+// „00_Lehrer“ (mit Nummer) gehört zur Lehrerklasse, „_Lehrer“ zum Thema oder zur Klasse
+const isStaffDir = (name) => /^\d+[\s._-]*lehrer$/i.test(name);
+
 // „_Zusatz“ (Lernkarten, Vokabeln, Aufträge) ist nur Ordnung im Material: Die Dateien zählen, als lägen sie im Ordner darüber.
 const isExtraDir = (name) => /^_zusatz$/i.test(name);
 const withoutExtra = (rel) => rel.split('/').filter((p) => !isExtraDir(p)).join('/');
@@ -157,4 +162,4 @@ function ownFiles(root, base, want) {
   return [...out.values()];
 }
 
-module.exports = { ownFiles, isExtraDir, withoutExtra, numberOf, findDir, collect, parseVerweis, matches, isVerweisFile, listDir };
+module.exports = { ownFiles, isTeacherPart, isStaffDir, isExtraDir, withoutExtra, numberOf, findDir, collect, parseVerweis, matches, isVerweisFile, listDir };
