@@ -135,7 +135,7 @@ function viewLogin() {
         try {
           const r = await api('/login', { body: { username: form.username.value, password: form.password.value } });
           me = r.user;
-          offline.init(me);
+          if (!me.mustChangePassword) offline.init(me);
           renderUser();
           location.hash = '#/';
         } catch (x) {
@@ -1862,6 +1862,12 @@ async function viewSettings() {
         msg.className = '';
         msg.textContent = r.central ? 'Passwort geändert. Es gilt ab sofort für alle Schuldienste (JBS, Spiele …).' : 'Passwort geändert.';
         f.reset();
+        if (me.mustChangePassword) {
+          delete me.mustChangePassword;
+          offline.init(me);
+          location.hash === '#/' ? route() : (location.hash = '#/');
+          toast('Passwort geändert.');
+        }
       } catch (x) {
         msg.className = 'error';
         msg.textContent = x.message;
@@ -1877,6 +1883,11 @@ async function viewSettings() {
   h('label', {}, 'Neues Passwort (mind. 8 Zeichen)'), h('input', { name: 'n', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }),
   h('label', {}, 'Neues Passwort wiederholen'), h('input', { name: 'w', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }),
   h('div', { style: 'margin-top:1rem' }, h('button', { class: 'primary' }, 'Ändern')), msg);
+  if (me.mustChangePassword) {
+    f.prepend(h('div', { class: 'banner info' }, 'Bitte zuerst das Startpasswort ändern. Danach geht es weiter.'));
+    $app.replaceChildren(h('div', { class: 'settings' }, f));
+    return;
+  }
   $app.replaceChildren(h('div', { class: 'settings' }, f, pushCard(),
     me.role !== 'student' ? h('section', { class: 'card', style: 'max-width:420px' }, h('h2', { style: 'margin-top:0;font-size:1.1rem' }, '📅 Schuljahreswechsel'),
       h('p', { class: 'small muted' }, 'Klassen hochstufen (z. B. IT10A → IT11A), alte Lernportfolios archivieren, alle Lernportfolios einer Klasse als ZIP.'),
@@ -1993,14 +2004,17 @@ async function route() {
   if (!me && hash !== '#/login') {
     try {
       me = (await api('/me')).user;
-      offline.init(me);
-      pushc.refresh(api);
+      if (!me.mustChangePassword) {
+        offline.init(me);
+        pushc.refresh(api);
+      }
     } catch (x) {
       if (x.offline) $app.replaceChildren(h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Keine Verbindung'), h('p', {}, 'Auf diesem Gerät ist noch kein Lernportfolio gespeichert. Bitte einmal mit Verbindung anmelden – danach geht es auch offline.')));
       return;
     }
   }
   renderUser();
+  if (me?.mustChangePassword && hash !== '#/login') return viewSettings();
   if (me) {
     watchPresentations();
     watchClassroom({ h, api, toast, me });

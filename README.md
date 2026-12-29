@@ -65,7 +65,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 1. **Stacks → Add stack → Repository**, URL `https://github.com/wam347/heft`, Compose-Pfad `docker-compose.yml`.
 2. Optional unter *Environment variables* Werte anpassen (alle Variablen: [.env.example](.env.example)).
 3. Deploy. Die App läuft auf Port `3030`, Gotenberg nur intern.
-4. Als `admin` mit dem Startpasswort `lehrer` anmelden, Lehrkraft anlegen, die Klasse **TAI11** anlegen, unter **Mitglieder** die Lehrkraft und die Schüler eintragen –
+4. Als `admin` mit dem Startpasswort `lehrer` anmelden. Das Heft verlangt sofort ein neues Passwort, vorher geht nichts anderes. Dann Lehrkraft anlegen, die Klasse **TAI11** anlegen, unter **Mitglieder** die Lehrkraft und die Schüler eintragen –
    ohne eigenes Repo erscheint dann das mitgelieferte Beispielmaterial.
 
 Hinter einem Reverse Proxy (Nginx Proxy Manager, Caddy) mit HTTPS zusätzlich `COOKIE_SECURE=true` setzen.
@@ -119,6 +119,11 @@ Lehrkräfte melden sich mit ihrem Konto aus der zentralen Benutzerverwaltung an 
 - Das Admin-Konto (`ADMIN_USER`) bleibt immer lokal und ist der Notfallzugang.
 - **Schüler über LLDAP:** Ist ein Konto in einer Gruppe, die wie eine Heft-Klasse heißt, meldet es sich als Schüler an und kommt automatisch in diese Klasse (z. B. Gruppe `tai11` → Klasse `TAI11`; Groß-/Kleinschreibung und Leerzeichen egal). Die Klasse muss im Heft schon angelegt sein. Der Schüler erscheint in der Klassenliste erst nach seiner ersten Anmeldung. Aus Klassen wird niemand automatisch entfernt.
 - Schüler mit Heft-Konto (ausgedruckte Zugangsdaten) können sich weiterhin so anmelden.
+- **Gelöschte Konten sofort abmelden:** In LLDAP ein eigenes Konto anlegen (z. B. `heft-pruefung`), nur in die Gruppe
+  `lldap_strict_readonly` aufnehmen und in Portainer als `LLDAP_CHECK_USER` und `LLDAP_CHECK_PASSWORD` eintragen. Das Heft vergleicht
+  dann jede Minute: Wer in LLDAP gelöscht ist oder als Lehrkraft nicht mehr in der Gruppe `lehrer` ist, wird auf allen Geräten
+  abgemeldet. Ohne dieses Konto gilt eine Anmeldung bis zu 30 Tage weiter. Ist LLDAP nicht erreichbar, bleibt jeder angemeldet.
+  Ob der Abgleich läuft, steht für Admins auf der Karte „Konten und Klassen löschen“.
 - Ohne LLDAP: `LLDAP_URL=aus` setzen und in `docker-compose.yml` die `networks`-Zeilen auskommentieren.
 
 ## Prüfungen
@@ -694,7 +699,7 @@ dass Echtzeit-Sync und Offline-Modus später ohne Datenumbau dazukommen können.
 - Datenschutzbeauftragten und Schulleitung einbinden, Löschfrist festlegen
 - HTTPS über Reverse Proxy, `COOKIE_SECURE=true`
 - Sicherungsordner auf eine zweite Platte legen (`BACKUP_PATH`) und einmal die Wiederherstellung üben
-- Admin-Passwort ändern (Konto → Passwort)
+- Prüfkonto für LLDAP einrichten (siehe [Anmeldung über LLDAP](#anmeldung-über-lldap))
 
 ## Zusammenarbeit (gemeinsame Seiten)
 

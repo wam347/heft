@@ -142,11 +142,32 @@ function logout(req, res) {
 }
 
 function publicUser(u) {
-  return { id: u.id, username: u.username, displayName: u.display_name, role: u.role, ldap: !!u.ldap, fachbereiche: rollen.departmentsOf(u) };
+  return { id: u.id, username: u.username, displayName: u.display_name, role: u.role, ldap: !!u.ldap, ...(mustChange(u) ? { mustChangePassword: true } : {}), fachbereiche: rollen.departmentsOf(u) };
+}
+
+// Startpasswort „lehrer“ steht öffentlich in der Anleitung: Der Admin muss es ändern, bevor irgendetwas anderes geht.
+const START_PASSWORD = 'lehrer';
+const mustChange = (u) => u.role === 'admin' && !u.ldap && !u.pw_changed && cfg.ADMIN_PASSWORD === START_PASSWORD && u.username.toLowerCase() === cfg.ADMIN_USER.toLowerCase();
+const FREE_PATHS = new Set(['/api/me', '/api/me/password', '/api/login', '/api/logout']);
+
+// Alle Sitzungen eines Benutzers beenden, auch offene Live-Verbindungen (Präsentation, Chat-Hinweise, gemeinsame Seiten)
+const open = new Map(); // Benutzer → laufende Antworten
+function endSessions(userId) {
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+  for (const res of open.get(userId) || []) res.destroy();
+}
+function track(userId, res) {
+  if (!open.has(userId)) open.set(userId, new Set());
+  const set = open.get(userId);
+  set.add(res);
+  res.on('close', () => {
+    set.delete(res);
+    if (!set.size && open.get(userId) === set) open.delete(userId);
+  });
 }
 
 // Middleware: hängt req.user an, wenn eine gültige Sitzung besteht.
-function loadUser(req, _res, next) {
+function loadUser(req, res, next) {
   const token = req.cookies && req.cookies[COOKIE];
   if (token) {
     const row = db
@@ -157,7 +178,11 @@ function loadUser(req, _res, next) {
       .get(token, new Date().toISOString());
     if (row) {
       req.user = row;
+      if (/\/events$/.test(req.path)) track(row.id, res);
       if (row.role === 'student') require('./auftrag').markSeen(row);
+      if (mustChange(row) && req.path.toLowerCase().startsWith('/api/') && !FREE_PATHS.has(req.path)) {
+        return res.status(403).json({ error: 'Bitte zuerst das Startpasswort ändern.', mustChangePassword: true });
+      }
     }
   }
   next();
@@ -231,6 +256,8 @@ module.exports = {
   randomPassword,
   login,
   logout,
+  endSessions,
+  mustChange,
   loadUser,
   requireUser,
   requireTeacher,

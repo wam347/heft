@@ -44,4 +44,27 @@ async function lldapLogin(username, password) {
   }
 }
 
-module.exports = { lldapLogin };
+// Alle Konten mit Gruppen, gelesen mit dem Prüfkonto (siehe lldap-abgleich.js)
+let readToken = null;
+async function listUsers(username, password) {
+  for (let again = 0; ; again++) {
+    if (!readToken) {
+      const l = await post(`${cfg.LLDAP_URL}/auth/simple/login`, { username, password });
+      if (!l.ok) throw new Error(l.status >= 500 ? 'LLDAP ist nicht erreichbar.' : 'Das Prüfkonto wird von LLDAP abgelehnt (Name oder Passwort).');
+      readToken = (await l.json()).token;
+    }
+    const r = await post(`${cfg.LLDAP_URL}/api/graphql`, { query: '{users{id groups{displayName}}}', variables: {} }, { Authorization: `Bearer ${readToken}` });
+    if (r.status === 401 && !again) {
+      readToken = null; // abgelaufen (nach einem Tag)
+      continue;
+    }
+    const j = r.ok ? await r.json() : null;
+    if (!Array.isArray(j?.data?.users) || j.errors?.length) {
+      readToken = null;
+      throw new Error('LLDAP liefert keine Kontenliste. Ist das Prüfkonto in der Gruppe lldap_strict_readonly?');
+    }
+    return j.data.users.map((u) => ({ id: String(u.id), groups: (u.groups || []).map((g) => g.displayName) }));
+  }
+}
+
+module.exports = { lldapLogin, listUsers };

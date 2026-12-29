@@ -175,6 +175,7 @@ api.post('/me/password', auth.requireUser, async (req, res) => {
   const bcrypt = require('bcryptjs');
   if (!bcrypt.compareSync(String(oldPassword), req.user.pw_hash)) return bad(res, 400, 'Altes Passwort stimmt nicht.');
   if (String(newPassword).length < 8) return bad(res, 400, 'Das neue Passwort braucht mindestens 8 Zeichen.');
+  if (String(newPassword) === String(oldPassword)) return bad(res, 400, 'Das neue Passwort muss sich vom alten unterscheiden.');
   db.prepare('UPDATE users SET pw_hash = ?, pw_changed = 1 WHERE id = ?').run(auth.hashPassword(String(newPassword)), req.user.id);
   res.json({ ok: true });
 });
@@ -213,7 +214,7 @@ api.post('/users/:id/reset-password', auth.requireTeacher, (req, res) => {
   if (!allowed) return bad(res, 403, 'Kein Zugriff.');
   const password = auth.randomPassword();
   db.prepare('UPDATE users SET pw_hash = ? WHERE id = ?').run(auth.hashPassword(password), user.id);
-  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+  auth.endSessions(user.id);
   res.json({ username: user.username, displayName: user.display_name, password });
 });
 
@@ -1115,6 +1116,7 @@ app.listen(cfg.PORT, () => {
   require('./backup').schedule();
   require('./push').schedule();
   require('./search').schedule();
+  require('./lldap-abgleich').schedule();
 });
 
 module.exports = app;
