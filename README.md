@@ -29,6 +29,9 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Fehlerübersicht | Je Blatt: welche Aufgaben oft falsch sind, mit den häufigsten falschen Antworten, ohne Namen |
 | Live-Quiz | Fragen aus Lernkarten und Wortspeichern am Beamer, Antworten auf dem eigenen Gerät; nichts wird gespeichert |
 | Wochenrückblick | Schüler sehen, was sie in der Woche gemacht haben, zum Kopieren ins Berichtsheft |
+| Unterrichtsmethoden | Kartenabfrage, Zielscheibe, Lerntempoduett und Helfersystem mit Beamer; nichts wird gespeichert |
+| Verpasst | Schüler sehen für die Tage, an denen sie gefehlt haben, was dran war und was noch offen ist |
+| Lernstand-Blatt | Eine Seite A4 je Schüler zum Drucken, für Gespräche |
 | Klassen-Pizza | Alle 16 erledigten Blätter der Klasse ein neuer Belag, ohne Namen |
 | Suche | Über Titel und Text aller Blätter, eigene Eintragungen, Seiten, Notizblock, ToDos, Termine, Links und Pinnwand |
 | Benachrichtigungen | Aufs iPad/Handy/PC: neues Blatt, Abgabe morgen, Korrektur oder Rückmeldung da, Pinnwand-Nachricht (je Art abschaltbar) |
@@ -491,6 +494,10 @@ in `src/pizza.js` (Bilder dazu in `public/pizza-ui.js`), der Platz ist je eine Z
 **Wochenrückblick:** 🗓 auf der Klassenseite der Schüler. Blätter, Aufträge und Lernkarten der Woche nach Fach, zum Ändern und
 Kopieren. Lehrkräfte sehen ihn nicht, während einer Prüfung ist er gesperrt. Technik: `src/woche.js`.
 
+**Das habe ich verpasst:** 🤒 auf der Klassenseite der Schüler. Höchstens 31 Tage auf einmal, Tage mit eingetragener Abwesenheit
+stehen als Knopf da. Als „dran“ gilt ein Blatt, an dem an dem Tag mindestens ein Viertel der Klasse gearbeitet hat (wenigstens zwei),
+dazu Aufträge, Leistungsnachweise (nur der Tag) und Pinnwand. Technik: `src/verpasst.js`.
+
 ### Schreiben wie in GoodNotes
 
 - **Formerkennung:** Nach dem Zeichnen den Stift kurz still halten – aus der Linie wird eine gerade Linie (rastet bei 0°/45°/90° ein,
@@ -631,6 +638,16 @@ wenn alle abgegeben haben.
   der Mitspieler und die ersten fünf mit Punkten, den eigenen Platz sieht jeder nur auf seinem Gerät. Mitspielen ist freiwillig.
   Alles steht nur im Arbeitsspeicher und ist nach dem Beenden, nach zwei Stunden Ruhe oder einem Neustart weg. Eine Prüfung
   beendet das Quiz. Technik: `src/quiz.js`.
+- **Kartenabfrage:** Alle schreiben kurze Karten (höchstens zehn je Person), du ordnest sie unter bis zu sechs Überschriften: antippen
+  oder ziehen. Ohne Namen, wenn du es nicht anders einstellst. Neue Karten lassen sich am Beamer verdecken, bis sie einsortiert sind.
+  Das Ergebnis kannst du als Text kopieren.
+- **Zielscheibe:** Rückmeldung zu zwei bis acht Aussagen in 3 bis 10 Stufen, anonym, als Punkte auf der Scheibe mit Durchschnitt.
+- **Lerntempoduett:** Wer eine Aufgabe fertig hat, bekommt automatisch die nächste Person zum Vergleichen, die auch fertig ist. Kommt niemand
+  mehr nach, geht es zu dritt oder ohne Partner weiter. Am Beamer steht nur die Zahl derer, die noch allein arbeiten.
+- **Helfersystem:** Wer fertig ist, wird Helfer für diese Aufgabe. Wer Hilfe braucht, sehen nur mögliche Helfer und die Lehrkraft.
+  Für Fragen an die Lehrkraft bleibt „✋ Frage“ im Blatt.
+  Diese vier Methoden stehen nur im Arbeitsspeicher: weg nach dem Beenden, nach zwölf Stunden Ruhe oder einem Neustart. Eine Prüfung
+  beendet sie. Jede läuft je Klasse höchstens einmal, mehrere nebeneinander gehen. Technik: `src/methoden.js`.
 - **Zufällig aufrufen:** niemand kommt doppelt dran, bis alle einmal dran waren; Anwesenheit abhaken. Auch am Beamer.
 - **Gruppen auslosen:** nach Gruppengröße (höchstens … Personen, niemand bleibt allein) oder Anzahl; wer schon zusammen war,
   kommt möglichst nicht wieder zusammen, am Beamer zeigen, auf Knopfdruck je Gruppe eine gemeinsame Seite
@@ -701,6 +718,10 @@ Auftrag behält den Stand der Datei vom Start. Zeilen mit `#` sind Notizen, Fehl
 Reiter **Lernstand**: je Schüler und Lernfeld (oberste Ordnerebene) der Anteil der erreichten Punkte aus Selbstkontrolle,
 Webapps und Prüfungen, dazu Abgaben und gelernte Lernkarten, farbig wie eine Ampel, mit Klassendurchschnitt. Schüler
 sehen dort ihren eigenen Stand als Balken mit dem Durchschnitt der Klasse.
+
+**Lernstand-Blatt:** Lehrkräfte drucken dort eine Seite A4 je Schüler (Name antippen) oder für die ganze Klasse: Lernfelder,
+Themen ab 80 % und unter 60 %, offene Blätter, Platz für Notizen und Unterschriften. Enthalten sind nur die Fächer, die die
+Lehrkraft sieht, und nur freigegebene Prüfungen. Technik: `src/standblatt.js`.
 
 ### Schuljahreswechsel
 
@@ -790,6 +811,8 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/wetter.js` | Wetter für die Startseite über den Server |
 | `src/chat.js` | Gruppen-Chat der Aufträge: Rechte, Löschen, nur im Arbeitsspeicher |
 | `src/fehler.js`, `src/textbausteine.js` | Fehlerübersicht je Blatt, Textbausteine der Lehrkräfte |
+| `src/methoden.js` | Kartenabfrage, Zielscheibe, Lerntempoduett, Helfersystem |
+| `src/verpasst.js`, `src/standblatt.js` | „Das habe ich verpasst“, Lernstand-Blatt als PDF |
 | `src/quiz.js`, `src/pizza.js`, `src/woche.js` | Live-Quiz, Klassen-Pizza, Wochenrückblick |
 | `src/wechsel.js` | Klassenwechsel eines Schülers mit seinem Stand |
 | `src/krypto.js` | Verschlüsselte Sicherungen (ZIP mit AES-256) |

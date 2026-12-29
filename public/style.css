@@ -1099,3 +1099,66 @@ table.topics tr.del th, table.topics tr.del td { background: var(--begonnen); }
 .beamer .pizza-liste { gap: 1vh; margin: 2.5vh 0; }
 .beamer .pizza-liste li { font-size: 2.6vh; padding: .6vh 1vw; color: #fff; border-color: rgba(255,255,255,.35); }
 .beamer .pizza-liste li.da { color: #14532d; }
+
+/* ---------- Unterrichtsmethoden ---------- */
+#meth-overlay { position: fixed; inset: 0; z-index: 71; background: rgba(20,30,50,.45); display: flex; padding: 1rem; overflow-y: auto; }
+.pollcard.meth { margin: auto; }
+.pollcard.meth p { margin: 0; }
+.pollcard.meth > button.primary, .mruf .primary { padding: .7rem 1rem; font-size: 1.05rem; }
+.pollcard.meth textarea { width: 100%; font-size: 1.05rem; }
+#meth-pills { position: fixed; left: 50%; transform: translateX(-50%); bottom: 1rem; z-index: 47; display: flex; flex-direction: column; gap: .35rem; align-items: center; }
+#meth-pills button { background: var(--jbs-blau); color: #fff; border: 0; border-radius: 99px; padding: .55rem 1.1rem; box-shadow: 0 4px 14px rgba(0,0,0,.25); white-space: nowrap; }
+body:has(#quiz-pill) #meth-pills { bottom: 4.2rem; }
+@media (max-width: 860px) { #meth-pills { bottom: 7rem; } body:has(#quiz-pill) #meth-pills { bottom: 10rem; } }
+.mkarten { display: flex; flex-direction: column; gap: .4rem; }
+.mkarte { display: flex; align-items: center; gap: .5rem; background: #fff7d6; border-radius: 8px; padding: .3rem .3rem .3rem .7rem; }
+.mkarte span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mkarte button { border: 0; background: none; font-size: 1.2rem; }
+.mskala { display: flex; justify-content: space-between; }
+.maussage { display: flex; flex-direction: column; gap: .3rem; }
+.mstufen { display: flex; gap: .3rem; }
+.pollcard.meth > button, .mstufen button { justify-content: center; text-align: center; }
+.mstufen button { flex: 1; min-width: 0; padding: .6rem 0; }
+.mstufen button.an { background: var(--jbs-blau); color: #fff; border-color: var(--jbs-blau); }
+.mschritte { display: flex; gap: .4rem; }
+.mschritte span { width: 2rem; height: 2rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--offen); font-weight: 700; }
+.mschritte .da { background: #c9efd3; color: #14532d; } .mschritte .jetzt { background: var(--jbs-blau); color: #fff; }
+.mgross { font-size: 1.25rem; }
+.mruf { background: var(--accent-soft); border-radius: 10px; padding: .7rem .9rem; display: flex; flex-direction: column; gap: .5rem; align-items: flex-start; }
+.maufgabe { display: flex; align-items: center; gap: .5rem; } .maufgabe b { flex: 1; }
+.maufgabe.da button { background: #c9efd3; color: #14532d; border-color: #c9efd3; }
+.mziel svg { display: block; width: min(300px, 100%); margin: 0 auto; }
+.mlegende { display: flex; flex-direction: column; gap: .35rem; }
+.mlegende > div { display: flex; gap: .5rem; align-items: baseline; }
+.mlegende b { flex: none; color: #fff; border-radius: 50%; width: 1.5em; height: 1.5em; display: inline-flex; align-items: center; justify-content: center; font-size: .85em; }
+.mlegende span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .mlegende em { font-style: normal; font-weight: 700; white-space: nowrap; }
+.mlegende p { font-size: .9em; margin: .3rem 0 0; }
+.mform, .mlauf { display: flex; flex-direction: column; gap: .5rem; margin-bottom: .7rem; }
+.mlauf p { margin: 0; }
+.mform input:not([type=checkbox]):not([type=number]), .mform textarea { width: 100%; }
+.mform textarea, .pollcard.meth textarea { min-height: 0; height: auto; }
+.mform input[type=number] { width: 4.5rem; }
+.mspalten { display: flex; flex-wrap: wrap; gap: .3rem; }
+.mspalten span { background: var(--accent-soft); border-radius: 99px; padding: .1rem .2rem .1rem .7rem; overflow-wrap: anywhere; }
+.mspalten button { border: 0; background: none; min-height: 0; padding: .1rem .5rem; }
+.mwartet span { flex: 1; }
+.beamer.meth { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 2vh; }
+.beamer.meth h1 { font-size: 5vh; margin: 0; padding-right: 5rem; overflow-wrap: anywhere; }
+.beamer.meth .btipp { margin: 0; font-size: 2.2vh; opacity: .85; }
+.bmeth { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2vh; font-size: 3vh; } .bmeth > p { margin: 0; }
+.bkarten, .bspalten { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1vw; }
+.bspalte { background: rgba(255,255,255,.1); border-radius: 14px; padding: 1.4vh 1vw; overflow-y: auto; min-height: 0; }
+.bspalte header { font-size: 2.8vh; font-weight: 700; margin-bottom: 1.2vh; overflow-wrap: anywhere; cursor: default; }
+.bkarten .bspalte header { cursor: pointer; } .bspalte header small { opacity: .75; font-weight: 400; }
+.bspalte p { font-size: 2.3vh; margin: 0 0 1vh; opacity: .9; }
+.bkarte { background: #fff7d6; color: #222; border-radius: 10px; padding: 1.1vh .8vw; margin-bottom: 1vh; font-size: 2.6vh; line-height: 1.25; overflow-wrap: anywhere; }
+.bkarten .bkarte { cursor: grab; } .bkarte.an { box-shadow: 0 0 0 4px #ffd166; }
+.bkarte small { display: block; font-size: 1.9vh; color: #555; } .bkarte button { margin-top: .8vh; font-size: 1.9vh; }
+.bkarte.paar { background: #d5f2dd; } .bkarte.wartet { background: #ffe3b0; }
+.beamer .mziel { flex: 1; min-height: 0; display: flex; gap: 3vw; align-items: center; }
+.beamer .mziel svg { flex: none; width: auto; height: 82vh; max-width: 55vw; margin: 0; }
+.beamer .mlegende { flex: 1; font-size: 3vh; gap: 1.8vh; }
+
+/* ---------- Das habe ich verpasst ---------- */
+.verpasst .row { align-items: center; } .verpasst input[type=date] { width: auto; }
+.mpins { padding-left: 1.2rem; }
