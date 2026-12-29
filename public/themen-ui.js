@@ -33,18 +33,20 @@ export async function themenView(cls, { h, api, toast }, reload) {
   const valid = new Set(topics().flatMap((t) => [t.src, ...t.files.map((f) => f.src)]));
   for (const k of [...draft.keys()]) if (!valid.has(k)) draft.delete(k);
 
-  const box = (key, st, label, onclick) =>
-    h('td', {}, h('button', { class: `tick ${st}`, role: 'checkbox', 'data-key': key, 'aria-checked': st === 'an' ? 'true' : st === 'teil' ? 'mixed' : 'false', 'aria-label': label, disabled: data.readOnly, onclick },
+  const box = (key, st, label, onclick, locked) =>
+    h('td', {}, h('button', { class: `tick ${st}`, role: 'checkbox', 'data-key': key, 'aria-checked': st === 'an' ? 'true' : st === 'teil' ? 'mixed' : 'false', 'aria-label': label, disabled: data.readOnly || !!locked, title: locked ? `Schon angekreuzt in „${locked.title}“` : null, onclick },
       h('i', {}, st === 'an' ? '✓' : st === 'teil' ? '–' : '')));
   const arrow = (open, label, onclick) => h('button', { class: 'arrow', 'aria-expanded': String(open), onclick }, h('span', { 'aria-hidden': 'true' }, open ? '▾' : '▸'), label);
 
   function render() {
     const focus = document.activeElement?.dataset?.key;
-    const cols = data.columns;
+    // Lehrkräfte ohne Leitung: nur die Spalten ihrer Fächer
+    const cols = data.columns.filter((c) => c.eigen);
+    const other = (id) => data.columns.find((c) => c.id === id && !c.eigen);
     const anyFach = cols.some((c) => c.fach);
     const soft = (s) => s.replace(/\//g, '/\u200b'); // Umbruch nach „/“
     const colHead = (c, span) => h('th', { scope: 'col', rowspan: span, class: c.fach ? 'sub' : null },
-      data.readOnly ? soft(c.title) : h('button', { title: 'Spalte bearbeiten', onclick: () => columnForm(c) }, soft(c.title)));
+      data.readOnly || !data.leitung ? soft(c.title) : h('button', { title: 'Spalte bearbeiten', onclick: () => columnForm(c) }, soft(c.title)));
     const top = [];
     for (let i = 0; i < cols.length; ) {
       if (!cols[i].fach) { top.push(colHead(cols[i], anyFach ? 2 : 1)); i++; continue; }
@@ -55,7 +57,7 @@ export async function themenView(cls, { h, api, toast }, reload) {
     }
     const rows = [];
     for (const g of data.groups) {
-      const chosen = g.topics.filter((t) => cols.some((c) => state(t, c.id)));
+      const chosen = g.topics.filter((t) => data.columns.some((c) => state(t, c.id)));
       const fresh = g.topics.filter((t) => t.neu).length;
       const key = `${cls.id}:${g.key}`;
       const open = opened.has(key);
@@ -72,12 +74,13 @@ export async function themenView(cls, { h, api, toast }, reload) {
         const changed = was.some((x, i) => x !== is[i]);
         const cl = !changed ? '' : is.every((x) => x === null) ? 'del' : 'add';
         const sheets = t.files.filter((f) => !f.download).length;
+        const taken = is.map(other).find(Boolean);
         const info = [sheets ? plural(sheets, 'Blatt', 'Blätter') : null, t.files.length > sheets ? plural(t.files.length - sheets, 'Datei', 'Dateien') : null].filter(Boolean).join(', ');
-        const name = h('span', {}, t.title, h('small', {}, info), t.neu ? h('span', { class: 'badge neu' }, 'neu') : null);
+        const name = h('span', {}, t.title, h('small', {}, info), t.neu ? h('span', { class: 'badge neu' }, 'neu') : null, taken ? h('small', {}, `in „${taken.title}“`) : null);
         rows.push(h('tr', { class: cl }, h('th', { scope: 'row' }, t.files.length ? arrow(tOpen, name, () => { tOpen ? opened.delete(tKey) : opened.add(tKey); render(); }) : h('span', { class: 'arrow' }, name)),
-          cols.map((c) => { const st = state(t, c.id); return box(`${t.src}|${c.id}`, st, `${t.title}: ${c.title}`, () => { setTopic(t, st === 'an' ? null : c.id); changedNow(); }); })));
+          cols.map((c) => { const st = state(t, c.id); return box(`${t.src}|${c.id}`, st, `${t.title}: ${c.title}`, () => { setTopic(t, st === 'an' ? null : c.id); changedNow(); }, taken); })));
         if (tOpen) for (const f of t.files) rows.push(h('tr', { class: 'file' }, h('th', { scope: 'row' }, f.title, f.download ? h('small', {}, 'Download') : null),
-          cols.map((c) => { const on = fileCol(t, f) === c.id; return box(`${f.src}|${c.id}`, on ? 'an' : '', `${f.title}: ${c.title}`, () => { setFile(t, f, on ? null : c.id); changedNow(); }); })));
+          cols.map((c) => { const on = fileCol(t, f) === c.id; return box(`${f.src}|${c.id}`, on ? 'an' : '', `${f.title}: ${c.title}`, () => { setFile(t, f, on ? null : c.id); changedNow(); }, other(fileCol(t, f))); })));
       }
     }
     table.replaceChildren(
@@ -184,10 +187,11 @@ export async function themenView(cls, { h, api, toast }, reload) {
     h('div', { class: 'row', style: 'margin-bottom:.75rem' },
       h('p', { class: 'muted', style: 'flex:1;min-width:16rem;margin:0' }, 'Ein Kreuz gibt der Klasse das Thema mit Blättern, Lernkarten, Vokabeln und Aufträgen. Themen ohne Kreuz bekommt sie nicht. Über den Pfeil lassen sich einzelne Blätter weglassen.'),
       data.others.length && !data.readOnly ? pick : null,
-      data.readOnly ? null : h('button', { onclick: () => columnForm() }, '+ Fach oder Lernfeld')),
+      data.readOnly || !data.leitung ? null : h('button', { onclick: () => columnForm() }, '+ Fach oder Lernfeld')),
     waiting && !data.readOnly ? h('div', { class: 'banner info', style: 'margin-bottom:.75rem;border-radius:6px' }, `${plural(waiting, 'neues Thema wartet', 'neue Themen warten')} auf dein Kreuz. `,
       h('button', { onclick: async () => { try { await api(`/classes/${cls.id}/themen`, { method: 'PUT', body: { changes: {} } }); reload(); } catch (x) { toast(x.message, true); } } }, 'Als gesehen markieren')) : null,
     form,
-    data.groups.length ? h('div', { class: 'matrix-wrap topics-wrap' }, table) : h('p', { class: 'muted' }, 'Im Material liegen noch keine Themen.'),
+    !data.columns.some((c) => c.eigen) ? h('p', { class: 'muted' }, 'Du bist in dieser Klasse noch für kein Fach eingetragen. Das macht die Klassenleitung unter „Mitglieder“.')
+      : data.groups.length ? h('div', { class: 'matrix-wrap topics-wrap' }, table) : h('p', { class: 'muted' }, 'Im Material liegen noch keine Themen.'),
     bar);
 }

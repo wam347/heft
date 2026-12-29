@@ -77,7 +77,7 @@ function register(api, { evaluate, readLayer, setStatus }) {
   // Ankreuzfelder der Lehrkraft
   api.put('/sheets/:id/abgabe', auth.requireTeacher, (req, res) => {
     const s = db.prepare('SELECT * FROM sheets WHERE id = ?').get(Number(req.params.id));
-    if (!s || !auth.teachesClass(req.user, s.class_id)) return bad(res, 404, 'Blatt nicht gefunden.');
+    if (!s || !auth.teachesSheet(req.user, s.id)) return bad(res, 404, 'Blatt nicht gefunden.');
     if (isExam(s.id)) return bad(res, 400, 'Prüfungen werden immer abgegeben.');
     const { selfCheck = !s.no_selfcheck, mustSubmit = !!s.must_submit } = req.body || {};
     db.prepare('UPDATE sheets SET no_selfcheck = ?, must_submit = ? WHERE id = ?').run(selfCheck ? 0 : 1, mustSubmit ? 1 : 0, s.id);

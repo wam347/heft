@@ -3,6 +3,7 @@
 const db = require('./db');
 const auth = require('./auth');
 const jobs = require('./auftrag');
+const rollen = require('./rollen');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS polls (
@@ -31,8 +32,7 @@ const KIND_OPTIONS = { daumen: ['👍 Ja / verstanden', '🤷 Teilweise', '👎 
 const listeners = new Set(); // { res, user, classes: Set }
 const timers = new Map(); // classId -> { endsAt, total, label, pausedLeft, collect, by, handle }
 
-const memberClasses = (user) =>
-  new Set((user.role === 'admin' ? db.prepare('SELECT id class_id FROM classes').all() : db.prepare('SELECT class_id FROM memberships WHERE user_id = ?').all(user.id)).map((r) => r.class_id));
+const memberClasses = (user) => new Set(rollen.classesOf(user).map((c) => c.id));
 const students = (classId) => db.prepare("SELECT COUNT(*) n FROM memberships WHERE class_id = ? AND role = 'student'").get(classId).n;
 const normWord = (s) => String(s).trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 40);
 
@@ -266,13 +266,21 @@ function register(api) {
   });
 
   // ---------- Timer ----------
+  // Während einer Prüfung stellt ihn nur, wer die Prüfung sehen darf (er kann sie einsammeln)
+  const timerClass = (req, res) => {
+    const id = teacherClass(req, res);
+    const exam = id && (timers.get(id)?.examSheet || require('./exams').runningExam(id));
+    if (!exam || auth.teachesSheet(req.user, exam)) return id;
+    bad(res, 403, 'Gerade läuft eine Prüfung in einem anderen Fach.');
+    return null;
+  };
   api.get('/classes/:id/timer', auth.requireUser, (req, res) => {
     const id = Number(req.params.id);
     if (!auth.memberOfClass(req.user, id)) return bad(res, 403, 'Kein Zugriff.');
     res.json({ timer: timerView(id) });
   });
   api.post('/classes/:id/timer', auth.requireUser, (req, res) => {
-    const id = teacherClass(req, res);
+    const id = timerClass(req, res);
     if (!id) return;
     const sec = Math.round(Number(req.body?.seconds));
     if (!(sec >= 5 && sec <= 6 * 3600)) return bad(res, 400, 'Zeit zwischen 5 Sekunden und 6 Stunden.');
@@ -286,7 +294,7 @@ function register(api) {
     res.json({ timer: timerView(id) });
   });
   api.post('/classes/:id/timer/:action', auth.requireUser, (req, res) => {
-    const id = teacherClass(req, res);
+    const id = timerClass(req, res);
     if (!id) return;
     const t = timers.get(id);
     if (!t) return bad(res, 404, 'Kein Timer.');
@@ -332,6 +340,7 @@ function register(api) {
     let versionId = null;
     if (req.body?.sheetId) {
       const s = db.prepare('SELECT current_version_id FROM sheets WHERE id = ? AND class_id = ?').get(Number(req.body.sheetId), id);
+      if (!auth.teachesSheet(req.user, Number(req.body.sheetId))) return bad(res, 404, 'Blatt nicht gefunden.');
       versionId = s?.current_version_id || null;
     }
     const title = String(req.body?.title || 'Gruppenarbeit').trim().slice(0, 60) || 'Gruppenarbeit';

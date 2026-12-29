@@ -2,6 +2,7 @@
 // was steht schon da). Frage-Knopf: Schüler meldet sich digital, die Lehrkraft sieht es sofort.
 const db = require('./db');
 const auth = require('./auth');
+const rollen = require('./rollen');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS questions (
@@ -24,24 +25,26 @@ const ONLINE_MS = 45000;
 const bad = (res, code, msg) => res.status(code).json({ error: msg });
 const listeners = new Set();
 
-function openQuestions(classIds) {
-  if (!classIds.length) return [];
+function openQuestions(where, ...args) {
   return db
     .prepare(
       `SELECT q.id, q.copy_id copyId, q.class_id classId, q.sheet_id sheetId, q.page, q.text, q.created_at at, u.display_name name, s.title sheetTitle, c.name className
        FROM questions q JOIN users u ON u.id = q.user_id JOIN sheets s ON s.id = q.sheet_id JOIN classes c ON c.id = q.class_id
-       WHERE q.resolved_at IS NULL AND q.class_id IN (${classIds.map(() => '?').join(',')}) ORDER BY q.id`
+       WHERE q.resolved_at IS NULL AND ${where} ORDER BY q.id`
     )
-    .all(...classIds);
+    .all(...args);
 }
-const teachClasses = (user) =>
-  (user.role === 'admin' ? db.prepare('SELECT id FROM classes').all() : db.prepare("SELECT class_id id FROM memberships WHERE user_id = ? AND role = 'teacher'").all(user.id)).map((r) => r.id);
+// Fragen gehen an die Lehrkräfte des Fachs; ist dort niemand eingetragen, an die Klassenleitung
+function questionsFor(user) {
+  if (user.role === 'student') return [];
+  const hint = rollen.hintClasses(user);
+  return openQuestions(`(${rollen.pflichtSql(user)} OR (q.class_id IN (${hint.map(() => '?').join(',') || 'NULL'}) AND ${rollen.ohneLehrkraftSql('s')}))`, ...hint);
+}
 
-function notify(classId) {
+function notify() {
   for (const l of listeners) {
-    if (!l.classes.includes(classId)) continue;
     try {
-      l.res.write(`data: ${JSON.stringify({ type: 'questions', items: openQuestions(l.classes) })}\n\n`);
+      l.res.write(`data: ${JSON.stringify({ type: 'questions', items: questionsFor(l.user) })}\n\n`);
     } catch {}
   }
 }
@@ -66,14 +69,14 @@ function register(api) {
     const text = String(req.body?.text || '').trim().slice(0, 200);
     if (open) db.prepare('UPDATE questions SET page = ?, text = ? WHERE id = ?').run(page, text, open.id);
     else db.prepare('INSERT INTO questions (copy_id, user_id, class_id, sheet_id, page, text) VALUES (?, ?, ?, ?, ?, ?)').run(copy.id, req.user.id, copy.class_id, copy.sheet_id, page, text);
-    notify(copy.class_id);
+    notify();
     res.json({ ok: true });
   });
   api.delete('/copies/:id/question', auth.requireUser, (req, res) => {
     const { copy, role } = auth.copyAccess(req.user, Number(req.params.id));
     if (!copy) return bad(res, 404, 'Nicht gefunden.');
     db.prepare("UPDATE questions SET resolved_at = datetime('now'), resolved_by = ? WHERE copy_id = ? AND resolved_at IS NULL").run(req.user.id, copy.id);
-    notify(copy.class_id);
+    notify();
     res.json({ ok: true, by: role });
   });
   api.get('/copies/:id/question', auth.requireUser, (req, res) => {
@@ -86,7 +89,7 @@ function register(api) {
   // Lehrkraft: alle Blätter eines Arbeitsblatts auf einen Blick
   api.get('/sheets/:id/live', auth.requireTeacher, (req, res) => {
     const sheet = db.prepare('SELECT s.*, v.pages_json FROM sheets s LEFT JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?').get(Number(req.params.id));
-    if (!sheet || !auth.teachesClass(req.user, sheet.class_id)) return bad(res, 404, 'Nicht gefunden.');
+    if (!sheet || !auth.teachesSheet(req.user, sheet.id)) return bad(res, 404, 'Nicht gefunden.');
     const rows = db
       .prepare(
         `SELECT c.id copyId, c.status, c.version_id versionId, c.score, c.max_score maxScore, u.display_name name, l.rev, l.updated_at updatedAt
@@ -94,7 +97,7 @@ function register(api) {
          WHERE c.sheet_id = ? ORDER BY u.display_name COLLATE NOCASE`
       )
       .all(sheet.id);
-    const qs = new Map(openQuestions([sheet.class_id]).filter((q) => q.sheetId === sheet.id).map((q) => [q.copyId, q]));
+    const qs = new Map(openQuestions('q.sheet_id = ?', sheet.id).map((q) => [q.copyId, q]));
     const now = Date.now();
     const cls = db.prepare('SELECT name FROM classes WHERE id = ?').get(sheet.class_id);
     res.json({
@@ -107,21 +110,21 @@ function register(api) {
     });
   });
 
-  api.get('/questions', auth.requireUser, (req, res) => res.json({ items: openQuestions(teachClasses(req.user)) }));
+  api.get('/questions', auth.requireUser, (req, res) => res.json({ items: questionsFor(req.user) }));
   api.post('/questions/:id/resolve', auth.requireUser, (req, res) => {
     const q = db.prepare('SELECT * FROM questions WHERE id = ?').get(Number(req.params.id));
-    if (!q || !auth.teachesClass(req.user, q.class_id)) return bad(res, 404, 'Nicht gefunden.');
+    if (!q || !auth.teachesSheet(req.user, q.sheet_id)) return bad(res, 404, 'Nicht gefunden.');
     db.prepare("UPDATE questions SET resolved_at = datetime('now'), resolved_by = ? WHERE id = ?").run(req.user.id, q.id);
-    notify(q.class_id);
+    notify();
     res.json({ ok: true });
   });
 
   // Lehrkräfte: Fragen sofort (Server-Sent Events)
   api.get('/questions/events', auth.requireUser, (req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
-    const l = { res, classes: teachClasses(req.user) };
+    const l = { res, user: req.user };
     listeners.add(l);
-    res.write(`data: ${JSON.stringify({ type: 'questions', items: openQuestions(l.classes) })}\n\n`);
+    res.write(`data: ${JSON.stringify({ type: 'questions', items: questionsFor(l.user) })}\n\n`);
     const ping = setInterval(() => {
       try {
         res.write(': ping\n\n');
@@ -134,4 +137,4 @@ function register(api) {
   });
 }
 
-module.exports = { register, openQuestions, teachClasses };
+module.exports = { register, questionsFor };

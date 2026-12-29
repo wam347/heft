@@ -3,6 +3,7 @@ const db = require('./db');
 const auth = require('./auth');
 const { doneSql } = require('./selfcheck');
 const staff = require('./staff');
+const rollen = require('./rollen');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS todos (
@@ -79,11 +80,7 @@ function normUrl(u) {
 }
 
 function classesOf(user) {
-  const rows =
-    user.role === 'admin'
-      ? db.prepare("SELECT id, name, archived, 'teacher' AS role FROM classes ORDER BY name").all()
-      : db.prepare('SELECT c.id, c.name, c.archived, m.role FROM classes c JOIN memberships m ON m.class_id = c.id WHERE m.user_id = ? ORDER BY c.name').all(user.id);
-  return rows.map((c) => ({ ...c, staff: staff.isStaffName(c.name) }));
+  return rollen.classesOf(user).map((c) => ({ id: c.id, name: c.name, archived: c.archived, role: c.my_role, staff: staff.isStaffName(c.name) }));
 }
 
 // Termine, Links und Pinnwand einer Klasse pflegen: Lehrkräfte der Klasse; in der Lehrerklasse alle Lehrkräfte
@@ -123,7 +120,7 @@ function homeData(user) {
     } else if (teachIds.includes(c.id)) {
       const r = db
         .prepare(
-          `SELECT SUM(c.status = 'abgegeben') toCorrect, COUNT(DISTINCT c.student_id) students
+          `SELECT SUM(c.status = 'abgegeben' AND ${rollen.pflichtSql(user)}) toCorrect, COUNT(DISTINCT c.student_id) students
            FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.class_id = ? AND s.removed != 1`
         )
         .get(c.id);
@@ -178,7 +175,7 @@ function homeData(user) {
            (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND ${doneSql}) doneCount,
            (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id) total
          FROM sheets s JOIN classes cl ON cl.id = s.class_id
-         WHERE s.due_date IS NOT NULL AND s.removed = 0 AND s.due_date >= ? AND s.due_date <= ? AND s.class_id IN (${inList(teachIds)})`
+         WHERE s.due_date IS NOT NULL AND s.removed = 0 AND s.due_date >= ? AND s.due_date <= ? AND s.class_id IN (${inList(teachIds)}) AND ${rollen.sichtSql(user)}`
       )
       .all(daysAgo(7), daysAgo(-TERMIN_TAGE), ...teachIds);
     for (const d of due) out.termine.push({ ...d, kind: 'abgabe' });
@@ -260,10 +257,20 @@ function homeData(user) {
       .prepare(
         `SELECT s.id sheetId, s.title, cl.id classId, cl.name className, COUNT(*) n, MAX(c.submitted_at) last FROM copies c
          JOIN sheets s ON s.id = c.sheet_id JOIN classes cl ON cl.id = s.class_id
-         WHERE c.status = 'abgegeben' AND s.removed != 1 AND s.class_id IN (${inList(teachIds)})
-         GROUP BY s.id ORDER BY last DESC LIMIT 8`
+         WHERE c.status = 'abgegeben' AND s.removed != 1 AND s.class_id IN (${inList(teachIds)}) AND ${rollen.pflichtSql(user)}
+         GROUP BY s.id ORDER BY last DESC`
       )
       .all(...teachIds);
+    // Abgaben in Fächern, für die niemand eingetragen ist: Hinweis an die Klassenleitung, damit nichts liegen bleibt
+    const hint = rollen.hintClasses(user);
+    const ohneLehrkraft = db
+      .prepare(
+        `SELECT cl.id classId, cl.name className, ${rollen.fachSql('s')} fach, COUNT(*) n FROM copies c
+         JOIN sheets s ON s.id = c.sheet_id JOIN classes cl ON cl.id = s.class_id
+         WHERE c.status = 'abgegeben' AND s.removed != 1 AND s.class_id IN (${inList(hint)}) AND ${rollen.ohneLehrkraftSql('s')}
+         GROUP BY cl.id, fach ORDER BY cl.name, fach`
+      )
+      .all(...hint);
     // Wer hängt hinterher? Offene Blätter, deren Abgabetermin vorbei ist oder die seit über 14 Tagen verteilt sind
     const behind = db
       .prepare(
@@ -271,12 +278,12 @@ function homeData(user) {
          JOIN sheets s ON s.id = c.sheet_id JOIN sections sec ON sec.id = s.section_id
          JOIN users u ON u.id = c.student_id JOIN classes cl ON cl.id = s.class_id
          WHERE NOT ${doneSql} AND s.removed = 0 AND sec.area = 'bibliothek' AND s.kind IN ('pdf','webapp')
-           AND s.class_id IN (${inList(teachIds)})
+           AND s.class_id IN (${inList(teachIds)}) AND ${rollen.sichtSql(user)}
            AND ((s.due_date IS NOT NULL AND s.due_date < ?) OR (s.due_date IS NULL AND c.created_at < datetime('now','-14 days')))
          GROUP BY u.id, cl.id HAVING n >= 2 ORDER BY n DESC LIMIT 6`
       )
       .all(t, ...teachIds);
-    out.cockpit = { toCorrect, toCorrectTotal: toCorrect.reduce((a, r) => a + r.n, 0), behind, questions: require('./live').openQuestions(teachIds) };
+    out.cockpit = { toCorrect: toCorrect.slice(0, 8), toCorrectTotal: toCorrect.reduce((a, r) => a + r.n, 0), ohneLehrkraft, behind, questions: require('./live').questionsFor(user) };
   }
   return out;
 }
@@ -389,7 +396,7 @@ function register(api) {
   // Abgabetermin eines Blatts
   api.put('/sheets/:id/due', auth.requireTeacher, (req, res) => {
     const s = db.prepare('SELECT * FROM sheets WHERE id = ?').get(Number(req.params.id));
-    if (!s || !auth.teachesClass(req.user, s.class_id)) return bad(res, 404, 'Nicht gefunden.');
+    if (!s || !auth.teachesSheet(req.user, s.id)) return bad(res, 404, 'Nicht gefunden.');
     const date = req.body?.date ? String(req.body.date) : null;
     if (date && !DATE_RE.test(date)) return bad(res, 400, 'Ungültiges Datum.');
     db.prepare('UPDATE sheets SET due_date = ? WHERE id = ?').run(date, s.id);

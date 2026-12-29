@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const db = require('./db');
 const auth = require('./auth');
 const { groupCount } = require('./auftrag-regeln');
+const rollen = require('./rollen');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS attendance (
@@ -315,7 +316,7 @@ function brief(classId, user) {
   if (!job) return null;
   const g = db.prepare('SELECT g.* FROM job_groups g JOIN job_members m ON m.group_id = g.id WHERE g.job_id = ? AND m.user_id = ?').get(job.id, user.id);
   if (g && lockReason(classId)) return null;
-  const teacher = !g && auth.teachesClass(user, classId);
+  const teacher = !g && rollen.mayFolder(user, classId, job.folder);
   if (!g && !teacher) return null;
   const t = g && ticketOf(JSON.parse(job.def), g.ticket);
   return { id: job.id, title: job.title, phase: job.phase, phaseName: PHASES[job.phase].name, teacher, groupId: g?.id || null, groupName: g?.name || null, von: t?.von || null };
@@ -334,7 +335,7 @@ function groupAccess(user, groupId) {
   if (!group) return {};
   const job = getJob(group.job_id);
   const member = !!db.prepare('SELECT 1 FROM job_members WHERE group_id = ? AND user_id = ?').get(group.id, user.id) && auth.memberOfClass(user, job.class_id);
-  const teacher = !member && auth.teachesClass(user, job.class_id);
+  const teacher = !member && rollen.mayFolder(user, job.class_id, job.folder);
   if (!member && !teacher) return {};
   return { group, job, member, teacher };
 }
@@ -423,7 +424,7 @@ function docBlocks(groupId) {
 }
 function docsFor(studentId, classId) {
   return db
-    .prepare('SELECT g.id AS groupId, g.board_id AS boardId, j.title, j.day FROM job_members m JOIN job_groups g ON g.id = m.group_id JOIN jobs j ON j.id = g.job_id WHERE m.user_id = ? AND j.class_id = ? ORDER BY j.day, j.id')
+    .prepare('SELECT g.id AS groupId, g.board_id AS boardId, j.title, j.day, j.folder FROM job_members m JOIN job_groups g ON g.id = m.group_id JOIN jobs j ON j.id = g.job_id WHERE m.user_id = ? AND j.class_id = ? ORDER BY j.day, j.id')
     .all(studentId, classId)
     .map((d) => ({ ...d, boardUsed: !!d.boardId && !!db.prepare('SELECT 1 FROM board_items WHERE board_id = ? AND deleted = 0 LIMIT 1').get(d.boardId) }));
 }
@@ -437,7 +438,7 @@ function register(api) {
   };
   const teacherJob = (req, res) => {
     const job = getJob(req.params.id);
-    if (!job || !auth.teachesClass(req.user, job.class_id)) { bad(res, 404, 'Auftrag nicht gefunden.'); return null; }
+    if (!job || !rollen.mayFolder(req.user, job.class_id, job.folder)) { bad(res, 404, 'Auftrag nicht gefunden.'); return null; }
     const lock = lockReason(job.class_id);
     if (lock && req.method !== 'GET') { bad(res, 409, lock); return null; }
     return job;
@@ -489,13 +490,16 @@ function register(api) {
     if (!auth.memberOfClass(req.user, id)) return bad(res, 403, 'Kein Zugriff.');
     if (auth.teachesClass(req.user, id)) {
       const act = activeJob(id);
+      const mine = (x) => rollen.mayFolder(req.user, id, x.folder);
       return res.json({
-        active: act ? jobView(act) : null,
-        templates: db.prepare('SELECT id, title, folder, def FROM job_templates WHERE class_id = ? AND removed = 0').all(id).map((t) => {
+        active: act && mine(act) ? jobView(act) : null,
+        // Je Klasse läuft ein Auftrag: Hinweis, wenn er zu einem anderen Fach gehört
+        other: act && !mine(act) ? act.title : null,
+        templates: db.prepare('SELECT id, title, folder, def FROM job_templates WHERE class_id = ? AND removed = 0').all(id).filter(mine).map((t) => {
           const d = JSON.parse(t.def);
           return { id: t.id, title: t.title, folders: folderNames(id, t.folder), size: d.gruppen, tickets: d.tickets.map((x) => publicTicket(x, true)), minutes: d.phasen.map((p) => p.min) };
         }).sort((a, b) => a.title.localeCompare(b.title, 'de', { numeric: true })),
-        old: db.prepare('SELECT j.id, j.title, j.day, j.folder, (SELECT COUNT(*) FROM job_groups g WHERE g.job_id = j.id) AS groups FROM jobs j WHERE j.class_id = ? AND j.done = 1 ORDER BY j.id DESC').all(id).map(({ folder, ...j }) => ({ ...j, folders: folderNames(id, folder) })),
+        old: db.prepare('SELECT j.id, j.title, j.day, j.folder, (SELECT COUNT(*) FROM job_groups g WHERE g.job_id = j.id) AS groups FROM jobs j WHERE j.class_id = ? AND j.done = 1 ORDER BY j.id DESC').all(id).filter(mine).map(({ folder, ...j }) => ({ ...j, folders: folderNames(id, folder) })),
       });
     }
     if (db.prepare('SELECT exam_sheet_id FROM classes WHERE id = ?').get(id)?.exam_sheet_id) return res.json({ mine: [] });
@@ -524,7 +528,7 @@ function register(api) {
     if (lock) return bad(res, 409, lock);
     if (activeJob(id)) return bad(res, 409, 'In dieser Klasse läuft schon ein Auftrag. Bitte zuerst abschließen.');
     const t = db.prepare('SELECT * FROM job_templates WHERE id = ? AND class_id = ? AND removed = 0').get(Number(req.body?.templateId), id);
-    if (!t) return bad(res, 404, 'Auftrag nicht gefunden.');
+    if (!t || !rollen.mayFolder(req.user, id, t.folder)) return bad(res, 404, 'Auftrag nicht gefunden.');
     const def = JSON.parse(t.def);
     const known = new Set(attendance(id).map((s) => s.id));
     const used = new Set();

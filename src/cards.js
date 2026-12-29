@@ -105,7 +105,7 @@ function loadDeck(user, key) {
       .prepare("SELECT s.id, s.title, s.class_id, v.meta_json FROM sheets s JOIN versions v ON v.id = s.current_version_id WHERE s.id = ? AND s.kind = 'karten'")
       .get(id);
     if (!s) return null;
-    const teacher = auth.teachesClass(user, s.class_id);
+    const teacher = auth.teachesSheet(user, s.id);
     const copy = db.prepare('SELECT * FROM copies WHERE sheet_id = ? AND student_id = ?').get(id, user.id);
     if (!teacher && !copy) return null;
     return { key, kind: 'sheet', id, title: s.title, classId: s.class_id, cards: JSON.parse(s.meta_json || '{}').cards || [], editable: false, copy, teacher };

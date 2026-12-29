@@ -373,6 +373,7 @@ async function jobCard(cls, ctx) {
     ];
     return [
       h('header', {}, h('h2', {}, h('span', { class: 'ico' }, '🎫'), 'Aufträge mit Kunden-Ticket')),
+      data.other ? h('p', { class: 'muted small' }, `Gerade läuft in einem anderen Fach der Auftrag „${data.other}“. Danach kannst du einen neuen starten.`) : null,
       items.length ? jobTree(h, cls.id, items) : null,
       data.templates.length || cls.archived ? null : h('p', { class: 'muted small' }, 'Noch keine Aufträge. Lege im Material-Repo neben das Arbeitsblatt eine Datei „_Auftrag ….txt“ (Anleitung im README).'),
     ];
