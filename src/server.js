@@ -1033,6 +1033,7 @@ require('./stickers').register(api);
 require('./cards').register(api);
 require('./vocab').register(api);
 require('./present').register(api);
+require('./original').register(api);
 require('./live').register(api);
 require('./ocr').register(api);
 require('./classroom').register(api);
@@ -1077,6 +1078,8 @@ api.get('/auftrag-gruppen/:id/doku.pdf', auth.requireUser, async (req, res) => {
 api.use((req, res) => bad(res, 404, 'Unbekannte Adresse.'));
 
 // ---------- Oberfläche ----------
+// Office fragt vor dem Öffnen nach alten SharePoint-Adressen: klar verneinen statt die Startseite zu schicken
+app.all(/^\/_vti_/, (_req, res) => res.status(404).end());
 // Legacy-Build von PDF.js: läuft auch in Safari auf dem iPad zuverlässig
 app.use('/vendor/pdfjs', express.static(path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'legacy', 'build')));
 app.use(express.static(path.join(__dirname, '..', 'public')));

@@ -450,11 +450,17 @@ eigene Lernkarten (samt Lernstand) in die neue Klasse mit.
 
 ### Präsentieren und Folgen
 
-Lehrkräfte finden ihre Präsentationen im Reiter **Präsentationen**, geordnet nach Lernfeld und Kapitel, mit **▶ Präsentieren** direkt in
-der Liste. Erkannt werden sie an „PR“, „PPT“ oder „Präsentation“ im Namen (z. B. `_Lehrer/2.1.1 PR Grundlagen.pptx`) oder an einem
+Lehrkräfte finden ihre Präsentationen im Reiter **Präsentationen**, geordnet nach Lernfeld und Kapitel, mit zwei Knöpfen direkt in
+der Liste: **▶ Präsentieren** öffnet das Original in PowerPoint, **▶ In Notizbuch präsentieren** zeigt es im Heft (siehe unten). Erkannt werden sie an „PR“, „PPT“ oder „Präsentation“ im Namen (z. B. `_Lehrer/2.1.1 PR Grundlagen.pptx`) oder an einem
 Ordner „Präsentationen“. Anderes aus `_Lehrer` (z. B. Lösungen) bleibt im Notizbuch unter „Lehrerbereich“.
 
-In der Vorschau eines Arbeitsblatts **▶ Präsentieren** (oder in der Klasse **▶ Tafel präsentieren** für eine leere Tafel, auf
+**In PowerPoint öffnen:** Der Browser startet PowerPoint über `ms-powerpoint:`. Unter **⚙ Womit präsentieren?**
+wählt die Lehrkraft das Programm für ihr Gerät: Für LibreOffice, OpenOffice und andere wird die Datei heruntergeladen und mit einem
+Klick auf den Download geöffnet. Weil PowerPoint nicht im Heft angemeldet ist, bekommt es eine eigene Adresse mit Zufallsschlüssel
+(`src/original.js`): nur für Lehrkräfte, die das Blatt sehen dürfen, nur für diese eine Datei, gültig 3 Minuten und nach dem ersten
+Laden noch 1 Minute, ungültig nach dem Abmelden. Danach führt ein weitergegebener Link ins Leere. Die Schüler folgen in PowerPoint nicht live.
+
+**Im Notizbuch präsentieren:** In der Vorschau eines Arbeitsblatts **▶ Präsentieren** (bei Präsentationen **▶ In Notizbuch präsentieren**, oder in der Klasse **▶ Tafel präsentieren** für eine leere Tafel, auf
 jeder eigenen Seite der Lehrkraft ebenso). Das Heft legt ein Tafelbild an (beim nächsten Mal desselben Blatts wird es
 weiterverwendet). Alle in der Klasse sehen unten den Hinweis „… präsentiert – Folgen“ und sehen dann live dieselbe Stelle,
 den 🔴 Laserpointer und alles, was die Lehrkraft schreibt. Wer selbst scrollt, folgt nicht mehr („▶ Wieder folgen“).

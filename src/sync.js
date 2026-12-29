@@ -626,4 +626,4 @@ async function solutionPdf(sheetId) {
   return pdf;
 }
 
-module.exports = { displayTitle, wantFile, isSheetFile, isDownload, syncAgain, hideSecrets, syncAll, startTimer, distributeSheet, distributeToClass, verifyWebhook, log, solutionPdf, healCopyVersion };
+module.exports = { materialFile, displayTitle, wantFile, isSheetFile, isDownload, syncAgain, hideSecrets, syncAll, startTimer, distributeSheet, distributeToClass, verifyWebhook, log, solutionPdf, healCopyVersion };
