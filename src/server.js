@@ -15,6 +15,7 @@ const { evaluate, publicFields } = require('./pptx');
 const boards = require('./boards');
 const selfcheck = require('./selfcheck');
 const staff = require('./staff');
+const rollen = require('./rollen');
 const exams = require('./exams');
 
 const app = express();
@@ -206,7 +207,7 @@ api.post('/users/:id/reset-password', auth.requireTeacher, (req, res) => {
   let allowed = req.user.role === 'admin';
   if (!allowed && user.role === 'student') {
     const classes = db.prepare("SELECT class_id FROM memberships WHERE user_id = ? AND role = 'student'").all(user.id);
-    allowed = classes.some((c) => auth.teachesClass(req.user, c.class_id));
+    allowed = classes.some((c) => auth.leadsClass(req.user, c.class_id));
   }
   if (!allowed) return bad(res, 403, 'Kein Zugriff.');
   const password = auth.randomPassword();
@@ -217,12 +218,7 @@ api.post('/users/:id/reset-password', auth.requireTeacher, (req, res) => {
 
 // ---------- Klassen ----------
 api.get('/classes', auth.requireUser, (req, res) => {
-  const rows =
-    req.user.role === 'admin'
-      ? db.prepare("SELECT c.*, 'teacher' AS my_role FROM classes c ORDER BY c.name").all()
-      : db
-          .prepare('SELECT c.*, m.role AS my_role FROM classes c JOIN memberships m ON m.class_id = c.id WHERE m.user_id = ? ORDER BY c.name')
-          .all(req.user.id);
+  const rows = rollen.classesOf(req.user);
   res.json(
     rows.map((c) => ({
       id: c.id,
@@ -244,7 +240,7 @@ api.get('/classes', auth.requireUser, (req, res) => {
 api.put('/classes/:id/daten', auth.requireTeacher, (req, res) => {
   const cls = classOr404(req, res);
   if (!cls) return;
-  if (!auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Nur Lehrkräfte der Klasse.');
+  if (!auth.leadsClass(req.user, cls.id)) return bad(res, 403, 'Klassendaten ändert die Klassenleitung.');
   const schoolYear = String(req.body?.schoolYear ?? cls.school_year ?? '').trim().slice(0, 20);
   const beruf = String(req.body?.beruf ?? cls.beruf ?? '').trim().slice(0, 120);
   db.prepare('UPDATE classes SET school_year = ?, beruf = ? WHERE id = ?').run(schoolYear, beruf, cls.id);
@@ -252,15 +248,25 @@ api.put('/classes/:id/daten', auth.requireTeacher, (req, res) => {
 });
 
 api.post('/classes', auth.requireTeacher, (req, res) => {
+  const deps = rollen.departmentsOf(req.user);
+  if (!deps.length && req.user.role !== 'admin') return bad(res, 403, 'Klassen legt die Fachbereichsleitung oder der Admin an.');
   const name = String(req.body?.name || '').trim();
   if (!/^[\wÄÖÜäöüß.\- ]{1,40}$/.test(name)) return bad(res, 400, 'Bitte einen Klassennamen wie im Material-Repo angeben (z. B. TAI11).');
   if (db.prepare('SELECT 1 FROM classes WHERE name = ?').get(name)) return bad(res, 400, 'Diese Klasse gibt es schon.');
-  const id = db.prepare('INSERT INTO classes (name, school_year) VALUES (?, ?)').run(name, String(req.body?.schoolYear || '')).lastInsertRowid;
-  if (staff.isStaffName(name)) {
+  const isStaff = staff.isStaffName(name);
+  if (isStaff && req.user.role !== 'admin') return bad(res, 403, 'Die Lehrerklasse legt der Admin an.');
+  // Fachbereich: gewählt, sonst nach dem Namen (IT, TAI → Informatik), sonst der einzige eigene
+  const guess = rollen.guessDepartment(name);
+  const dep = req.body?.fachbereich ? Number(req.body.fachbereich) : deps.some((d) => d.id === guess) ? guess : deps.length === 1 ? deps[0].id : null;
+  if (!isStaff && dep !== null && !deps.some((d) => d.id === dep)) return bad(res, 403, 'Für diesen Fachbereich darfst du keine Klassen anlegen.');
+  if (!isStaff && dep === null && req.user.role !== 'admin') return bad(res, 400, 'Bitte den Fachbereich wählen.');
+  const id = db.prepare('INSERT INTO classes (name, school_year, department_id) VALUES (?, ?, ?)').run(name, String(req.body?.schoolYear || ''), isStaff ? null : dep).lastInsertRowid;
+  if (isStaff) {
     // Lehrerklasse: alle Lehrkräfte sind Teilnehmende, verwaltet wird sie vom Admin
     staff.syncStaff();
-  } else if (req.user.role !== 'admin' || req.body?.joinAsTeacher !== false) {
-    db.prepare("INSERT INTO memberships (user_id, class_id, role) VALUES (?, ?, 'teacher')").run(req.user.id, id);
+  } else if (req.body?.joinAsTeacher !== false) {
+    // Wer selbst dort unterrichtet: Klassenleitung und alle Fächer, unter „Mitglieder“ änderbar
+    rollen.setTeacher(id, req.user.id, { leader: true, subjects: [rollen.ALLE] });
   }
   // Material für die neue Klasse gleich übernehmen
   sync.syncAll().catch((e) => sync.log('error', e.message));
@@ -285,7 +291,7 @@ api.get('/classes/:id/members', auth.requireTeacher, (req, res) => {
 api.post('/classes/:id/students', auth.requireTeacher, (req, res) => {
   const cls = classOr404(req, res);
   if (!cls) return;
-  if (!auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Kein Zugriff.');
+  if (!auth.leadsClass(req.user, cls.id)) return bad(res, 403, 'Schüler verwaltet die Klassenleitung.');
   const names = String(req.body?.names || '')
     .split(/\r?\n/)
     .map((s) => s.trim())
@@ -308,21 +314,12 @@ api.post('/classes/:id/students', auth.requireTeacher, (req, res) => {
   res.json({ created });
 });
 
-// Kollegin/Kollegen zur Klasse hinzufügen (gemeinsame Klassen).
-api.post('/classes/:id/teachers', auth.requireTeacher, (req, res) => {
-  const cls = classOr404(req, res);
-  if (!cls) return;
-  if (!auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Kein Zugriff.');
-  const t = db.prepare("SELECT * FROM users WHERE username = ? AND role IN ('teacher','admin')").get(String(req.body?.username || '').trim());
-  if (!t) return bad(res, 404, 'Lehrkraft nicht gefunden.');
-  db.prepare("INSERT OR IGNORE INTO memberships (user_id, class_id, role) VALUES (?, ?, 'teacher')").run(t.id, cls.id);
-  res.json({ ok: true });
-});
-
 api.delete('/classes/:id/members/:userId', auth.requireTeacher, (req, res) => {
   const cls = classOr404(req, res);
   if (!cls) return;
-  if (!auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Kein Zugriff.');
+  if (!auth.leadsClass(req.user, cls.id)) return bad(res, 403, 'Mitglieder verwaltet die Klassenleitung.');
+  const m = db.prepare('SELECT * FROM memberships WHERE class_id = ? AND user_id = ?').get(cls.id, Number(req.params.userId));
+  if (m?.leader && !rollen.leadsDepartment(req.user, cls.id)) return bad(res, 403, 'Klassenleitungen legt die Fachbereichsleitung oder der Admin fest.');
   db.prepare('DELETE FROM memberships WHERE class_id = ? AND user_id = ?').run(cls.id, Number(req.params.userId));
   res.json({ ok: true });
 });
@@ -335,6 +332,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
   const cls = classOr404(req, res);
   if (!cls) return;
   const teacher = auth.teachesClass(req.user, cls.id);
+  const lead = auth.leadsClass(req.user, cls.id);
   // Reihenfolge alphanumerisch wie im Dateimanager: 2.4.3 vor 2.4.10, 9_ vor 10_
   const AREA = { pruefung: -1, bibliothek: 0, lehrer: 1, eigene: 2 };
   const sections = db.prepare('SELECT * FROM sections WHERE class_id = ?').all(cls.id)
@@ -352,12 +350,13 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
         .prepare(
           `SELECT s.id, s.title, s.path, s.kind, s.sort AS sortKey, s.due_date AS dueDate, s.no_take AS noTake, s.no_pdf AS noPdf, s.no_selfcheck AS noSelfCheck, s.must_submit AS mustSubmit, v.git_commit AS gitCommit, v.created_at AS versionAt,
              (SELECT json_array_length(v.fields_json)) AS fieldCount, json_extract(v.meta_json, '$.html') AS html,
+             ${rollen.fachSql('s')} AS fach,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id) AS copies,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'abgegeben') AS submitted,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status = 'korrigiert') AS corrected,
              (SELECT COUNT(*) FROM copies c WHERE c.sheet_id = s.id AND c.status IN ('offen', 'begonnen') AND ${selfcheck.runsSql} > 0) AS checked
            FROM sheets s LEFT JOIN versions v ON v.id = s.current_version_id
-           WHERE s.section_id = ? AND s.removed = 0 AND s.unlisted = 0 AND s.kind NOT IN ('blank', 'vokabeln') ORDER BY s.sort, s.id`
+           WHERE s.section_id = ? AND s.removed = 0 AND s.unlisted = 0 AND s.kind NOT IN ('blank', 'vokabeln') AND ${rollen.sichtSql(req.user)} ORDER BY s.sort, s.id`
         )
         .all(sec.id);
     } else {
@@ -389,7 +388,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
     }
     if (items.length || sec.area === 'eigene') result.push({ id: sec.id, title: sec.title, area: sec.area, folder: sec.folder, items });
   }
-  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, beruf: cls.beruf || '', berufGuess: require('./export').guessBeruf(cls.archived_name || cls.name), sharingLocked: !!cls.sharing_locked, examRunning: running || null, archived: !!cls.archived, ...(teacher ? { themen: !staff.isStaffName(cls.name), neueThemen: themen.waiting(cls) } : {}) }, teacher, sections: result });
+  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, beruf: cls.beruf || '', berufGuess: require('./export').guessBeruf(cls.archived_name || cls.name), sharingLocked: !!cls.sharing_locked, examRunning: running || null, archived: !!cls.archived, ...(teacher ? { themen: !staff.isStaffName(cls.name), neueThemen: themen.waiting(cls, req.user), leitung: lead, faecher: lead ? rollen.columnKeys(cls.id) : [] } : {}) }, teacher, sections: result });
 });
 
 // Leere Seite (kariert/liniert/blanko) im eigenen Heft anlegen.
@@ -427,7 +426,7 @@ api.get('/classes/:id/matrix', auth.requireTeacher, (req, res) => {
   const sheets = db
     .prepare(
       `SELECT s.id, s.title, s.kind, sec.title AS section FROM sheets s JOIN sections sec ON sec.id = s.section_id
-       WHERE s.class_id = ? AND s.kind NOT IN ('blank', 'vokabeln') AND (s.removed = 0 OR (s.removed = 2 AND EXISTS (SELECT 1 FROM copies k WHERE k.sheet_id = s.id AND ${themen.workedSql('k')}))) AND sec.area = 'bibliothek' ORDER BY sec.sort, s.sort, s.id`
+       WHERE s.class_id = ? AND s.kind NOT IN ('blank', 'vokabeln') AND (s.removed = 0 OR (s.removed = 2 AND EXISTS (SELECT 1 FROM copies k WHERE k.sheet_id = s.id AND ${themen.workedSql('k')}))) AND sec.area = 'bibliothek' AND ${rollen.sichtSql(req.user)} ORDER BY sec.sort, s.sort, s.id`
     )
     .all(cls.id);
   const cells = db
@@ -435,7 +434,7 @@ api.get('/classes/:id/matrix', auth.requireTeacher, (req, res) => {
       `SELECT c.id, c.sheet_id AS sheetId, c.student_id AS studentId, c.status, c.started_at AS startedAt,
               c.submitted_at AS submittedAt, c.corrected_at AS correctedAt, c.score, c.max_score AS maxScore,
               (SELECT updated_at FROM layers l WHERE l.copy_id = c.id AND l.kind = 'student') AS lastEdit
-       FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.class_id = ? AND s.kind != 'blank'`
+       FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.class_id = ? AND s.kind != 'blank' AND ${rollen.sichtSql(req.user)}`
     )
     .all(cls.id);
   // Durchgänge der Selbstkorrektur
@@ -454,7 +453,7 @@ api.get('/classes/:id/heft.pdf', auth.requireUser, async (req, res) => {
   if (studentId !== req.user.id && !auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Kein Zugriff.');
   const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(studentId);
   if (!student) return bad(res, 404, 'Schüler nicht gefunden.');
-  const buf = await exportHeft(studentId, cls.id, { forStudent: !auth.teachesClass(req.user, cls.id) });
+  const buf = await exportHeft(studentId, cls.id, { forStudent: !auth.teachesClass(req.user, cls.id), viewer: studentId === req.user.id ? null : req.user });
   sendPdf(res, buf, `Lernportfolio ${safeName(student.display_name)} ${safeName(cls.name)}.pdf`);
 });
 
@@ -463,7 +462,7 @@ api.get('/sheets/:id', auth.requireTeacher, (req, res) => {
   const sheet = db
     .prepare('SELECT s.*, v.pages_json, v.git_commit, v.fields_json, v.meta_json FROM sheets s LEFT JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
     .get(Number(req.params.id));
-  if (!sheet || !auth.teachesClass(req.user, sheet.class_id)) return bad(res, 404, 'Blatt nicht gefunden.');
+  if (!sheet || !auth.teachesSheet(req.user, sheet.id)) return bad(res, 404, 'Blatt nicht gefunden.');
   const copies = db
     .prepare(
       `SELECT c.id, c.status, c.score, c.max_score AS maxScore, u.display_name AS name FROM copies c JOIN users u ON u.id = c.student_id
@@ -502,7 +501,7 @@ api.get('/sheets/:id/launch', auth.requireTeacher, (req, res) => {
   const sheet = db
     .prepare('SELECT s.*, v.meta_json FROM sheets s JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
     .get(Number(req.params.id));
-  if (!sheet || sheet.kind !== 'webapp' || !auth.teachesClass(req.user, sheet.class_id)) return bad(res, 404, 'Nicht gefunden.');
+  if (!sheet || sheet.kind !== 'webapp' || !auth.teachesSheet(req.user, sheet.id)) return bad(res, 404, 'Nicht gefunden.');
   const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(sheet.class_id);
   try {
     res.json(webapp.launchUrl(req, { meta: JSON.parse(sheet.meta_json), user: req.user, copyId: null, cls, role: 'teacher' }));
@@ -516,7 +515,7 @@ api.get('/versions/:id/file.pdf', auth.requireUser, (req, res) => {
   const v = db.prepare('SELECT v.*, s.class_id, s.id AS sheet_id, s.no_pdf FROM versions v JOIN sheets s ON s.id = v.sheet_id WHERE v.id = ?').get(Number(req.params.id));
   if (!v) return bad(res, 404, 'Nicht gefunden.');
   const u = req.user;
-  let ok = auth.teachesClass(u, v.class_id);
+  let ok = auth.teachesSheet(u, v.sheet_id);
   if (!ok) {
     const c = db.prepare('SELECT id FROM copies WHERE sheet_id = ? AND student_id = ?').get(v.sheet_id, u.id);
     if (c) ok = !!auth.copyAccess(u, c.id).copy; // Prüfungssperren gelten auch hier
@@ -540,10 +539,7 @@ api.get('/versions/:id/file.pdf', auth.requireUser, (req, res) => {
 api.get('/offline/list', auth.requireUser, (req, res) => {
   const u = req.user;
   const urls = new Set(['/api/me', '/api/classes', '/api/home']);
-  const classes =
-    u.role === 'admin'
-      ? db.prepare('SELECT id FROM classes').all()
-      : db.prepare('SELECT class_id AS id FROM memberships WHERE user_id = ?').all(u.id);
+  const classes = rollen.classesOf(u);
   for (const c of classes) {
     urls.add(`/api/classes/${c.id}/notebook`);
     urls.add(`/api/classes/${c.id}/boards`);
@@ -570,7 +566,7 @@ api.get('/offline/list', auth.requireUser, (req, res) => {
   } else {
     const ids = classes.filter((c) => auth.teachesClass(u, c.id)).map((c) => c.id);
     rows = ids.length
-      ? db.prepare(`${base} AND s.class_id IN (${ids.map(() => '?').join(',')}) AND c.status = 'abgegeben' AND c.submitted_at > datetime('now','-28 days')
+      ? db.prepare(`${base} AND s.class_id IN (${ids.map(() => '?').join(',')}) AND ${rollen.pflichtSql(u)} AND c.status = 'abgegeben' AND c.submitted_at > datetime('now','-28 days')
           ORDER BY c.submitted_at DESC LIMIT 300`).all(...ids)
       : [];
   }
@@ -581,7 +577,7 @@ api.get('/offline/list', auth.requireUser, (req, res) => {
 // Lösungsblatt zum Drucken (nur Lehrkräfte)
 api.get('/sheets/:id/solution.pdf', auth.requireTeacher, async (req, res) => {
   const sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(Number(req.params.id));
-  if (!sheet || !auth.teachesClass(req.user, sheet.class_id)) return bad(res, 404, 'Nicht gefunden.');
+  if (!sheet || !auth.teachesSheet(req.user, sheet.id)) return bad(res, 404, 'Nicht gefunden.');
   try {
     const pdf = await sync.solutionPdf(sheet.id);
     if (!pdf) return bad(res, 404, 'Für dieses Blatt gibt es keine Lösungen.');
@@ -606,7 +602,7 @@ function sendHtml(res, html) {
 
 api.get('/sheets/:id/sheet.html', auth.requireTeacher, (req, res) => {
   const sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(Number(req.params.id));
-  if (!sheet || !auth.teachesClass(req.user, sheet.class_id)) return bad(res, 404, 'Nicht gefunden.');
+  if (!sheet || !auth.teachesSheet(req.user, sheet.id)) return bad(res, 404, 'Nicht gefunden.');
   const src = htmlSource(db.prepare('SELECT * FROM versions WHERE id = ?').get(sheet.current_version_id));
   if (!src) return bad(res, 404, 'Kein HTML-Arbeitsblatt.');
   sendHtml(res, renderHtmlSheet(src, { solutions: true, editable: true, save: null, note: 'Vorschau Lehrkraft – wird nicht gespeichert' }));
@@ -693,9 +689,9 @@ async function sendOriginal(res, file, fieldsJson, title, withFields) {
 
 api.get('/sheets/:id/file.pdf', auth.requireTeacher, async (req, res) => {
   const row = db
-    .prepare('SELECT s.class_id, s.title, v.pdf_file, v.fields_json FROM sheets s JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
+    .prepare('SELECT s.id, s.title, v.pdf_file, v.fields_json FROM sheets s JOIN versions v ON v.id = s.current_version_id WHERE s.id = ?')
     .get(Number(req.params.id));
-  if (!row || !auth.teachesClass(req.user, row.class_id)) return bad(res, 404, 'Nicht gefunden.');
+  if (!row || !auth.teachesSheet(req.user, row.id)) return bad(res, 404, 'Nicht gefunden.');
   const file = row.pdf_file ? path.join(cfg.PDF_DIR, row.pdf_file) : null;
   if (!file || !fs.existsSync(file)) return bad(res, 404, 'Kein PDF zu diesem Blatt.');
   try {
@@ -799,7 +795,7 @@ api.get('/copies/:id/download', auth.requireUser, (req, res) => {
 
 api.get('/sheets/:id/download', auth.requireTeacher, (req, res) => {
   const sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(Number(req.params.id));
-  if (!sheet || sheet.kind !== 'file' || !auth.teachesClass(req.user, sheet.class_id)) return bad(res, 404, 'Nicht gefunden.');
+  if (!sheet || sheet.kind !== 'file' || !auth.teachesSheet(req.user, sheet.id)) return bad(res, 404, 'Nicht gefunden.');
   sendDownload(res, sheet);
 });
 
@@ -1030,6 +1026,7 @@ api.get('/sync/log', auth.requireTeacher, (_req, res) => {
 boards.register(api);
 require('./home').register(api);
 themen.register(api);
+rollen.register(api, auth);
 require('./feedback').register(api);
 require('./search').register(api);
 require('./stickers').register(api);
@@ -1050,7 +1047,7 @@ api.get('/classes/:id/punkte.xlsx', auth.requireTeacher, async (req, res) => {
   const cls = classOr404(req, res);
   if (!cls) return;
   if (!auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Nur Lehrkräfte der Klasse.');
-  const wb = await require('./points').buildWorkbook(cls);
+  const wb = await require('./points').buildWorkbook(cls, req.user);
   const buf = await wb.xlsx.writeBuffer();
   const name = `Punkte_${safeName(cls.name)}_${new Date().toISOString().slice(0, 10)}.xlsx`;
   res.set('Content-Disposition', `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`);

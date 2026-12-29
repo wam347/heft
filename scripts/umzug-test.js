@@ -117,10 +117,10 @@ const step = (t) => console.log('✓', t);
   step('Archiv und neue Klasse mit den Kreuzen vom Vorjahr');
 
   // Neues Thema in einem Fach, aus dem die Klasse schon etwas hat
-  assert.equal(themen.waiting(row(T)), 0);
+  assert.equal(themen.waiting(row(T), { id: 0, role: 'admin' }), 0);
   fill('Unterricht/Betriebssysteme/2.5 Neu', '2.5');
   await ok();
-  assert.deepEqual([themen.waiting(row(T)), themen.waiting(row(I))], [1, 0]);
+  assert.deepEqual([themen.waiting(row(T), { id: 0, role: 'admin' }), themen.waiting(row(I), { id: 0, role: 'admin' })], [1, 0]);
   step('Hinweis auf neue Themen nur in den Fächern der Klasse');
 
   // Am alten Ort liegt später wieder etwas: Die Liste greift dort nicht ein

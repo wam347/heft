@@ -2,6 +2,7 @@
 // Zwei Listen: die persönliche (nur für mich) und die gemeinsame der Klasse (alle bearbeiten, live per Abfrage).
 const db = require('./db');
 const auth = require('./auth');
+const rollen = require('./rollen');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS vocab (
@@ -62,12 +63,13 @@ const SCOPES = ['lehrkraft', 'klasse', 'ich'];
 const scopeOf = (s) => (SCOPES.includes(s) ? s : 'klasse');
 
 // Vokabeln der Lehrkraft: aus allen Vokabel-Dateien der Klasse, sortiert nach Ordner und Dateiname
-function teacherList(classId, teacher) {
+function teacherList(classId, user) {
+  const teacher = auth.teachesClass(user, classId);
   const rows = db
     .prepare(
       `SELECT s.id, s.title, s.sort, sec.folder, sec.title AS section, sec.area, v.meta_json
        FROM sheets s JOIN sections sec ON sec.id = s.section_id JOIN versions v ON v.id = s.current_version_id
-       WHERE s.class_id = ? AND s.kind = 'vokabeln' AND s.removed = 0 ${teacher ? '' : "AND sec.area = 'bibliothek'"}`
+       WHERE s.class_id = ? AND s.kind = 'vokabeln' AND s.removed = 0 AND ${teacher ? rollen.sichtSql(user) : "sec.area = 'bibliothek'"}`
     )
     .all(classId)
     .sort((a, b) => natural(a.folder, b.folder) || natural(a.sort.replace(/^_+/, ''), b.sort.replace(/^_+/, '')));
@@ -120,7 +122,7 @@ const NONE = '#ohne'; // Einträge ohne Kapitel
 const inFolder = (entry, folder) => (folder === NONE ? !entry.folder : false) || !folder || entry.folder === folder || String(entry.folder || '').startsWith(`${folder}/`);
 
 function entriesFor(user, a, classId, scope, folder) {
-  const list = scope === 'lehrkraft' ? teacherList(classId, a.teacher) : listOf(classId, ownerOf(scope, user));
+  const list = scope === 'lehrkraft' ? teacherList(classId, user) : listOf(classId, ownerOf(scope, user));
   return folder ? list.filter((e) => inFolder(e, folder)) : list;
 }
 const cleanFolder = (f) => String(f ?? '').slice(0, 300);
@@ -233,7 +235,7 @@ function register(api) {
       rev, scope, entries: entriesFor(req.user, a, classId, scope, ''),
       readOnly: a.readOnly || scope === 'lehrkraft', archived: a.readOnly, teacher: a.teacher, me: req.user.id,
       fields: FIELDS, labels: LABELS, folders: foldersOf(classId),
-      counts: { lehrkraft: teacherList(classId, a.teacher).length },
+      counts: { lehrkraft: teacherList(classId, req.user).length },
     });
   });
 
@@ -298,7 +300,7 @@ function register(api) {
         }
         const s = sheetCache.get(sid);
         const e = s && (JSON.parse(s.meta_json || '{}').entries || [])[Number(m[2])];
-        return e ? { ...e, class_id: s.class_id, folder: subChapter(s.folder, s.title), area: s.area, owner_id: null, fromTeacher: true } : null;
+        return e ? { ...e, sheetId: sid, class_id: s.class_id, folder: subChapter(s.folder, s.title), area: s.area, owner_id: null, fromTeacher: true } : null;
       }
       return db.prepare('SELECT * FROM vocab WHERE id = ?').get(Number(id));
     };
@@ -307,7 +309,7 @@ function register(api) {
         const e = resolve(id);
         if (!e || (e.owner_id && e.owner_id !== req.user.id)) continue;
         const a = access(req.user, e.class_id);
-        if (!a || a.readOnly || (e.fromTeacher && e.area !== 'bibliothek' && !a.teacher)) continue;
+        if (!a || a.readOnly || (e.fromTeacher && (a.teacher ? !auth.teachesSheet(req.user, e.sheetId) : e.area !== 'bibliothek'))) continue;
         const owner = ownerOf(to, req.user);
         // schon vorhanden (gleicher Begriff und gleiche Bedeutung)? dann nicht doppelt
         const dupe = db.prepare(`SELECT 1 FROM vocab WHERE class_id = ? AND ${owner ? 'owner_id = ?' : 'owner_id IS NULL'} AND term = ? AND meaning = ?`)

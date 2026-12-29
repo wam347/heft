@@ -3,6 +3,7 @@ const ExcelJS = require('exceljs');
 const db = require('./db');
 const { scoreSql, maxSql, runsSql } = require('./selfcheck');
 const { workedSql } = require('./themen');
+const { sichtSql } = require('./rollen');
 
 // Abgewählte Blätter (Reiter „Themen“) bleiben in der Liste, wenn jemand daran gearbeitet hat
 const SHOWN = `(s.removed = 0 OR (s.removed = 2 AND EXISTS (SELECT 1 FROM copies k WHERE k.sheet_id = s.id AND ${workedSql('k')})))`;
@@ -10,7 +11,7 @@ const SHOWN = `(s.removed = 0 OR (s.removed = 2 AND EXISTS (SELECT 1 FROM copies
 const BLAU = 'FF004494';
 const HELL = 'FFE5ECF5';
 
-function collect(classId) {
+function collect(classId, user) {
   const students = db
     .prepare("SELECT u.id, u.display_name AS name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.class_id = ? AND m.role = 'student' ORDER BY u.display_name COLLATE NOCASE")
     .all(classId);
@@ -20,7 +21,7 @@ function collect(classId) {
         (SELECT MAX(c.max_score) FROM copies c WHERE c.sheet_id = s.id) AS maxSeen,
         (SELECT COALESCE(SUM(CAST(json_extract(f.value, '$.points') AS REAL)), 0) FROM versions v, json_each(v.fields_json) f WHERE v.id = s.current_version_id) AS maxFields
        FROM sheets s JOIN sections sec ON sec.id = s.section_id
-       WHERE s.class_id = ? AND ${SHOWN} AND sec.area IN ('bibliothek', 'pruefung') AND s.kind IN ('pdf', 'webapp')
+       WHERE s.class_id = ? AND ${SHOWN} AND sec.area IN ('bibliothek', 'pruefung') AND s.kind IN ('pdf', 'webapp') AND ${user ? sichtSql(user) : '1'}
        ORDER BY sec.sort, s.sort, s.title`
     )
     .all(classId)
@@ -49,8 +50,9 @@ const sheetName = (n, used) => {
   return name;
 };
 
-async function buildWorkbook(cls) {
-  const { students, groups, byKey } = collect(cls.id);
+// user: Lehrkraft, die nur ihre Fächer sieht (ohne Angabe: alles)
+async function buildWorkbook(cls, user = null) {
+  const { students, groups, byKey } = collect(cls.id, user);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'JBS Memmingen';
   wb.created = new Date();

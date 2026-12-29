@@ -40,7 +40,12 @@ function access(user, boardId) {
 function accessInner(user, boardId) {
   const board = db.prepare('SELECT * FROM boards WHERE id = ?').get(boardId);
   if (!board) return { board: null, can: null };
-  if (auth.teachesClass(user, board.class_id)) return { board, can: 'edit', role: 'teacher' };
+  if (auth.teachesClass(user, board.class_id)) {
+    // Fremde Seiten, die mit niemandem geteilt sind, sehen nur die Leitungen (und wer einer Präsentation folgt)
+    const open = board.owner_id === user.id || board.in_area || board.share_class || auth.leadsClass(user, board.class_id)
+      || db.prepare('SELECT 1 FROM board_shares WHERE board_id = ?').get(board.id) || require('./present').presentingBoard(board.class_id) === board.id;
+    return open ? { board, can: 'edit', role: 'teacher' } : { board, can: null };
+  }
   const member = db.prepare("SELECT 1 FROM memberships WHERE user_id = ? AND class_id = ? AND role = 'student'").get(user.id, board.class_id);
   if (!member) return { board, can: null };
   if (examRunning(board.class_id)) return { board, can: null, locked: true };
@@ -192,7 +197,7 @@ function register(api) {
     if (req.body?.sheetId) {
       if (!teacher) return res.status(403).json({ error: 'Nur Lehrkräfte.' });
       const sheet = db.prepare('SELECT * FROM sheets WHERE id = ? AND class_id = ?').get(Number(req.body.sheetId), classId);
-      if (!sheet || !sheet.current_version_id) return res.status(404).json({ error: 'Blatt nicht gefunden.' });
+      if (!sheet || !sheet.current_version_id || !auth.teachesSheet(req.user, sheet.id)) return res.status(404).json({ error: 'Blatt nicht gefunden.' });
       versionId = sheet.current_version_id;
       if (!title) title = `${sheet.title} (Gruppenarbeit)`;
     }

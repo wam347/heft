@@ -3,8 +3,10 @@ const db = require('./db');
 const auth = require('./auth');
 const { doneSql, scoreSql, maxSql, runsSql } = require('./selfcheck');
 const { countsSql } = require('./themen');
+const rollen = require('./rollen');
 
-function compute(classId) {
+// user: Lehrkraft, die nur ihre Fächer sieht (ohne Angabe: alles)
+function compute(classId, user = null) {
   const students = db
     .prepare("SELECT u.id, u.display_name name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.class_id = ? AND m.role = 'student' ORDER BY u.display_name COLLATE NOCASE")
     .all(classId);
@@ -12,7 +14,8 @@ function compute(classId) {
     .prepare(
       `SELECT c.student_id sid, c.status, ${scoreSql} score, ${maxSql} max, ${doneSql} finished, ${runsSql} runs, s.kind, sec.title secTitle, sec.area, sec.sort
        FROM copies c JOIN sheets s ON s.id = c.sheet_id JOIN sections sec ON sec.id = s.section_id
-       WHERE s.class_id = ? AND ${countsSql('s', 'c')} AND s.kind IN ('pdf', 'webapp', 'karten') AND sec.area IN ('bibliothek', 'pruefung')`
+       WHERE s.class_id = ? AND ${countsSql('s', 'c')} AND s.kind IN ('pdf', 'webapp', 'karten') AND sec.area IN ('bibliothek', 'pruefung')
+         AND ${user ? rollen.sichtSql(user) : '1'}`
     )
     .all(classId);
   const order = new Map();
@@ -66,8 +69,8 @@ function register(api) {
     const id = Number(req.params.id);
     const cls = db.prepare('SELECT id, name FROM classes WHERE id = ?').get(id);
     if (!cls || !auth.memberOfClass(req.user, id)) return res.status(403).json({ error: 'Kein Zugriff.' });
-    const r = compute(id);
     const teacher = auth.teachesClass(req.user, id);
+    const r = compute(id, teacher ? req.user : null);
     // Schüler sehen nur sich selbst und den Klassendurchschnitt
     if (!teacher) r.students = r.students.filter((s) => s.id === req.user.id);
     res.json({ class: cls, teacher, ...r });

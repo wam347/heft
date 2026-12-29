@@ -34,7 +34,7 @@ function archive(cls) {
 function register(api) {
   // Übersicht für die Seite „Schuljahreswechsel“
   api.get('/schuljahr', auth.requireTeacher, (req, res) => {
-    const all = db.prepare('SELECT * FROM classes ORDER BY name COLLATE NOCASE').all().filter((c) => !staff.isStaffName(c.name) && auth.teachesClass(req.user, c.id));
+    const all = db.prepare('SELECT * FROM classes ORDER BY name COLLATE NOCASE').all().filter((c) => !staff.isStaffName(c.name) && auth.leadsClass(req.user, c.id));
     const num = (n) => Number((/(\d+)/.exec(n) || [])[1] || 0);
     res.json({
       active: all
@@ -55,7 +55,7 @@ function register(api) {
 
   api.post('/classes/:id/hochstufen', auth.requireTeacher, (req, res) => {
     const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(Number(req.params.id));
-    if (!cls || !auth.teachesClass(req.user, cls.id)) return bad(res, 404, 'Klasse nicht gefunden.');
+    if (!cls || !auth.leadsClass(req.user, cls.id)) return bad(res, 404, 'Klasse nicht gefunden.');
     if (cls.archived) return bad(res, 409, 'Die Klasse ist schon im Archiv.');
     if (staff.isStaffName(cls.name)) return bad(res, 400, 'Die Lehrerklasse bleibt, wie sie ist.');
     if (require('./exams').runningExam(cls.id)) return bad(res, 409, 'In der Klasse läuft gerade eine Prüfung.');
@@ -72,8 +72,9 @@ function register(api) {
     db.transaction(() => {
       archivedAs = archive(cls);
       if (!onlyArchive) {
-        newId = db.prepare('INSERT INTO classes (name, school_year, beruf) VALUES (?, ?, ?)').run(newName, year || nextYear(cls.school_year), cls.beruf || null).lastInsertRowid;
-        db.prepare('INSERT INTO memberships (user_id, class_id, role) SELECT user_id, ?, role FROM memberships WHERE class_id = ?').run(newId, cls.id);
+        newId = db.prepare('INSERT INTO classes (name, school_year, beruf, department_id) VALUES (?, ?, ?, ?)').run(newName, year || nextYear(cls.school_year), cls.beruf || null, cls.department_id).lastInsertRowid;
+        db.prepare('INSERT INTO memberships (user_id, class_id, role, leader) SELECT user_id, ?, role, leader FROM memberships WHERE class_id = ?').run(newId, cls.id);
+        db.prepare('INSERT INTO teacher_subjects (user_id, class_id, fach) SELECT user_id, ?, fach FROM teacher_subjects WHERE class_id = ?').run(newId, cls.id);
         // Vokabelbuch (gemeinsam und persönlich) und eigene Lernkarten-Stapel samt Lernstand ziehen mit um
         db.prepare(`INSERT INTO vocab (class_id, owner_id, term, meaning, en, uk, tr, other, folder, created_by, updated_by, created_at, updated_at)
                     SELECT ?, owner_id, term, meaning, en, uk, tr, other, folder, created_by, updated_by, created_at, updated_at FROM vocab WHERE class_id = ?`).run(newId, cls.id);
@@ -91,7 +92,7 @@ function register(api) {
 
   api.post('/classes/:id/reaktivieren', auth.requireTeacher, (req, res) => {
     const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(Number(req.params.id));
-    if (!cls || !auth.teachesClass(req.user, cls.id) || !cls.archived) return bad(res, 404, 'Klasse nicht gefunden.');
+    if (!cls || !auth.leadsClass(req.user, cls.id) || !cls.archived) return bad(res, 404, 'Klasse nicht gefunden.');
     db.prepare('UPDATE classes SET archived = 0, archived_at = NULL WHERE id = ?').run(cls.id);
     res.json({ ok: true });
   });
@@ -99,7 +100,7 @@ function register(api) {
   // Alle Hefte einer Klasse als ZIP (je Schüler eine PDF)
   api.get('/classes/:id/hefte.zip', auth.requireTeacher, async (req, res) => {
     const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(Number(req.params.id));
-    if (!cls || !auth.teachesClass(req.user, cls.id)) return bad(res, 404, 'Klasse nicht gefunden.');
+    if (!cls || !auth.leadsClass(req.user, cls.id)) return bad(res, 404, 'Klasse nicht gefunden.');
     const { exportHeft } = require('./export');
     const JSZip = require('jszip');
     const zip = new JSZip();

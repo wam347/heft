@@ -96,6 +96,11 @@ const step = (t) => console.log('✓', t);
 
   const teacher = client();
   assert.equal((await teacher('/api/login', { body: { username: t.username, password: t.password } })).code, 200);
+  assert.equal((await teacher('/api/classes', { body: { name: 'TAI11' } })).code, 403, 'Klassen legen Admin und Fachbereichsleitung an');
+  const staffList = (await admin('/api/fachbereiche')).lehrkraefte;
+  for (const x of [t, t2]) x.id = staffList.find((u) => u.name === (x === t ? 'Marcus Walinski' : 'Anna Huber')).id;
+  const informatik = (await admin('/api/fachbereiche')).fachbereiche.find((d) => d.name === 'Informatik');
+  assert.equal((await admin(`/api/fachbereiche/${informatik.id}`, { method: 'PUT', body: { leitung: [t.id] } })).code, 200);
   const cls = await teacher('/api/classes', { body: { name: 'TAI11', schoolYear: '2026/27' } });
   assert.ok(cls.id);
   const st = await teacher(`/api/classes/${cls.id}/students`, { body: { names: 'Olena Kovalenko\nMehmet Yılmaz\nÖzge Şahin' } });
@@ -919,7 +924,7 @@ const step = (t) => console.log('✓', t);
   const anna = client();
   await anna('/api/login', { body: { username: t2.username, password: t2.password } });
   assert.equal((await anna(`/api/classes/${cls.id}/matrix`)).code, 403);
-  await teacher(`/api/classes/${cls.id}/teachers`, { body: { username: t2.username } });
+  await teacher(`/api/classes/${cls.id}/lehrkraefte/${t2.id}`, { method: 'PUT', body: { faecher: ['*'] } });
   assert.equal((await anna(`/api/classes/${cls.id}/matrix`)).code, 200);
   step('Gemeinsame Klasse mit Kollegin');
 

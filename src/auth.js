@@ -4,6 +4,7 @@ const bcrypt = require('bcryptjs');
 const db = require('./db');
 const cfg = require('./config');
 const { lldapLogin } = require('./lldap');
+const rollen = require('./rollen');
 
 const COOKIE = 'heft_session';
 
@@ -141,7 +142,7 @@ function logout(req, res) {
 }
 
 function publicUser(u) {
-  return { id: u.id, username: u.username, displayName: u.display_name, role: u.role, ldap: !!u.ldap };
+  return { id: u.id, username: u.username, displayName: u.display_name, role: u.role, ldap: !!u.ldap, fachbereiche: rollen.departmentsOf(u) };
 }
 
 // Middleware: hängt req.user an, wenn eine gültige Sitzung besteht.
@@ -179,21 +180,15 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-// Darf der Benutzer die Klasse als Lehrkraft verwalten?
-function teachesClass(user, classId) {
-  if (user.role === 'admin') return true;
-  if (user.role !== 'teacher') return false;
-  return !!db
-    .prepare("SELECT 1 FROM memberships WHERE user_id = ? AND class_id = ? AND role = 'teacher'")
-    .get(user.id, classId);
-}
+// Rollen und Fächer: siehe rollen.js. teachesClass reicht nur für gemeinsame Werkzeuge der Klasse;
+// für Blätter und Abgaben gilt teachesSheet, für die Verwaltung der Klasse leadsClass.
+const { teachesClass, teachesSheet, leadsClass } = rollen;
 
 function memberOfClass(user, classId) {
-  if (user.role === 'admin') return true;
-  return !!db.prepare('SELECT 1 FROM memberships WHERE user_id = ? AND class_id = ?').get(user.id, classId);
+  return teachesClass(user, classId) || !!db.prepare('SELECT 1 FROM memberships WHERE user_id = ? AND class_id = ?').get(user.id, classId);
 }
 
-// Zugriff auf eine Schülerkopie: der Schüler selbst oder eine Lehrkraft der Klasse.
+// Zugriff auf eine Schülerkopie: der Schüler selbst oder eine Lehrkraft, die das Fach sehen darf.
 function copyAccess(user, copyId) {
   const copy = db
     .prepare(
@@ -207,7 +202,7 @@ function copyAccess(user, copyId) {
     if (blocked) return { copy: null, role: null, blocked };
     return { copy, role: 'student' };
   }
-  if (teachesClass(user, copy.class_id)) return { copy, role: 'teacher' };
+  if (teachesSheet(user, copy.sheet_id)) return { copy, role: 'teacher' };
   return { copy: null, role: null };
 }
 
@@ -241,6 +236,8 @@ module.exports = {
   requireTeacher,
   requireAdmin,
   teachesClass,
+  teachesSheet,
+  leadsClass,
   memberOfClass,
   copyAccess,
   publicUser,
