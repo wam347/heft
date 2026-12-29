@@ -290,6 +290,11 @@ h3.row button { font-size: .85rem; padding: .25rem .6rem; }
 /* Material als aufklappbarer Ordnerbaum */
 .tree { margin-bottom: 1.5rem; }
 details.folder { margin: .35rem 0; }
+.lsbars .subject { display: grid; gap: .6rem; }
+.lsbars .subject > h3 { margin: 0; }
+.decks > .tree { margin-top: .8rem; }
+.subject + .subject { margin-top: 1.4rem; }
+.subject > h3 { margin: 0 0 .5rem; font-size: 1.25rem; color: var(--accent); }
 details.folder > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: .6rem; padding: .55rem .7rem; border-radius: 8px; user-select: none; }
 details.folder > summary::-webkit-details-marker { display: none; }
 details.folder > summary::before { content: '▸'; display: inline-block; width: 1em; transition: transform .15s; color: var(--muted, #667); }
@@ -683,6 +688,7 @@ button.ask.on { background: var(--jbs-rot); color: #fff; border-color: var(--jbs
 #timer-badge .tb.over { background: var(--jbs-rot); }
 #timer-badge .lbl { font-size: .8rem; opacity: .9; }
 /* Lernstand */
+table.lstable tr.subjects th { position: static; text-align: left; max-width: none; font-size: 1.05rem; color: var(--accent); }
 .lstable td { text-align: center; min-width: 90px; }
 .lstable td .small { font-size: .75rem; color: #444; }
 .lsbars { display: flex; flex-direction: column; gap: .7rem; max-width: 760px; }

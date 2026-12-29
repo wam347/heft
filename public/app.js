@@ -8,7 +8,7 @@ import { viewLive } from './live-ui.js';
 import { weatherBox, webSearch } from './weather.js';
 import { themenView } from './themen-ui.js';
 import { teachersCard, staffRoles } from './rollen-ui.js';
-import { foldable } from './folds.js';
+import { foldable, underSubjects } from './folds.js';
 import { jobsView, viewJob } from './auftrag-ui.js';
 import { watchClassroom, stopClassroom, refreshPill, toolsView, progressView, schoolYearView } from './classroom-ui.js';
 import { openScanner, uploadScan, fitOnPage } from './scan.js';
@@ -1210,7 +1210,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
     }
     body.push(h('div', { class: 'section' + (sec.title.includes(' › ') ? ' sub' : '') }, sectionHead(sec.title), list));
   }
-  if (treeSlot) treeSlot.append(...[...tree.children.values()].map((n) => renderFolder(n, cls.id, nb.teacher, 0)));
+  if (treeSlot) treeSlot.append(...underSubjects(h, cls, [...tree.children.values()], treeNames, (n) => renderFolder(n, cls.id, nb.teacher, 0)));
 
   if (examMode) return $app.replaceChildren(...head, ...body);
 
@@ -1238,6 +1238,9 @@ async function viewClass(id, tab = 'heft', sub = '') {
   }
   $app.replaceChildren(...head, ...body);
 }
+
+// Ordner oder Titel des obersten Ordners: daran hängt das Fach
+const treeNames = (n) => [n.title, n.key.split('/').pop()];
 
 // Aufklappbarer Ordner; Zustand je Klasse und Ordner (beim Start der App alles zugeklappt)
 function renderFolder(node, classId, teacher, depth, infoOf) {
@@ -1294,7 +1297,7 @@ function slidesView(nb) {
   const info = (all) => ({ text: `${all.length} ${all.length === 1 ? 'Präsentation' : 'Präsentationen'}` });
   return h('div', { class: 'tree' },
     cls.archived ? null : h('p', { class: 'small' }, h('button', { title: 'PowerPoint oder Datei herunterladen – gilt für dieses Gerät', onclick: () => openDialog(null) }, '⚙ Womit präsentieren?')),
-    tree.lists, [...tree.children.values()].map((n) => renderFolder(n, cls.id, true, 0, info)));
+    tree.lists, underSubjects(h, cls, [...tree.children.values()], treeNames, (n) => renderFolder(n, cls.id, true, 0, info)));
 }
 async function toBoard(cls, it) {
   try {
@@ -1334,7 +1337,7 @@ function examsView(nb, refresh) {
     return { text: todo ? `${todo} zu korrigieren` : `${all.length} ${all.length === 1 ? 'Prüfung' : 'Prüfungen'}`, todo: !!todo };
   };
   if (running.length) wrap.append(h('div', { class: 'section' }, h('h3', {}, 'Läuft gerade'), h('ul', { class: 'sheet-list' }, running.map((it) => examTeacherItem(it, cls, refresh)))));
-  if (tree.children.size || tree.lists.length) wrap.append(h('div', { class: 'tree' }, tree.lists, [...tree.children.values()].map((n) => renderFolder(n, cls.id, true, 0, info))));
+  if (tree.children.size || tree.lists.length) wrap.append(h('div', { class: 'tree' }, tree.lists, underSubjects(h, cls, [...tree.children.values()], treeNames, (n) => renderFolder(n, cls.id, true, 0, info))));
   if (!running.length && !tree.children.size && !tree.lists.length) wrap.append(h('p', { class: 'muted' }, 'Noch keine Prüfungen. Lege sie im Material-Repo in den Ordner „00_Prüfungen“ des Fachs. Schüler sehen sie erst, wenn du sie startest.'));
   return wrap;
 }

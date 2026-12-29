@@ -1,5 +1,5 @@
 // Aufträge: Reiter mit Ordnerbaum, Start und Übersicht (Lehrkraft), Gruppenansicht mit sechs Phasen (Schüler), Leiste
-import { foldable } from './folds.js';
+import { foldable, underSubjects } from './folds.js';
 import { beamer } from './classroom-ui.js';
 import { groupChat } from './chat-ui.js';
 
@@ -23,7 +23,7 @@ export function renderJobPill(ctx, jobs) {
 
 // ---------- Ordnerbaum wie im Lernportfolio (LF › Kapitel › Auftrag) ----------
 // items: [{ folders: [{ key, title }], node }]; beim Start der App zugeklappt
-function jobTree(h, classId, items) {
+function jobTree(h, cls, items) {
   const root = { children: new Map(), items: [] };
   for (const it of items) {
     let n = root;
@@ -37,13 +37,13 @@ function jobTree(h, classId, items) {
   const count = (n) => n.items.length + [...n.children.values()].reduce((s, c) => s + count(c), 0);
   const list = (n) => (n.items.length ? h('ul', { class: 'sheet-list' }, n.items.map((i) => i.node)) : null);
   const draw = (n, depth) => {
-    const key = `heft-auftraege:${classId}:${n.key}`;
+    const key = `heft-auftraege:${cls.id}:${n.key}`;
     const c = count(n);
     const d = h('details', { class: `folder depth-${Math.min(depth, 3)}` }, h('summary', {}, h('span', { class: 'ftitle' }, n.title), h('span', { class: 'finfo' }, `${c} ${c === 1 ? 'Eintrag' : 'Einträge'}`)),
       list(n), [...n.children.values()].sort(cmp).map((x) => draw(x, depth + 1)));
     return foldable(d, key);
   };
-  return h('div', { class: 'tree' }, list(root), [...root.children.values()].sort(cmp).map((n) => draw(n, 0)));
+  return h('div', { class: 'tree' }, list(root), underSubjects(h, cls, [...root.children.values()].sort(cmp), (n) => [n.title, n.key], (n) => draw(n, 0)));
 }
 
 // ---------- Reiter „Aufträge“ ----------
@@ -59,7 +59,7 @@ export async function jobsView(cls, ctx, teacher) {
     const now = mine.filter((j) => !j.done && !j.makeup);
     put(wrap,
       now.map((j) => h('a', { class: 'jnow', href: `#/auftrag/${j.groupId}` }, h('span', {}, ICON[j.phase]), h('b', {}, `Jetzt dran: ${j.title}`), h('span', {}, `${j.groupName} · ${j.phase + 1}. ${j.phaseName}`))),
-      mine.length ? jobTree(h, cls.id, mine.map((j) => ({ folders: j.folders, node: row(j) }))) : h('p', { class: 'muted' }, 'Noch keine Aufträge. Wenn deine Lehrkraft einen Auftrag startet, bekommst du hier dein Ticket.'));
+      mine.length ? jobTree(h, cls, mine.map((j) => ({ folders: j.folders, node: row(j) }))) : h('p', { class: 'muted' }, 'Noch keine Aufträge. Wenn deine Lehrkraft einen Auftrag startet, bekommst du hier dein Ticket.'));
   };
   await load();
   const onMsg = (e) => {
@@ -377,7 +377,7 @@ async function jobCard(cls, ctx) {
     return [
       h('header', {}, h('h2', {}, h('span', { class: 'ico' }, '🎫'), 'Aufträge mit Kunden-Ticket')),
       data.other ? h('p', { class: 'muted small' }, `Gerade läuft in einem anderen Fach der Auftrag „${data.other}“. Danach kannst du einen neuen starten.`) : null,
-      items.length ? jobTree(h, cls.id, items) : null,
+      items.length ? jobTree(h, cls, items) : null,
       data.templates.length || cls.archived ? null : h('p', { class: 'muted small' }, 'Noch keine Aufträge. Lege im Material-Repo neben das Arbeitsblatt eine Datei „_Auftrag ….txt“ (Anleitung im README).'),
     ];
   };

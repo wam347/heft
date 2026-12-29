@@ -1,5 +1,5 @@
 // Lernkarten: Übersicht je Klasse, Lernen (Karteikasten), eigene Stapel bearbeiten
-import { foldable } from './folds.js';
+import { foldable, underSubjects } from './folds.js';
 const img = (h, id) => h('img', { src: `/api/images/${id}`, alt: '', loading: 'lazy' });
 const shuffle = (a) => {
   for (let i = a.length - 1; i > 0; i--) {
@@ -114,7 +114,7 @@ export async function decksView(cls, { api, h, toast }) {
   const teacherTree = teacherDecks.length
     ? h('div', { class: 'tree' },
       tree.decks.length ? h('ul', { class: 'sheet-list' }, tree.decks.map(row)) : null,
-      ...[...tree.children.values()].map((n) => folder(n, 0)))
+      ...underSubjects(h, cls, [...tree.children.values()], (n) => [n.title, n.key], (n) => folder(n, 0)))
     : h('p', { class: 'muted small' }, 'Noch keine. Lehrkräfte legen sie als Datei mit „Lernkarten“ im Namen ins Material-Repo (CSV oder Excel: Vorderseite; Rückseite; Hinweis).');
   wrap.append(
     h('h2', {}, 'Lernkarten der Lehrkraft'),

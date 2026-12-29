@@ -1,6 +1,6 @@
 // Vokabelbuch: drei Listen je Klasse – Vokabeln der Lehrkraft (aus dem Material, nur lesen),
 // gemeinsame Liste der Klasse (alle bearbeiten, live) und meine Liste. Filter nach Lernfeld/Kapitel.
-import { foldable } from './folds.js';
+import { foldable, underSubjects } from './folds.js';
 
 const LANG = { term: 'de', meaning: 'de', en: 'en', uk: 'uk', tr: 'tr', other: '' };
 const SPEAK = { en: 'en-GB', uk: 'uk-UA', tr: 'tr-TR', term: 'de-DE', meaning: 'de-DE' };
@@ -241,7 +241,7 @@ export async function vocabView(cls, { api, h, toast }, scope = 'lehrkraft') {
     const none = entries.filter((e) => !e.folder).length;
     picker.replaceChildren(
       h('p', {}, h('b', {}, 'Wähle ein Lernfeld oder Kapitel'), ' – oder suche oben nach einem Wort.'),
-      h('div', { class: 'tree' }, roots.map((f) => draw(f, 0))),
+      h('div', { class: 'tree' }, underSubjects(h, cls, roots, (f) => [f.title, f.folder], (f) => draw(f, 0))),
       h('ul', { class: 'sheet-list' }, none ? pick('Ohne Kapitel', none, NONE) : null, pick('Alle anzeigen', entries.length, '')));
   };
 

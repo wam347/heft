@@ -146,6 +146,8 @@ function ownDirs(cls) {
 
 // ---------- Kreuze ----------
 const columnsOf = (classId) => db.prepare('SELECT * FROM topic_columns WHERE class_id = ? ORDER BY sort, id').all(classId);
+// Lernfelder mit ihrem Fach: Überschrift in Notizbuch, Präsentationen, Lernkarten …
+const subjectsOf = (classId) => columnsOf(classId).filter((c) => c.fach).map((c) => ({ folder: c.folder, title: c.title, fach: c.fach }));
 const picksOf = (classId) => new Map(db.prepare('SELECT src, column_id FROM topic_picks WHERE class_id = ?').all(classId).map((r) => [r.src, r.column_id]));
 
 // Spalte (id) oder null je Datei eines Themas
@@ -811,4 +813,4 @@ function ensureFor(cls) {
   if (inUse(cls)) db.transaction(() => ensureAll(cls, catalog()))();
 }
 
-module.exports = { register, view, ensureFor, catalog, plan, prepare, applyMoves, bindPath, inUse, waiting, fits, workedSql, countsSql };
+module.exports = { register, view, subjectsOf, ensureFor, catalog, plan, prepare, applyMoves, bindPath, inUse, waiting, fits, workedSql, countsSql };
