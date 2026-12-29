@@ -42,6 +42,15 @@ const ALLE = '*';
 const bad = (res, code, msg) => res.status(code).json({ error: msg });
 
 // ---------- Fachbereiche ----------
+// Vorgegeben: heißen genau wie die Ordner auf oberster Ebene im Material, daher weder umbenennen noch löschen
+const FACHBEREICHE = ['Informatik', 'Metalltechnik', 'Elektrotechnik', 'Fahrzeugtechnik', 'Bau- und Holztechnik', 'Pflege', 'Berufsvorbereitung'];
+const isFixed = (name) => FACHBEREICHE.includes(name);
+for (const name of FACHBEREICHE) {
+  db.prepare('INSERT OR IGNORE INTO departments (name) VALUES (?)').run(name);
+  // Von Hand angelegt, nur anders groß geschrieben: Schreibweise des Ordners übernehmen
+  db.prepare('UPDATE departments SET name = @name WHERE name = @name AND name != @name COLLATE BINARY').run({ name });
+}
+
 // Vorschlag nach dem Klassennamen: IT10, TAI11 → Informatik, IM11 → Metalltechnik
 function guessDepartment(name) {
   const want = /^(IT|TAI)\s*\d/i.test(name) ? 'Informatik' : /^IM\s*\d/i.test(name) ? 'Metalltechnik' : null;
@@ -50,7 +59,6 @@ function guessDepartment(name) {
 
 // Umstellung (genau einmal): Wer heute Lehrkraft einer Klasse ist, leitet sie und unterrichtet dort alle Fächer
 db.once('rollen-2026-12', () => {
-  for (const name of ['Informatik', 'Metalltechnik']) db.prepare('INSERT OR IGNORE INTO departments (name) VALUES (?)').run(name);
   for (const c of db.prepare('SELECT * FROM classes').all()) {
     if (staff.isStaffName(c.name)) continue;
     db.prepare('UPDATE classes SET department_id = ? WHERE id = ?').run(guessDepartment(c.archived_name || c.name), c.id);
@@ -259,7 +267,7 @@ function register(api, auth) {
     const classes = db.prepare('SELECT id, name, department_id AS fachbereich FROM classes WHERE archived = 0 ORDER BY name COLLATE NOCASE').all().filter((c) => !staff.isStaffName(c.name));
     const members = db.prepare("SELECT user_id, class_id, leader FROM memberships WHERE role = 'teacher'").all();
     return {
-      fachbereiche: db.prepare('SELECT id, name FROM departments ORDER BY name').all().map((d) => ({ ...d, leitung: headsOf(d.id) })),
+      fachbereiche: db.prepare('SELECT id, name FROM departments ORDER BY name').all().map((d) => ({ ...d, fest: isFixed(d.name), leitung: headsOf(d.id) })),
       klassen: classes,
       lehrkraefte: db
         .prepare("SELECT id, username, display_name AS name, role FROM users WHERE role IN ('teacher', 'admin') AND active = 1 ORDER BY display_name")
@@ -294,6 +302,7 @@ function register(api, auth) {
     if (leitung !== undefined && (!Array.isArray(leitung) || !leitung.every(isTeacher))) return bad(res, 400, 'Lehrkraft nicht gefunden.');
     const name = req.body?.name === undefined ? d.name : nameOf(req);
     if (!name) return bad(res, 400, 'Bitte einen Namen angeben.');
+    if (name !== d.name && isFixed(d.name)) return bad(res, 409, 'Dieser Fachbereich ist vorgegeben und behält seinen Namen.');
     if (taken(name, d.id)) return bad(res, 400, 'Diesen Fachbereich gibt es schon.');
     db.transaction(() => {
       db.prepare('UPDATE departments SET name = ? WHERE id = ?').run(name, d.id);
@@ -305,6 +314,7 @@ function register(api, auth) {
   });
   api.delete('/fachbereiche/:id', auth.requireAdmin, (req, res) => {
     const id = Number(req.params.id);
+    if (isFixed(db.prepare('SELECT name FROM departments WHERE id = ?').get(id)?.name)) return bad(res, 409, 'Dieser Fachbereich ist vorgegeben und lässt sich nicht löschen.');
     if (db.prepare('SELECT 1 FROM classes WHERE department_id = ? AND archived = 0').get(id)) return bad(res, 409, 'Zu diesem Fachbereich gehören noch Klassen.');
     db.prepare('DELETE FROM departments WHERE id = ?').run(id);
     res.json(overview());
@@ -320,6 +330,6 @@ function register(api, auth) {
 }
 
 module.exports = {
-  ALLE, register, guessDepartment, departmentsOf, leadsDepartment, leadsClass, teachesClass, teachesSheet, subjectsOf, mayFach, mayFolder, fachOfFolder,
+  ALLE, FACHBEREICHE, register, guessDepartment, departmentsOf, leadsDepartment, leadsClass, teachesClass, teachesSheet, subjectsOf, mayFach, mayFolder, fachOfFolder,
   classesOf, fachSql, sichtSql, pflichtSql, ohneLehrkraftSql, hintClasses, columnKeys, ownColumns, renameFach, setTeacher,
 };

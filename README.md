@@ -55,6 +55,9 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 - Pinnwand, gemeinsame Seiten und die Werkzeuge im Reiter *Unterricht* gelten für die ganze Klasse und stehen allen ihren Lehrkräften offen.
 - **Umstellung beim ersten Start:** Wer bisher Lehrkraft einer Klasse war, wird dort Klassenleitung und Lehrkraft für alle Fächer.
   IT- und TAI-Klassen kommen in den Fachbereich Informatik, IM-Klassen in Metalltechnik.
+- **Fachbereiche** sind vorgegeben: Informatik, Metalltechnik, Elektrotechnik, Fahrzeugtechnik, Bau- und Holztechnik, Pflege,
+  Berufsvorbereitung. Sie heißen wie die Ordner im Material und lassen sich nicht umbenennen oder löschen. Weitere kann der Admin
+  anlegen, der Name muss zum Ordner passen.
 
 ## Starten mit Portainer
 
@@ -219,7 +222,7 @@ TAI11/                            ← Ordnername = Klassenname im Heft
   - **`00_Lehrer`** ganz oben, in einem Bereich oder in einem Fach: nur für die Lehrerklasse, erscheint nie in der Themen-Tabelle.
   - **Welche Fächer stehen in der Tabelle?** Die des Fachbereichs der Klasse (gleicher Name wie der Bereich im Material) und die im
     Bereich `Allgemeinbildende Fächer`. Schon Angekreuztes aus einem anderen Bereich bleibt sichtbar, bis es abgewählt ist. Hat die
-    Klasse keinen Fachbereich, oder heißt kein Bereich im Material so, steht alles da.
+    Klasse keinen Fachbereich, oder heißt bei einem selbst angelegten Fachbereich kein Bereich im Material so, steht alles da.
   - **`Allgemeinbildende Fächer/<Fach>`:** Jede Klasse bekommt dafür einmal eine Spalte. Nicht gebrauchte kann die Klassenleitung
     löschen. Prüfungen daraus kommen auch ohne Kreuz in den Reiter *Prüfungen*, solange die Klasse die Spalte hat.
 - **`_Zusatz`** in einem Themenordner ist für Lernkarten, Wortspeicher und Aufträge. Die Dateien zählen, als lägen sie direkt im Thema.
