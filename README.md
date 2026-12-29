@@ -252,6 +252,9 @@ TAI11/                            ← Ordnername = Klassenname im Heft
     (in Klassenordnern der Klasse und in Fächern, aus denen sie schon etwas hat).
   - **Kreuz entfernt:** Unbearbeitete Blätter verschwinden. Wer schon gearbeitet hat, behält Blatt und Punkte, auch in Excel,
     Lernstand und Statusmatrix. „Endgültig löschen“ betrifft diese Blätter nicht. Kreuz wieder gesetzt: alles ist wieder da.
+  - **Schutz vor leerem Material:** Ist das Material leer oder fehlt plötzlich mehr als die Hälfte der Blätter (ab 20), blendet
+    Heft nichts aus und zeigt im Reiter „Themen“ eine Warnung. Ist es Absicht, bestätigt der Admin es dort. „Endgültig löschen“
+    entfernt nur Blätter, an denen niemand gearbeitet hat. Fehlt das PDF eines Blatts, erzeugt der Abgleich es aus dem Material neu.
   - **Anderes Lernfeld:** Abgaben und Punkte wandern mit.
   - **Ordner im Material umbenannt:** Das Kreuz zieht mit, wenn Name oder Kapitelnummer eindeutig passt.
     Alles andere (anderer oberster Ordner, umbenannte Datei) in `_Umzug.txt` eintragen, siehe unten.

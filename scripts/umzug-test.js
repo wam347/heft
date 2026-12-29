@@ -91,8 +91,11 @@ const step = (t) => console.log('✓', t);
   mv(`${NET2}/3.1.2 AB Blatt.pdf`, `${NET2}/3.1.2 AB Neuer Name.pdf`);
   for (const x of ['IT10', 'TAI11/LF2 Betriebssysteme', 'TAI11/LF3 Netzwerktechnik']) fs.rmSync(path.join(M, x), { recursive: true });
 
-  // Ohne Umzugsliste (oder Material zu früh zusammengeführt) fehlen die Blätter …
+  // Ohne Umzugsliste (oder Material zu früh zusammengeführt): fast alles fehlt, der Schutz lässt es sichtbar
   await ok();
+  assert.deepEqual([state(T).blaetter.length, state(I).blaetter.length], [before[0].blaetter.length, before[1].blaetter.length]);
+  // Vom Admin bestätigt fehlen die Blätter …
+  await syncAll({ ausblenden: true });
   assert.equal(state(T).blaetter.length, 1);
   assert.equal(state(I).blaetter.length, 0);
   // … mit der Liste ist alles wieder da

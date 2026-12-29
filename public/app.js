@@ -1709,22 +1709,31 @@ async function materialView(cls, topics, reload) {
   if (me.role === 'admin') {
     const rem = (await api('/sync/removed')).items;
     if (rem.length) {
-      const worked = rem.reduce((n, r) => n + r.worked, 0);
+      const frei = rem.filter((r) => !r.worked).length;
       removedCard = h('div', { class: 'card' },
         h('h3', { style: 'margin-top:0' }, `Nicht mehr im Material (${rem.length})`),
-        h('p', { class: 'muted small' }, 'Diese Blätter liegen nicht mehr im Material-Repo. Schüler sehen sie nur noch, wenn sie schon daran gearbeitet haben.'),
+        h('p', { class: 'muted small' }, 'Diese Blätter liegen nicht mehr im Material-Repo. Schüler sehen sie nur noch, wenn sie schon daran gearbeitet haben. Blätter mit Schülerarbeit lassen sich hier nicht löschen.'),
         h('ul', { class: 'small', style: 'max-height:12rem;overflow:auto' }, rem.map((r) => h('li', {}, `${r.className}: ${r.path}`, r.worked ? h('b', {}, ` – ${r.worked} mit Schülerarbeit`) : null))),
-        h('button', { class: 'danger', onclick: async () => {
-          if (!confirm(`${rem.length} Blätter endgültig löschen?${worked ? ` Dabei gehen ${worked} bearbeitete Schülerkopien verloren.` : ''} Das lässt sich nicht rückgängig machen.`)) return;
+        !frei ? '' : h('button', { class: 'danger', onclick: async () => {
+          if (!confirm(`${frei} ${frei === 1 ? 'unbearbeitetes Blatt' : 'unbearbeitete Blätter'} endgültig löschen? Das lässt sich nicht rückgängig machen.`)) return;
           const r = await api('/sync/purge', { body: {} });
           toast(`${r.deleted} Blätter gelöscht.`);
-          removedCard.remove();
-        } }, '🗑️ Endgültig löschen'));
+          reload();
+        } }, `🗑️ Unbearbeitete endgültig löschen (${frei})`));
     }
   }
+  // Schutz: Im Material fehlt plötzlich fast alles
+  const f = info.fehlend;
+  const warnung = !f ? null : h('div', { class: 'banner error' },
+    h('div', {}, `Im Material fehlen plötzlich ${f.fehlen} von ${f.von} Blättern. Heft zeigt sie zur Sicherheit weiter an. Bitte prüfe das Material-Repo. Ist das Material wieder da, verschwindet diese Meldung von selbst.`),
+    me.role !== 'admin' ? '' : h('button', { style: 'margin-top:.5rem', onclick: async () => {
+      if (!confirm(`${f.fehlen} Blätter wirklich ausblenden?\n\nAbgaben bleiben erhalten. Schüler sehen nur noch Blätter, an denen sie gearbeitet haben.`)) return;
+      try { await api('/sync', { body: { ausblenden: true } }); reload(); } catch (x) { toast(x.message, true); }
+    } }, 'Die Blätter sind absichtlich weg: ausblenden …'));
   const last = info.log.find((r) => r.message.startsWith('Abgleich fertig'));
   const code = (t) => h('code', {}, t);
   return h('div', { class: 'topics-page' },
+    warnung,
     h('div', { class: 'row', style: 'margin-bottom:1rem' }, btn, h('span', { class: 'muted small' },
       last ? `Zuletzt: ${fmt(last.at)} · ` : '',
       info.webhook ? 'sofort nach jedem Hochladen' : null, info.webhook && info.intervalMin > 0 ? ' und ' : null, info.intervalMin > 0 ? `automatisch alle ${info.intervalMin} Min.` : null, !info.webhook && !(info.intervalMin > 0) ? 'nur über diese Taste' : null,

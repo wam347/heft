@@ -993,19 +993,23 @@ api.delete('/webapps/:key', auth.requireAdmin, (req, res) => {
 });
 
 // ---------- Material-Abgleich ----------
-api.post('/sync', auth.requireTeacher, async (_req, res) => {
+// ausblenden: Der Admin bestätigt, dass die vielen fehlenden Blätter wirklich weg sind (siehe Schutz in sync.js)
+api.post('/sync', auth.requireTeacher, async (req, res) => {
+  if (req.body?.ausblenden === true) {
+    if (req.user.role !== 'admin') return bad(res, 403, 'Das darf nur der Admin.');
+    return res.json(await sync.syncAgain({ ausblenden: true }));
+  }
   res.json(await sync.syncAll());
 });
 
-// Aus dem Material entfernte Blätter endgültig löschen (samt Schülerkopien). Nur Admin.
+// Aus dem Material entfernte Blätter endgültig löschen. Nur Admin. Blätter, an denen jemand gearbeitet hat, bleiben.
 api.get('/sync/removed', auth.requireTeacher, (req, res) => {
   if (req.user.role !== 'admin') return res.json({ items: [] });
   res.json({
     items: db
       .prepare(
         `SELECT s.id, s.path, s.title, c.name AS className,
-           (SELECT COUNT(*) FROM copies k WHERE k.sheet_id = s.id AND (k.status != 'offen'
-              OR EXISTS (SELECT 1 FROM layers l WHERE l.copy_id = k.id AND length(l.data) > 60))) AS worked
+           (SELECT COUNT(*) FROM copies k WHERE k.sheet_id = s.id AND ${themen.workedSql('k')}) AS worked
          FROM sheets s JOIN classes c ON c.id = s.class_id WHERE s.removed = 1 AND s.kind != 'blank' ORDER BY s.path`
       )
       .all(),
@@ -1013,7 +1017,7 @@ api.get('/sync/removed', auth.requireTeacher, (req, res) => {
 });
 
 api.post('/sync/purge', auth.requireAdmin, (req, res) => {
-  const ids = db.prepare("SELECT id FROM sheets WHERE removed = 1 AND kind != 'blank'").all().map((r) => r.id);
+  const ids = db.prepare(`SELECT id FROM sheets s WHERE removed = 1 AND kind != 'blank' AND NOT EXISTS (SELECT 1 FROM copies k WHERE k.sheet_id = s.id AND ${themen.workedSql('k')})`).all().map((r) => r.id);
   const del = db.transaction(() => {
     for (const id of ids) {
       db.prepare('UPDATE boards SET version_id = NULL WHERE version_id IN (SELECT id FROM versions WHERE sheet_id = ?)').run(id);
@@ -1031,6 +1035,7 @@ api.get('/sync/log', auth.requireTeacher, (_req, res) => {
   res.json({
     repo: cfg.MATERIAL_REPO_URL ? sync.hideSecrets(cfg.MATERIAL_REPO_URL) : null,
     dir: cfg.MATERIAL_DIR,
+    fehlend: sync.fehlend(),
     intervalMin: cfg.SYNC_INTERVAL_MIN,
     webhook: !!cfg.WEBHOOK_SECRET,
     color: cfg.LOESUNGSFARBE,
