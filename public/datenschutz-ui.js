@@ -1,0 +1,68 @@
+// Infoseite „Datenschutz“, auch ohne Anmeldung zu lesen. Der Link steht ganz unten auf jeder Seite (index.html, #fuss).
+// Bei Änderungen an Fristen oder Diensten hier und in den Datenschutzhinweisen der Schule anpassen.
+const TEXT = [
+  ['Wer ist verantwortlich?', [
+    'Die Johann-Bierwirth-Schule, Bodenseestraße 45, 87700 Memmingen.',
+  ]],
+  ['Was speichert JBS über dich?', [
+    'Deinen Namen, deinen Benutzernamen und deine Klasse.',
+    'Deine Blätter: Antworten, Zeichnungen, Bilder und eigene Seiten.',
+    'Punkte, Korrekturen und Rückmeldungen von Lehrkräften, auch Sprachnachrichten.',
+    'Wann du ein Blatt begonnen, geändert und abgegeben hast.',
+    'Deine Lernkarten, Vokabeln, Aufgaben, Termine und Fragen.',
+    'Nachrichten im Gruppen-Chat und wer bei einem Auftrag da war.',
+    'Falls du bei Prüfungen mehr Zeit bekommst: wie viel mehr.',
+  ]],
+  ['Wofür braucht die Schule das?', [
+    'Für den Unterricht: Du bearbeitest Blätter, und die Lehrkraft kann dir helfen und korrigieren.',
+    'Grundlage sind Artikel 85 BayEUG und § 46 BaySchO mit Anlage 1.',
+    'JBS schlägt Punkte vor. Über Noten entscheidet immer deine Lehrkraft.',
+    'Es gibt keine Werbung. Die Daten werden nicht verkauft.',
+  ]],
+  ['Wer sieht deine Daten?', [
+    'Du selbst.',
+    'Die Lehrkräfte deiner Fächer. Klassenleitung, Fachbereichsleitung und Admin sehen alle Fächer.',
+    'Klassenleitung, Fachbereichsleitung und Admin können auch eigene Seiten sehen, die du nicht geteilt hast.',
+    'Lehrkräfte sehen live, welches Blatt und welche Seite du gerade offen hast.',
+    'Lehrkräfte können den Gruppen-Chat lesen.',
+    'Den Zeitzuschlag bei Prüfungen sehen alle Lehrkräfte deiner Klasse.',
+    'Deine Mitschüler sehen nur, was du teilst oder was ihr zusammen macht.',
+    'Umfragen sind anonym. JBS speichert nur, wie oft eine Antwort gewählt wurde.',
+  ]],
+  ['Gehen Daten an andere?', [
+    'Deine Blätter liegen auf dem Server von JBS.',
+    'Benachrichtigungen sind freiwillig. Sie kommen über den Dienst deines Geräts, zum Beispiel von Apple oder Google. Der Inhalt ist auf dem Weg verschlüsselt. Du kannst sie unter „Konto“ ausschalten.',
+    'Das Wetter holt der Server. Der Wetterdienst erfährt nichts über dich.',
+    'Andere Lern-Apps, die du in JBS öffnest, bekommen deinen Vornamen, deine Klasse und eine Kennnummer. Außerdem sehen sie, ob du Schüler oder Lehrkraft bist.',
+    'Öffnest du einen Link zu einer fremden Seite, gelten deren Regeln.',
+  ]],
+  ['Wie lange bleiben die Daten?', [
+    'Verlässt du die Schule, löscht die Schule dein Konto nach 30 Tagen. Verlässt du sie im Sommer, kann es bis Anfang Oktober dauern.',
+    'Prüfungen sichert die Lehrkraft als PDF und löscht sie dann in JBS. Leistungsnachweise muss die Schule zwei Jahre aufheben.',
+    'Chat-Nachrichten werden nach 30 Tagen gelöscht.',
+    'In Sicherungskopien bleiben gelöschte Daten noch rund sechs Monate.',
+    'Auf deinem Gerät liegen Kopien, damit du offline arbeiten kannst. Meldest du dich ab, löscht JBS die Kopien. Nur was noch nicht übertragen ist, bleibt bis zur nächsten Anmeldung.',
+  ]],
+  ['Welche Rechte hast du?', [
+    'Du kannst fragen, was über dich gespeichert ist.',
+    'Du kannst falsche Daten berichtigen lassen.',
+    'Du kannst verlangen, dass Daten gelöscht werden, wenn die Schule sie nicht mehr braucht.',
+    'Fragen beantwortet der Datenschutzbeauftragte der Schule: Reimar Franke, datenschutz@jbs-mm.de.',
+    'Du kannst dich auch beim Bayerischen Landesbeauftragten für den Datenschutz beschweren.',
+  ]],
+  ['Für Lehrkräfte', [
+    'JBS speichert deinen Namen, deine Klassen und Fächer, deine Korrekturen und Rückmeldungen.',
+    'Ein Protokoll hält fest, wer Daten löscht oder herunterlädt, Sicherungen benutzt, Passwörter zurücksetzt oder Rechte ändert. Nur Admins sehen es. Einträge werden nach 90 Tagen gelöscht.',
+  ]],
+];
+
+export function privacyView({ h, crumbs, $app, me }) {
+  crumbs({ label: 'Datenschutz' });
+  $app.replaceChildren(h('article', { class: 'card privacy' },
+    h('h1', {}, 'Datenschutz in JBS'),
+    h('p', {}, 'JBS ist das digitale Lernportfolio der Schule. Hier steht kurz, was mit deinen Daten passiert.'),
+    TEXT.map(([t, items]) => [h('h2', {}, t), h('ul', {}, items.map((x) => h('li', {}, x)))]).flat(),
+    h('p', {}, h('a', { href: 'https://www.datenschutz-bayern.de/', target: '_blank', rel: 'noopener' }, 'Landesbeauftragter für den Datenschutz in Bayern')),
+    h('p', {}, h('a', { href: me ? '#/' : '#/login' }, me ? 'Zur Startseite' : 'Zur Anmeldung'))));
+  window.scrollTo(0, 0);
+}

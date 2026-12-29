@@ -12,6 +12,7 @@ const { pipeline } = require('stream/promises');
 const { spawn } = require('child_process');
 const cfg = require('./config');
 const db = require('./db');
+const protokoll = require('./protokoll');
 
 const DIR = cfg.BACKUP_DIR;
 const NAME = /^heft-(\d{4})-(\d{2})-(\d{2})(?:_\d{6}-(von-hand|vor-einspielen))?\.sqlite\.gz$/;
@@ -29,7 +30,7 @@ function log(...a) {
   console.log('[sicherung]', ...a);
 }
 
-// Datenbank kopieren, ohne die Gruppen-Chats (die werden nach 30 Tagen gelöscht, Sicherungen bleiben Monate)
+// Datenbank kopieren, ohne Gruppen-Chats und Protokoll (die werden nach 30 und 90 Tagen gelöscht, Sicherungen bleiben Monate)
 async function snapshot(file) {
   await db.backup(file);
   require('./chat').stripFile(file);
@@ -242,13 +243,15 @@ function restartSoon() {
   }, 800);
 }
 
-async function restoreFrom(file, filesDir, zurueck) {
+async function restoreFrom(file, filesDir, zurueck, user, name) {
   const users = checkDb(file);
   await run('vor dem Einspielen'); // Sicherheitskopie des jetzigen Stands
   require('./loeschen').vorEinspielen(file, filesDir, zurueck);
   const files = filesDir ? copyBack(filesDir, cfg.DATA_DIR) : 0;
   fs.copyFileSync(file, `${RESTORE_FILE}.part`);
   fs.renameSync(`${RESTORE_FILE}.part`, RESTORE_FILE);
+  protokoll.merken(user, 'sicherung', `Sicherung eingespielt: ${name}${zurueck ? ', mit gelöschten Konten' : ''}`);
+  protokoll.mitnehmen(); // die eingespielte Datenbank bringt kein Protokoll mit
   log(`Sicherung eingespielt (${users} Benutzer, ${files} Dateien) – Neustart`);
   return { users, files };
 }
@@ -314,6 +317,7 @@ function register(api, auth) {
     try {
       await snapshot(path.join(tmp, 'heft.sqlite'));
       const entries = fs.readdirSync(cfg.DATA_DIR).filter((n) => !SKIP.has(n) && !n.startsWith('heft.sqlite') && !n.startsWith('.'));
+      protokoll.merken(req.user, 'sicherung', 'Sicherung des gesamten Lernportfolios heruntergeladen');
       res.set('Content-Type', 'application/gzip');
       res.set('Content-Disposition', `attachment; filename="lernportfolio-sicherung-${dayStr(new Date())}.tar.gz"`);
       await tarRun(['-czf', '-', '-C', tmp, 'heft.sqlite', '-C', cfg.DATA_DIR, ...entries], {
@@ -337,7 +341,7 @@ function register(api, auth) {
     const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'heft-einspielen-'));
     try {
       const { dbFile, filesDir } = await auspacken(req, tmp);
-      const r = await restoreFrom(dbFile, filesDir, req.query.geloeschte === 'zurueck');
+      const r = await restoreFrom(dbFile, filesDir, req.query.geloeschte === 'zurueck', req.user, 'hochgeladene Datei');
       res.json({ ok: true, ...r, restart: true });
       restartSoon();
     } catch (e) {
@@ -356,7 +360,7 @@ function register(api, auth) {
     try {
       const plain = path.join(tmp, 'heft.sqlite');
       await pipeline(fs.createReadStream(p), zlib.createGunzip(), fs.createWriteStream(plain));
-      const r = await restoreFrom(plain, path.join(DIR, 'dateien'), req.query.geloeschte === 'zurueck');
+      const r = await restoreFrom(plain, path.join(DIR, 'dateien'), req.query.geloeschte === 'zurueck', req.user, f);
       res.json({ ok: true, ...r, restart: true });
       restartSoon();
     } catch (e) {
@@ -392,6 +396,7 @@ function register(api, auth) {
     try {
       const r = zurueckholen({ file, filesDir, art, id, konten: konten === true, admin: req.user.id });
       log(`einzeln zurückgeholt: ${art}, ${r.blaetter} Blätter, ${r.dateien} Dateien`);
+      protokoll.merken(req.user, 'sicherung', art === 'konto' ? 'Ein Konto aus einer Sicherung zurückgeholt' : 'Eine Klasse aus einer Sicherung zurückgeholt');
       if (art === 'klasse') require('./sync').syncAll().catch(() => {});
       res.json({ ok: true, ...r, inhalt: inhalt(file) });
     } catch (e) {
@@ -410,6 +415,7 @@ function register(api, auth) {
     if (!NAME.test(f)) return bad(res, 404, 'Nicht gefunden.');
     const p = path.join(DIR, 'db', f);
     if (!fs.existsSync(p)) return bad(res, 404, 'Nicht gefunden.');
+    protokoll.merken(req.user, 'sicherung', `Sicherung der Datenbank heruntergeladen: ${f}`);
     res.download(p, f);
   });
 }

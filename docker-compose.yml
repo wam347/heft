@@ -38,8 +38,8 @@ services:
       LLDAP_BASE_DN: ${LLDAP_BASE_DN:-dc=schule,dc=lokal}
       # Automatische Sicherung (täglich, 7 täglich + 4 wöchentlich + 6 monatlich)
       BACKUP_TIME: ${BACKUP_TIME:-02:30}
-      # Löschfrist in Jahren nach dem Verlassen der Schule (der Admin bestätigt jedes Löschen)
-      LOESCHFRIST_JAHRE: ${LOESCHFRIST_JAHRE:-2}
+      # Löschfrist in Tagen nach dem Verlassen der Schule (der Admin bestätigt jedes Löschen)
+      LOESCHFRIST_TAGE: ${LOESCHFRIST_TAGE:-30}
       # Absender für Benachrichtigungen aufs iPad (Web Push)
       PUSH_CONTACT: ${PUSH_CONTACT:-mailto:admin@example.org}
       TZ: ${TZ:-Europe/Berlin}

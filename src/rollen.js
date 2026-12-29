@@ -248,6 +248,7 @@ function register(api, auth) {
       if (!Array.isArray(faecher) || !faecher.every((f) => known.has(f))) return bad(res, 400, 'Dieses Fach gibt es in der Klasse nicht.');
     }
     setTeacher(cls.id, u.id, { leader, subjects: faecher });
+    require('./protokoll').merken(req.user, 'rechte', `${cls.name}: ${[leader !== undefined ? (leader ? 'Klassenleitung' : 'keine Klassenleitung') : '', faecher !== undefined ? `Fächer: ${faecher.includes(ALLE) ? 'alle' : faecher.join(', ') || 'keine'}` : ''].filter(Boolean).join(', ') || 'als Lehrkraft eingetragen'}`, u.id);
     res.json(classView(req.user, cls));
   });
 
@@ -307,6 +308,11 @@ function register(api, auth) {
     db.transaction(() => {
       db.prepare('UPDATE departments SET name = ? WHERE id = ?').run(name, d.id);
       if (leitung === undefined) return;
+      const vorher = new Set(db.prepare('SELECT user_id FROM department_leaders WHERE department_id = ?').pluck().all(d.id));
+      const jetzt = new Set(leitung.map(Number));
+      const { merken } = require('./protokoll');
+      for (const id of jetzt) if (!vorher.has(id)) merken(req.user, 'rechte', `Leitung im Fachbereich ${name} vergeben`, id);
+      for (const id of vorher) if (!jetzt.has(id)) merken(req.user, 'rechte', `Leitung im Fachbereich ${name} entzogen`, id);
       db.prepare('DELETE FROM department_leaders WHERE department_id = ?').run(d.id);
       for (const id of leitung) db.prepare('INSERT OR IGNORE INTO department_leaders (department_id, user_id) VALUES (?, ?)').run(d.id, Number(id));
     })();

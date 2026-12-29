@@ -4,6 +4,7 @@ const path = require('path');
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const cfg = require('./config');
+const protokoll = require('./protokoll');
 const db = require('./db');
 const auth = require('./auth');
 const sync = require('./sync');
@@ -199,6 +200,7 @@ api.post('/teachers', auth.requireAdmin, (req, res) => {
     auth.hashPassword(password)
   );
   staff.syncStaff();
+  protokoll.merken(req.user, 'konto', 'Konto für eine Lehrkraft angelegt', db.prepare('SELECT id FROM users WHERE username = ?').pluck().get(username));
   res.json({ username, displayName, password });
 });
 
@@ -212,6 +214,7 @@ api.post('/users/:id/reset-password', auth.requireTeacher, (req, res) => {
     allowed = classes.some((c) => auth.leadsClass(req.user, c.class_id));
   }
   if (!allowed) return bad(res, 403, 'Kein Zugriff.');
+  protokoll.merken(req.user, 'konto', 'Passwort zurückgesetzt', user.id);
   const password = auth.randomPassword();
   db.prepare('UPDATE users SET pw_hash = ? WHERE id = ?').run(auth.hashPassword(password), user.id);
   auth.endSessions(user.id);
@@ -384,6 +387,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
       for (const it of items) {
         it.examState = exams.examState(it.id);
         it.examHidden = exams.isHidden(it.id);
+        if (teacher) it.examDeletedAt = exams.deletedAt(it.id);
         if (!teacher && it.examState !== 'freigegeben') it.feedbackNew = 0;
       }
       if (!teacher) items = items.filter((it) => !it.examHidden);
@@ -456,6 +460,7 @@ api.get('/classes/:id/heft.pdf', auth.requireUser, async (req, res) => {
   if (studentId !== req.user.id && !auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Kein Zugriff.');
   const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(studentId);
   if (!student) return bad(res, 404, 'Schüler nicht gefunden.');
+  if (studentId !== req.user.id) protokoll.merken(req.user, 'download', `Lernportfolio als PDF, ${cls.name}`, studentId);
   const buf = await exportHeft(studentId, cls.id, { forStudent: !auth.teachesClass(req.user, cls.id), viewer: studentId === req.user.id ? null : req.user });
   sendPdf(res, buf, `Lernportfolio ${safeName(student.display_name)} ${safeName(cls.name)}.pdf`);
 });
@@ -961,6 +966,7 @@ api.get('/copies/:id/export.pdf', auth.requireUser, async (req, res) => {
   if (role === 'student' && exams.isExamSheet(copy.sheet_id)) return bad(res, 403, 'Prüfungen können nicht als PDF gespeichert werden.');
   const sheet = db.prepare('SELECT title FROM sheets WHERE id = ?').get(copy.sheet_id);
   const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(copy.student_id);
+  if (role === 'teacher') protokoll.merken(req.user, 'download', `Blatt als PDF: ${sheet.title}`, copy.student_id);
   sendPdf(res, await exportCopy(copy.id), `${safeName(sheet.title)} - ${safeName(student.display_name)}.pdf`);
 });
 
@@ -1066,12 +1072,14 @@ require('./push').register(api);
 require('./backup').register(api, auth);
 const loeschung = require('./loeschen');
 loeschung.register(api, auth);
+protokoll.register(api, auth);
 
 // Punkte einer Klasse als Excel (ein Reiter pro Lernfeld)
 api.get('/classes/:id/punkte.xlsx', auth.requireTeacher, async (req, res) => {
   const cls = classOr404(req, res);
   if (!cls) return;
   if (!auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Nur Lehrkräfte der Klasse.');
+  protokoll.merken(req.user, 'download', `Punkte als Excel, ${cls.name}`);
   const wb = await require('./points').buildWorkbook(cls, req.user);
   const buf = await wb.xlsx.writeBuffer();
   const name = `Punkte_${safeName(cls.name)}_${new Date().toISOString().slice(0, 10)}.xlsx`;
@@ -1083,7 +1091,7 @@ api.get('/classes/:id/punkte.xlsx', auth.requireTeacher, async (req, res) => {
 selfcheck.register(api, { evaluate, readLayer, setStatus });
 
 // ---------- Prüfungen ----------
-exams.register(api, { evaluate, readLayer, setStatus, distributeSheet: require('./sync').distributeSheet, exportCopy });
+exams.register(api, { evaluate, readLayer, setStatus, distributeSheet: require('./sync').distributeSheet, exportCopy, exportExamOverview: require('./export').exportExamOverview });
 
 api.get('/boards/:id/export.pdf', auth.requireUser, async (req, res) => {
   const r = boards.access(req.user, Number(req.params.id));
@@ -1115,6 +1123,7 @@ app.use((err, _req, res, _next) => {
 });
 
 loeschung.start(); // vor allem anderen: aus einer Sicherung zurückgekommene, gelöschte Konten entfernen
+protokoll.start();
 auth.ensureAdmin();
 staff.syncStaff();
 webapp.ensureDemoApp();

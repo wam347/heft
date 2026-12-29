@@ -12,10 +12,11 @@ export function deleteCard({ h, api, toast }) {
       load();
     } catch (x) { toast(x.message, true); }
   };
-  const meta = (u) => `${u.username}${u.klassen ? ` · ${u.klassen}` : ''}${u.verlassen ? ` · verlassen am ${day(u.verlassen)}` : ''}`;
+  const meta = (u) => `${u.username}${u.klassen ? ` · ${u.klassen}` : ''}${u.verlassen ? ` · verlassen am ${day(u.verlassen)}` : ''}${u.pruefungen ? ` · ${many(u.pruefungen, 'Prüfung', 'Prüfungen')} noch im Lernportfolio` : ''}`;
+  const warnung = (n) => (n ? `\n\nAchtung: Darin ${n === 1 ? 'ist noch 1 Prüfung' : `sind noch ${n} Prüfungen`}. Bitte zuerst als PDF sichern (Reiter „Prüfungen“).` : '');
   const FINAL = 'Das lässt sich nicht rückgängig machen.';
   const single = (u) => {
-    const t = prompt(`„${u.name}“ jetzt löschen, mit allen Blättern, Punkten, Bildern und Rückmeldungen?\n${FINAL}${u.ldap ? '\n\nDas Schulkonto in LLDAP gibt es noch. Bitte dort auch löschen, sonst entsteht das Konto bei der nächsten Anmeldung neu.' : ''}\n\nZur Bestätigung den Benutzernamen eintippen: ${u.username}`);
+    const t = prompt(`„${u.name}“ jetzt löschen, mit allen Blättern, Punkten, Bildern und Rückmeldungen?\n${FINAL}${warnung(u.pruefungen)}${u.ldap ? '\n\nDas Schulkonto in LLDAP gibt es noch. Bitte dort auch löschen, sonst entsteht das Konto bei der nächsten Anmeldung neu.' : ''}\n\nZur Bestätigung den Benutzernamen eintippen: ${u.username}`);
     if (t !== null) run(`/loeschen/konto/${u.id}`, { bestaetigung: t });
   };
 
@@ -27,7 +28,8 @@ export function deleteCard({ h, api, toast }) {
     const boxes = d.faellig.map((u) => ({ u, el: h('input', { type: 'checkbox', checked: true, onchange: () => count() }) }));
     const go = h('button', { class: 'danger', onclick: () => {
       const ids = boxes.filter((b) => b.el.checked).map((b) => b.u.id);
-      if (confirm(`${many(ids.length, 'Konto', 'Konten')} endgültig löschen, mit allen Blättern, Punkten, Bildern und Rückmeldungen?\n${FINAL}`)) run('/loeschen/faellig', { ids });
+      const pruef = boxes.filter((b) => b.el.checked).reduce((n, b) => n + b.u.pruefungen, 0);
+      if (confirm(`${many(ids.length, 'Konto', 'Konten')} endgültig löschen, mit allen Blättern, Punkten, Bildern und Rückmeldungen?\n${FINAL}${warnung(pruef)}`)) run('/loeschen/faellig', { ids, mitPruefungen: pruef > 0 });
     } });
     const count = () => {
       const n = boxes.filter((b) => b.el.checked).length;
@@ -46,6 +48,7 @@ export function deleteCard({ h, api, toast }) {
       also.checked = false;
       info.replaceChildren(...(c ? [
         h('p', { class: 'small' }, `Alle Blätter, Punkte und Seiten in ${c.name} werden gelöscht. Vorher bei Bedarf alle Lernportfolios als ZIP sichern.`),
+        c.pruefungen ? h('p', { class: 'error small' }, `Darin ${c.pruefungen === 1 ? 'ist noch 1 Prüfungsabgabe' : `sind noch ${c.pruefungen} Prüfungsabgaben`}. Sie stehen nicht in dieser ZIP. Bitte im Reiter „Prüfungen“ sichern.`) : '',
         c.nurHier ? h('label', { class: 'chk' }, also, ` auch die ${many(c.nurHier, 'Konto', 'Konten')} löschen, die in keiner anderen Klasse sind`) : '',
         h('div', { class: 'row', style: 'gap:.4rem' },
           h('a', { class: 'btn', href: `/api/classes/${c.id}/hefte.zip` }, '⤓ Lernportfolios als ZIP'),
@@ -72,7 +75,7 @@ export function deleteCard({ h, api, toast }) {
     const L = d.lldap;
     const h3 = (t) => h('h3', { style: 'margin:1.1rem 0 .3rem;font-size:1rem' }, t);
     body.replaceChildren(
-      h('p', { class: 'small' }, `Löschfrist: ${many(d.jahre, 'Jahr', 'Jahre')} nach dem Verlassen der Schule. Nichts wird von selbst gelöscht, du bestätigst es hier.`),
+      h('p', { class: 'small' }, `Löschfrist: ${many(d.tage, 'Tag', 'Tage')} nach dem Verlassen der Schule. Nichts wird von selbst gelöscht, du bestätigst es hier. Wer in den Sommermonaten in keiner Klasse ist, wird frühestens am 30. September fällig, damit niemand zwischen zwei Schuljahren gelöscht wird.`),
       h3(`Frist abgelaufen (${d.faellig.length})`),
       ...(d.faellig.length ? [
         h('ul', { class: 'rows' }, boxes.map(({ u, el }) => h('li', {}, h('label', { class: 'chk main' }, el, h('div', {}, u.name, h('div', { class: 'meta' }, meta(u))))))),

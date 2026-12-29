@@ -33,6 +33,7 @@ class Teil {
     this.spalten = {};
     this.zahl = { blaetter: 0, seiten: 0, konten: 0, klassen: 0, ohneBlatt: 0 };
     this.notify = [];
+    this.geloescht = new Set(require('./loeschen').lesen().filter((e) => e.art === 'kopie').map((e) => `${e.id}:${e.angelegt}`));
   }
 
   // ---------- Hilfen ----------
@@ -160,6 +161,7 @@ class Teil {
   kopie(c, neu) {
     const student = this.user(c.student_id);
     if (!student || this.map.copies?.has(c.id)) return;
+    if (this.geloescht.has(`${c.id}:${c.created_at}`)) return; // als PDF gesichert und gelöscht (Prüfung)
     const sheet = this.blatt(c.sheet_id, neu);
     const kinder = Object.fromEntries(['layers', 'feedback', 'checks', 'questions', 'events'].map((t) => [t, this.rows(t, 'copy_id = ?', c.id)]));
     const leer = c.status === 'offen' && c.score == null && !kinder.layers.length && !kinder.feedback.length && !kinder.checks.length && !kinder.questions.length;
@@ -336,11 +338,6 @@ class Teil {
     for (const t of ['time_extra', 'attendance']) this.zeilen(t, this.rows(t, 'user_id = ?', id), (r) => (this.klasse(r.class_id) ? { ...eigen(r), class_id: this.klasse(r.class_id) } : null));
     this.zeilen('exam_extra', this.rows('exam_extra', 'user_id = ?', id), (r) => (this.blatt(r.sheet_id) ? { ...eigen(r), sheet_id: this.blatt(r.sheet_id) } : null));
     this.zeilen('push_prefs', this.rows('push_prefs', 'user_id = ?', id), eigen);
-    for (const v of this.rows('poll_votes', 'user_id = ?', id)) {
-      const p = this.one('polls', v.poll_id);
-      const da = p && (this.map.polls?.get(p.id) ?? this.gleich('polls', p));
-      if (da) this.insert('poll_votes', { ...eigen(v), poll_id: da }, { ignore: true });
-    }
     // Gruppe eines Auftrags, wenn es Auftrag und Gruppe noch gibt
     for (const m of this.rows('job_members', 'user_id = ?', id)) {
       const j = this.one('jobs', m.job_id);
@@ -388,7 +385,7 @@ class Teil {
     };
     for (const t of ['termine', 'links', 'pins', 'polls']) this.fehlende(t, this.rows(t, 'class_id = ?', id), inKlasse);
     for (const p of this.rows('polls', 'class_id = ?', id)) {
-      this.zeilen('poll_votes', this.rows('poll_votes', 'poll_id = ?', p.id), (v) => (this.user(v.user_id) && this.map.polls.get(p.id) ? { ...v, poll_id: this.map.polls.get(p.id), user_id: this.user(v.user_id) } : null));
+      this.zeilen('poll_counts', this.rows('poll_counts', 'poll_id = ?', p.id), (v) => (this.map.polls.get(p.id) ? { ...v, poll_id: this.map.polls.get(p.id) } : null));
     }
     for (const t of ['time_extra', 'attendance']) this.zeilen(t, this.rows(t, 'class_id = ?', id), inKlasse);
     this.zeilen('exam_extra', this.rows('exam_extra', 'sheet_id IN (SELECT id FROM sheets WHERE class_id = ?)', id), (r) => (this.user(r.user_id) && this.blatt(r.sheet_id) ? { ...r, user_id: this.user(r.user_id), sheet_id: this.blatt(r.sheet_id) } : null));
@@ -478,6 +475,7 @@ function zurueckholen({ file, filesDir, art, id, konten = false, admin }) {
 function vorbereiten(file) {
   const alt = new Database(file, { fileMustExist: true });
   try {
+    require('./umfrage').umstellen(alt); // alte Umfragen: nur Zählwerte übernehmen
     for (const t of alt.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").pluck().all()) {
       const da = new Set(alt.pragma(`table_info("${t}")`).map((c) => c.name));
       for (const c of db.pragma(`table_info("${t}")`)) {

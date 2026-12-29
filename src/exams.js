@@ -3,6 +3,7 @@
 // Während eine Prüfung läuft, sind für die Schüler der Klasse alle anderen Blätter, Seiten und das Teilen gesperrt.
 const db = require('./db');
 const auth = require('./auth');
+const protokoll = require('./protokoll');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS exams (
@@ -23,6 +24,20 @@ try {
 } catch {
   /* gibt es schon */
 }
+
+// Als PDF gesichert und danach gelöscht: Fingerabdruck des zuletzt heruntergeladenen Stands
+db.addColumn('exams', 'gesichert_stand', 'TEXT');
+db.addColumn('exams', 'geloescht_am', 'TEXT');
+function standVon(sheetId) {
+  const h = require('crypto').createHash('sha256');
+  for (const q of [
+    'SELECT id, status, score, max_score, version_id, results_json, corrected_at FROM copies WHERE sheet_id = ? ORDER BY id',
+    'SELECT copy_id, kind, rev, updated_at, data FROM layers WHERE copy_id IN (SELECT id FROM copies WHERE sheet_id = ?) ORDER BY copy_id, kind',
+    'SELECT id, kind, text, audio_file FROM feedback WHERE copy_id IN (SELECT id FROM copies WHERE sheet_id = ?) ORDER BY id',
+  ]) for (const r of db.prepare(q).iterate(sheetId)) h.update(JSON.stringify(r));
+  return h.digest('hex');
+}
+const deletedAt = (sheetId) => db.prepare('SELECT geloescht_am FROM exams WHERE sheet_id = ?').get(sheetId)?.geloescht_am || null;
 
 // Zeitzuschlag (Nachteilsausgleich) je Schüler und Klasse, dazu Extra-Minuten für eine einzelne Prüfung
 db.exec(`
@@ -97,7 +112,7 @@ function collectRunning(classId, userId, opts = {}) {
   return collect(db.prepare('SELECT * FROM sheets WHERE id = ?').get(id), userId, opts);
 }
 
-function register(api, { evaluate, readLayer, setStatus, distributeSheet, exportCopy }) {
+function register(api, { evaluate, readLayer, setStatus, distributeSheet, exportCopy, exportExamOverview }) {
   const teacherOf = (req, res) => {
     const sheet = db
       .prepare("SELECT s.*, sec.area FROM sheets s JOIN sections sec ON sec.id = s.section_id WHERE s.id = ?")
@@ -165,7 +180,8 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
   // Zeitzuschlag (Nachteilsausgleich) je Schüler: Prozent der Bearbeitungszeit und/oder feste Minuten
   api.get('/classes/:id/zeitzuschlag', auth.requireTeacher, (req, res) => {
     const classId = Number(req.params.id);
-    if (!auth.leadsClass(req.user, classId)) return res.status(403).json({ error: 'Den Zeitzuschlag legt die Klassenleitung fest.' });
+    // Sehen dürfen ihn alle Lehrkräfte der Klasse, ändern nur die Leitungen
+    if (!auth.teachesClass(req.user, classId)) return res.status(403).json({ error: 'Nur Lehrkräfte der Klasse.' });
     res.json(db.prepare('SELECT user_id AS userId, percent, minutes FROM time_extra WHERE class_id = ?').all(classId));
   });
   api.put('/classes/:id/zeitzuschlag', auth.requireTeacher, (req, res) => {
@@ -250,26 +266,61 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
     if (!sheet) return;
     const JSZip = require('jszip');
     const { PDFDocument } = require('pdf-lib');
+    const fs = require('fs');
+    const path = require('path');
     const cls = db.prepare('SELECT name FROM classes WHERE id = ?').get(sheet.class_id);
+    const stand = standVon(sheet.id);
     const copies = db
-      .prepare('SELECT c.id, u.display_name AS name FROM copies c JOIN users u ON u.id = c.student_id WHERE c.sheet_id = ? ORDER BY u.display_name')
+      .prepare('SELECT c.id, u.username, u.display_name AS name FROM copies c JOIN users u ON u.id = c.student_id WHERE c.sheet_id = ? ORDER BY u.display_name')
       .all(sheet.id);
     const safe = (s) => String(s).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
     const zip = new JSZip();
     const all = await PDFDocument.create();
+    const namen = copies.map((c) => safe(c.name).toLowerCase());
     for (const c of copies) {
       const buf = await exportCopy(c.id);
-      zip.file(`${safe(c.name)} - ${safe(sheet.title)}.pdf`, buf);
+      // Gleicher Name zweimal: Benutzername dazu, sonst überschreibt eine Datei die andere
+      const wer = namen.filter((n) => n === safe(c.name).toLowerCase()).length > 1 ? `${safe(c.name)} (${safe(c.username)})` : safe(c.name);
+      zip.file(`${wer} - ${safe(sheet.title)}.pdf`, buf);
+      // Sprachnachrichten passen in kein PDF
+      db.prepare("SELECT audio_file FROM feedback WHERE copy_id = ? AND kind = 'audio' AND audio_file IS NOT NULL ORDER BY id").pluck().all(c.id).forEach((f, i) => {
+        zip.file(`${wer} - Sprachnachricht ${i + 1}${path.extname(f)}`, fs.readFileSync(path.join(require('./config').AUDIO_DIR, f)));
+      });
       const doc = await PDFDocument.load(buf);
       for (const p of await all.copyPages(doc, doc.getPageIndices())) all.addPage(p);
     }
-    if (copies.length) zip.file(`_Alle - ${safe(sheet.title)}.pdf`, Buffer.from(await all.save()));
+    if (copies.length) {
+      zip.file(`_Alle - ${safe(sheet.title)}.pdf`, Buffer.from(await all.save()));
+      zip.file(`_Ergebnisse - ${safe(sheet.title)}.pdf`, await exportExamOverview(sheet.id));
+    }
     const out = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
     const name = `${safe(cls?.name || '')} ${safe(sheet.title)}.zip`.trim();
     res.set('Content-Type', 'application/zip');
     res.set('Content-Disposition', `attachment; filename="${name.normalize('NFKD').replace(/[^\x20-\x7e]/g, '')}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+    res.set('X-Heft-Stand', stand);
+    res.set('Cache-Control', 'private, no-store');
+    protokoll.merken(req.user, 'download', `Prüfung als PDF: ${sheet.title}, ${cls?.name || ''} (${copies.length} Abgaben)`);
+    // Erst wenn alles übertragen ist, gilt dieser Stand als gesichert
+    res.on('finish', () => db.prepare('UPDATE exams SET gesichert_stand = ? WHERE sheet_id = ?').run(stand, sheet.id));
     res.send(out);
+  });
+
+  // Alle Abgaben löschen, nachdem genau dieser Stand als PDF heruntergeladen ist
+  api.post('/exams/:id/loeschen', auth.requireTeacher, (req, res) => {
+    const sheet = teacherOf(req, res);
+    if (!sheet) return;
+    const st = examState(sheet.id);
+    if (st !== 'eingesammelt' && st !== 'freigegeben') return res.status(409).json({ error: 'Erst einsammeln.' });
+    if (req.body?.gesichert !== true) return res.status(400).json({ error: 'Bitte bestätigen, dass die PDFs gesichert sind.' });
+    const stand = db.prepare('SELECT gesichert_stand FROM exams WHERE sheet_id = ?').pluck().get(sheet.id);
+    if (!stand || stand !== req.body?.stand) return res.status(409).json({ error: 'Die PDFs sind noch nicht heruntergeladen. Es wurde nichts gelöscht.' });
+    if (stand !== standVon(sheet.id)) return res.status(409).json({ error: 'Seit dem Herunterladen hat sich etwas geändert. Bitte noch einmal herunterladen. Es wurde nichts gelöscht.' });
+    const kopien = db.prepare('SELECT id FROM copies WHERE sheet_id = ?').pluck().all(sheet.id);
+    const r = require('./loeschen').loeschen({ kopien });
+    protokoll.merken(req.user, 'loeschen', `Prüfung gelöscht: ${sheet.title}, ${db.prepare('SELECT name FROM classes WHERE id = ?').pluck().get(sheet.class_id)} (${kopien.length} Abgaben)`);
+    require('./classroom').changed(sheet.class_id);
+    res.json({ ok: true, abgaben: kopien.length, dateien: r.dateien });
   });
 }
 
-module.exports = { register, collectRunning, extraOf, extraMs, hasExtra, isExamFolder, isHidden, examState, runningExam, isExamSheet, studentBlock, hideResults };
+module.exports = { register, deletedAt, collectRunning, extraOf, extraMs, hasExtra, isExamFolder, isHidden, examState, runningExam, isExamSheet, studentBlock, hideResults };

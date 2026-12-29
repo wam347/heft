@@ -18,23 +18,16 @@ CREATE TABLE IF NOT EXISTS polls (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   closed_at TEXT
 );
-CREATE TABLE IF NOT EXISTS poll_votes (
-  poll_id INTEGER NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  answer TEXT NOT NULL,
-  at TEXT NOT NULL DEFAULT (datetime('now')),
-  PRIMARY KEY (poll_id, user_id)
-);
 `);
 
 const bad = (res, code, msg) => res.status(code).json({ error: msg });
+const umfrage = require('./umfrage');
 const KIND_OPTIONS = { daumen: ['👍 Ja / verstanden', '🤷 Teilweise', '👎 Nein / nicht verstanden'], ampel: ['🟢 Alles klar', '🟡 Geht so', '🔴 Hilfe'] };
 const listeners = new Set(); // { res, user, classes: Set }
 const timers = new Map(); // classId -> { endsAt, total, label, pausedLeft, collect, by, handle }
 
 const memberClasses = (user) => new Set(rollen.classesOf(user).map((c) => c.id));
 const students = (classId) => db.prepare("SELECT COUNT(*) n FROM memberships WHERE class_id = ? AND role = 'student'").get(classId).n;
-const normWord = (s) => String(s).trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 40);
 
 function currentPoll(classId) {
   return db.prepare('SELECT * FROM polls WHERE class_id = ? AND (open = 1 OR closed_at > datetime(\'now\', \'-30 minutes\')) ORDER BY id DESC LIMIT 1').get(classId) || null;
@@ -43,20 +36,14 @@ function currentPoll(classId) {
 function pollView(p, user) {
   if (!p) return null;
   const teacher = auth.teachesClass(user, p.class_id);
-  const votes = db.prepare('SELECT user_id, answer FROM poll_votes WHERE poll_id = ?').all(p.id);
+  const votes = umfrage.zaehlen(p.id);
   const options = JSON.parse(p.options);
-  const mine = votes.find((v) => v.user_id === user.id)?.answer ?? null;
-  const out = { id: p.id, classId: p.class_id, question: p.question, kind: p.kind, options, open: !!p.open, showResults: !!p.show_results, myVote: mine, voted: votes.length, total: students(p.class_id) };
+  const out = { id: p.id, classId: p.class_id, question: p.question, kind: p.kind, options, open: !!p.open, showResults: !!p.show_results, dabei: umfrage.hat(p.id, user.id), voted: votes.reduce((n, v) => n + v.n, 0), total: students(p.class_id) };
   if (teacher || p.show_results) {
     if (p.kind === 'wort') {
-      const m = new Map();
-      for (const v of votes) {
-        const k = normWord(v.answer);
-        if (k) m.set(k, (m.get(k) || 0) + 1);
-      }
-      out.words = [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 60).map(([w, n]) => ({ w, n }));
+      out.words = votes.map((v) => ({ w: v.answer, n: v.n })).sort((a, b) => b.n - a.n).slice(0, 60);
     } else {
-      out.counts = options.map((_, i) => votes.filter((v) => v.answer === String(i)).length);
+      out.counts = options.map((_, i) => votes.find((v) => v.answer === String(i))?.n || 0);
     }
   }
   return out;
@@ -217,6 +204,7 @@ function register(api) {
       options = (Array.isArray(req.body?.options) ? req.body.options : []).map((o) => String(o).trim().slice(0, 80)).filter(Boolean).slice(0, 6);
       if (options.length < 2) return bad(res, 400, 'Mindestens zwei Antworten angeben.');
     }
+    for (const p of db.prepare('SELECT id FROM polls WHERE class_id = ? AND open = 1').all(id)) umfrage.vergessen(p.id);
     db.prepare("UPDATE polls SET open = 0, closed_at = datetime('now') WHERE class_id = ? AND open = 1").run(id);
     const pid = db.prepare('INSERT INTO polls (class_id, teacher_id, question, kind, options) VALUES (?, ?, ?, ?, ?)').run(id, req.user.id, question, kind, JSON.stringify(options)).lastInsertRowid;
     broadcast(id);
@@ -227,6 +215,7 @@ function register(api) {
     if (!p || !auth.memberOfClass(req.user, p.class_id)) return bad(res, 404, 'Umfrage nicht gefunden.');
     if (!p.open) return bad(res, 409, 'Die Umfrage ist schon beendet.');
     if (auth.teachesClass(req.user, p.class_id)) return bad(res, 403, 'Lehrkräfte stimmen nicht ab.');
+    if (umfrage.hat(p.id, req.user.id)) return bad(res, 409, 'Du hast schon abgestimmt.');
     let answer = req.body?.answer;
     if (p.kind === 'wort') {
       answer = String(answer || '').trim().slice(0, 40);
@@ -237,7 +226,7 @@ function register(api) {
       if (!Number.isInteger(answer) || answer < 0 || answer >= n) return bad(res, 400, 'Ungültige Antwort.');
       answer = String(answer);
     }
-    db.prepare('INSERT INTO poll_votes (poll_id, user_id, answer) VALUES (?, ?, ?) ON CONFLICT (poll_id, user_id) DO UPDATE SET answer = excluded.answer, at = datetime(\'now\')').run(p.id, req.user.id, answer);
+    umfrage.stimme(p, req.user.id, answer);
     broadcast(p.class_id);
     res.json({ ok: true, poll: pollView(p, req.user) });
   });
@@ -260,6 +249,7 @@ function register(api) {
     const p = teacherPoll(req, res);
     if (!p) return;
     db.prepare("UPDATE polls SET open = 0, closed_at = datetime('now') WHERE id = ?").run(p.id);
+    umfrage.vergessen(p.id);
     if (req.body?.hide) db.prepare("UPDATE polls SET closed_at = datetime('now', '-1 hour') WHERE id = ?").run(p.id);
     broadcast(p.class_id);
     res.json({ ok: true });

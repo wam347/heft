@@ -2,6 +2,8 @@
 //
 // Verlassen: Schüler sind in keiner laufenden Klasse mehr (archiviert, ausgetragen, Klasse gelöscht) oder ihr Schulkonto
 // ist in LLDAP gelöscht; Lehrkräfte, sobald ihr Schulkonto in LLDAP gelöscht ist. Kommt jemand zurück, gilt die Frist nicht mehr.
+// Sommerferien: Zwischen alter und neuer Klasse sind Schüler oft in keiner laufenden Klasse. Wer zwischen Juni und September nur
+// deshalb als „verlassen“ gilt, wird frühestens am 30. September fällig. Ist das Schulkonto in LLDAP gelöscht, zählt nur die Frist.
 // Das Heft löscht nie von selbst: Es zeigt, wer fällig ist, der Admin bestätigt.
 //
 // Dateien (Bilder, Sprachnachrichten) gehen mit, auch im Sicherungsordner. Ältere Datenbank-Sicherungen enthalten die
@@ -14,7 +16,8 @@ const db = require('./db');
 const staff = require('./staff');
 const abgleich = require('./lldap-abgleich');
 
-const JAHRE = cfg.LOESCHFRIST_JAHRE;
+const TAGE = cfg.LOESCHFRIST_TAGE;
+const protokoll = require('./protokoll');
 const RESTE_TAGE = 200; // unbenutzte Dateien: länger als die älteste Datenbank-Sicherung
 const LISTE = path.join(cfg.DATA_DIR, 'geloescht.json');
 
@@ -35,10 +38,15 @@ function verlassenPruefen({ sofort = false } = {}) {
   })();
 }
 
+const FRIST = `date(verlassen_am, '+${TAGE} days')`;
+const FAELLIG_AM = `CASE WHEN role = 'student' AND ldap_fehlt_seit IS NULL AND strftime('%m-%d', verlassen_am) BETWEEN '06-01' AND '09-29'
+  THEN MAX(${FRIST}, strftime('%Y', verlassen_am) || '-09-30') ELSE ${FRIST} END`;
+// Geschriebene Prüfungen, die noch im Heft liegen: erst als PDF sichern
+const PRUEFUNGEN = `(SELECT COUNT(*) FROM copies c JOIN sheets s ON s.id = c.sheet_id JOIN sections x ON x.id = s.section_id WHERE c.student_id = users.id AND x.area = 'pruefung' AND c.status IN ('abgegeben', 'korrigiert'))`;
 const PERSON = `id, display_name AS name, username, role, ldap, ldap_fehlt_seit AS ldapFehlt, verlassen_am AS verlassen,
-  date(verlassen_am, '+${JAHRE} years') AS faelligAm,
+  ${FAELLIG_AM} AS faelligAm, ${PRUEFUNGEN} AS pruefungen,
   (SELECT group_concat(name, ', ') FROM (SELECT c.name FROM memberships m JOIN classes c ON c.id = m.class_id WHERE m.user_id = users.id ORDER BY c.archived, c.id DESC LIMIT 3)) AS klassen`;
-const FAELLIG = `verlassen_am IS NOT NULL AND date(verlassen_am, '+${JAHRE} years') <= date('now')`;
+const FAELLIG = `verlassen_am IS NOT NULL AND ${FAELLIG_AM} <= date('now')`;
 const person = (r) => ({ ...r, ldap: !!r.ldap && !r.ldapFehlt, ldapFehlt: undefined });
 
 // ---------- Dateien ----------
@@ -82,11 +90,12 @@ function resteAufraeumen() {
 }
 
 // ---------- Merkliste ----------
+const TABELLE = { konto: 'users', klasse: 'classes', kopie: 'copies' }; // kopie: Abgabe einer als PDF gesicherten Prüfung
 const key = (e) => `${e.art}:${e.id}:${e.angelegt}`;
 function lesen(file = LISTE) {
   try {
     const l = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return Array.isArray(l) ? l.filter((e) => e && ['konto', 'klasse'].includes(e.art) && Number.isInteger(e.id) && typeof e.angelegt === 'string') : [];
+    return Array.isArray(l) ? l.filter((e) => e && TABELLE[e.art] && Number.isInteger(e.id) && typeof e.angelegt === 'string') : [];
   } catch { return []; }
 }
 function schreiben(list) {
@@ -103,6 +112,19 @@ function klassenLoeschen(ids) {
     db.prepare('UPDATE boards SET version_id = NULL WHERE version_id IN (SELECT v.id FROM versions v JOIN sheets s ON s.id = v.sheet_id WHERE s.class_id = ?)').run(id);
     db.prepare('UPDATE copies SET version_id = NULL WHERE sheet_id IN (SELECT id FROM sheets WHERE class_id = ?)').run(id);
     db.prepare('DELETE FROM classes WHERE id = ?').run(id);
+  }
+}
+// Abgaben einer Prüfung. Die Prüfung selbst bleibt und ist danach wieder „bereit“.
+function kopienLoeschen(ids) {
+  const blaetter = new Set();
+  for (const id of ids) {
+    blaetter.add(db.prepare('SELECT sheet_id FROM copies WHERE id = ?').pluck().get(id));
+    db.prepare('DELETE FROM copies WHERE id = ?').run(id);
+  }
+  for (const s of blaetter) {
+    if (db.prepare('SELECT 1 FROM copies WHERE sheet_id = ?').get(s)) continue;
+    db.prepare('DELETE FROM exam_extra WHERE sheet_id = ?').run(s);
+    db.prepare("UPDATE exams SET state = 'bereit', started_at = NULL, started_by = NULL, collected_at = NULL, released_at = NULL, hidden = 0, gesichert_stand = NULL, geloescht_am = datetime('now') WHERE sheet_id = ?").run(s);
   }
 }
 function kontenLoeschen(ids) {
@@ -139,17 +161,18 @@ function kontenLoeschen(ids) {
 }
 
 // merken = false: nach dem Einspielen einer Sicherung, die Einträge stehen dann schon in der Liste
-function loeschen({ konten = [], klassen = [], merken = true }) {
+function loeschen({ konten = [], klassen = [], kopien = [], merken = true }) {
   verlassenPruefen();
   const vorher = benutzt();
   if (merken) {
     const am = new Date().toISOString().slice(0, 10);
     const row = (art, table) => (id) => ({ art, id, angelegt: db.prepare(`SELECT created_at FROM ${table} WHERE id = ?`).pluck().get(id), am });
-    schreiben([...lesen(), ...klassen.map(row('klasse', 'classes')), ...konten.map(row('konto', 'users'))]);
+    schreiben([...lesen(), ...klassen.map(row('klasse', 'classes')), ...konten.map(row('konto', 'users')), ...kopien.map(row('kopie', 'copies'))]);
   }
   db.pragma('secure_delete = ON'); // Inhalte in der Datei überschreiben, nicht nur freigeben
   try {
     db.transaction(() => {
+      kopienLoeschen(kopien);
       klassenLoeschen(klassen);
       kontenLoeschen(konten);
     })();
@@ -172,7 +195,7 @@ function vorEinspielen(dbFile, filesDir, zurueck) {
   if (zurueck) {
     const t = new (require('better-sqlite3'))(dbFile, { readonly: true });
     try {
-      list = list.filter((e) => t.prepare(`SELECT created_at FROM ${e.art === 'konto' ? 'users' : 'classes'} WHERE id = ?`).pluck().get(e.id) !== e.angelegt);
+      list = list.filter((e) => t.prepare(`SELECT created_at FROM ${TABELLE[e.art]} WHERE id = ?`).pluck().get(e.id) !== e.angelegt);
     } finally { t.close(); }
   }
   if (list.length || fs.existsSync(LISTE)) schreiben(list);
@@ -182,9 +205,10 @@ function nachholen() {
   const da = (art, table) => lesen().filter((e) => e.art === art && db.prepare(`SELECT created_at FROM ${table} WHERE id = ?`).pluck().get(e.id) === e.angelegt).map((e) => e.id);
   const konten = da('konto', 'users');
   const klassen = da('klasse', 'classes');
-  if (konten.length || klassen.length) {
-    loeschen({ konten, klassen, merken: false });
-    console.log(`[löschen] nach dem Einspielen erneut gelöscht: ${konten.length} Konten, ${klassen.length} Klassen`);
+  const kopien = da('kopie', 'copies');
+  if (konten.length || klassen.length || kopien.length) {
+    loeschen({ konten, klassen, kopien, merken: false });
+    console.log(`[löschen] nach dem Einspielen erneut gelöscht: ${konten.length} Konten, ${klassen.length} Klassen, ${kopien.length} Prüfungsabgaben`);
   }
 }
 
@@ -194,6 +218,7 @@ function start() {
     try {
       verlassenPruefen();
       resteAufraeumen();
+      db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(new Date().toISOString()); // abgelaufene Anmeldungen
     } catch (e) { console.error('[löschen]', e.message); }
   };
   setTimeout(tag, 90e3).unref();
@@ -221,11 +246,12 @@ function register(api, auth) {
   api.get('/loeschen', auth.requireAdmin, (_req, res) => {
     verlassenPruefen();
     res.json({
-      jahre: JAHRE,
+      tage: TAGE,
       faellig: db.prepare(`SELECT ${PERSON} FROM users WHERE ${FAELLIG} ORDER BY verlassen_am, display_name`).all().map(person),
       spaeter: db.prepare(`SELECT ${PERSON} FROM users WHERE verlassen_am IS NOT NULL AND NOT (${FAELLIG}) ORDER BY verlassen_am, display_name`).all().map(person),
       klassen: db
-        .prepare("SELECT id, name, archived, archived_at AS archiviertAm, (SELECT COUNT(*) FROM memberships m WHERE m.class_id = classes.id AND m.role = 'student') AS schueler FROM classes ORDER BY archived DESC, name COLLATE NOCASE")
+        .prepare(`SELECT id, name, archived, archived_at AS archiviertAm, (SELECT COUNT(*) FROM memberships m WHERE m.class_id = classes.id AND m.role = 'student') AS schueler,
+          (SELECT COUNT(*) FROM copies k JOIN sheets s ON s.id = k.sheet_id JOIN sections x ON x.id = s.section_id WHERE s.class_id = classes.id AND x.area = 'pruefung' AND k.status IN ('abgegeben', 'korrigiert')) AS pruefungen FROM classes ORDER BY archived DESC, name COLLATE NOCASE`)
         .all()
         .filter((c) => !staff.isStaffName(c.name))
         .map((c) => ({ ...c, archived: !!c.archived, nurHier: nurHier(c.id).length })),
@@ -245,13 +271,18 @@ function register(api, auth) {
     const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number))];
     if (!ids.length) return bad(res, 400, 'Kein Konto ausgewählt.');
     verlassenPruefen();
+    let pruefungen = 0;
     for (const id of ids) {
-      const u = db.prepare(`SELECT * FROM users WHERE id = ? AND ${FAELLIG}`).get(id);
+      const u = db.prepare(`SELECT *, ${PRUEFUNGEN} AS pruefungen FROM users WHERE id = ? AND ${FAELLIG}`).get(id);
+      pruefungen += u?.pruefungen || 0;
       if (!u) return bad(res, 409, 'Ein Konto ist nicht mehr fällig. Bitte die Liste neu laden.');
       const s = schutz(req, u);
       if (s) return bad(res, 409, s);
     }
-    res.json({ ok: true, ...loeschen({ konten: ids }) });
+    if (pruefungen && req.body?.mitPruefungen !== true) return bad(res, 409, 'Von diesen Konten liegen noch Prüfungen im Lernportfolio. Bitte zuerst als PDF sichern.');
+    const r = loeschen({ konten: ids });
+    protokoll.merken(req.user, 'loeschen', `Frist abgelaufen: ${ids.length} ${ids.length === 1 ? 'Konto' : 'Konten'} gelöscht${pruefungen ? `, darin ${pruefungen} Prüfungsabgaben` : ''}`);
+    res.json({ ok: true, ...r });
   });
 
   // Ein einzelnes Konto vor Ablauf der Frist: Benutzername zur Bestätigung
@@ -262,7 +293,9 @@ function register(api, auth) {
     if (s) return bad(res, 409, s);
     if (String(req.body?.bestaetigung || '').trim().toLowerCase() !== u.username.toLowerCase()) return bad(res, 400, 'Der Benutzername stimmt nicht überein.');
     if (db.prepare("SELECT 1 FROM memberships m JOIN classes c ON c.id = m.class_id WHERE m.user_id = ? AND m.role = 'student' AND c.exam_sheet_id IS NOT NULL").get(u.id)) return bad(res, 409, 'In der Klasse läuft gerade eine Prüfung.');
-    res.json({ ok: true, ...loeschen({ konten: [u.id] }) });
+    const r = loeschen({ konten: [u.id] });
+    protokoll.merken(req.user, 'loeschen', `Einzelnes Konto gelöscht (${u.role === 'student' ? 'Schüler' : 'Lehrkraft'})`);
+    res.json({ ok: true, ...r });
   });
 
   api.post('/loeschen/klasse/:id', auth.requireAdmin, (req, res) => {
@@ -271,8 +304,10 @@ function register(api, auth) {
     if (staff.isStaffName(c.name)) return bad(res, 409, 'Die Lehrerklasse bleibt.');
     if (String(req.body?.bestaetigung || '').trim().toLowerCase() !== c.name.toLowerCase()) return bad(res, 400, 'Der Name der Klasse stimmt nicht überein.');
     if (c.exam_sheet_id) return bad(res, 409, 'In der Klasse läuft gerade eine Prüfung.');
-    res.json({ ok: true, ...loeschen({ klassen: [c.id], konten: req.body?.konten === true ? nurHier(c.id) : [] }) });
+    const r = loeschen({ klassen: [c.id], konten: req.body?.konten === true ? nurHier(c.id) : [] });
+    protokoll.merken(req.user, 'loeschen', `Klasse ${c.name} gelöscht${r.konten ? `, dazu ${r.konten} Konten` : ''}`);
+    res.json({ ok: true, ...r });
   });
 }
 
-module.exports = { register, start, verlassenPruefen, resteAufraeumen, vorEinspielen, merklisteOhne, lesen, LISTE };
+module.exports = { register, start, loeschen, verlassenPruefen, resteAufraeumen, vorEinspielen, merklisteOhne, lesen, LISTE };

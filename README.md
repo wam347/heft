@@ -112,11 +112,14 @@ von `dateien/` nach `/data` kopieren. Stack starten.
 
 Karte **🗑 Konten und Klassen löschen** (Startseite und *Konto*, nur Admin):
 
-- **Frist abgelaufen:** Konten, deren Besitzer die Schule vor mindestens zwei Jahren verlassen haben (`LOESCHFRIST_JAHRE`). Das Heft
+- **Frist abgelaufen:** Konten, deren Besitzer die Schule vor mindestens 30 Tagen verlassen haben (`LOESCHFRIST_TAGE`). Das Heft
   löscht nie von selbst, der Admin bestätigt.
 - **Verlassen** heißt bei Schülern: in keiner laufenden Klasse mehr (Klasse archiviert, ausgetragen oder gelöscht) oder in LLDAP
   gelöscht. Bei Lehrkräften: in LLDAP gelöscht (nur mit Prüfkonto, siehe [Anmeldung über LLDAP](#anmeldung-über-lldap)). Kommt
   jemand zurück, endet die Frist. Abschlussklassen deshalb jedes Jahr im Schuljahreswechsel archivieren.
+- **Sommerferien:** Wer zwischen 1. Juni und 29. September in keiner laufenden Klasse mehr ist, wird frühestens am 30. September fällig.
+  So wird niemand gelöscht, der nur auf die neue Klasse wartet. Ist das Schulkonto in LLDAP gelöscht, gelten einfach die 30 Tage.
+- **Prüfungen:** Liegen von einem Konto noch geschriebene Prüfungen im Heft, warnt die Karte. Erst sichern, siehe [Prüfungen](#prüfungen).
 - **Klasse oder Archiv** und **einzelnes Konto** gehen jederzeit, zur Bestätigung wird der Name eingetippt.
 - Gelöscht werden Blätter, Einträge, Punkte, eigene Seiten, Lernkarten, Vokabeln, Chat, Rückmeldungen, Bilder und Sprachnachrichten,
   auch die Dateien im Sicherungsordner. Was mehreren gehört, bleibt ohne Namen: Gruppenseiten, Doku der Gruppe, Stapel und
@@ -126,6 +129,14 @@ Karte **🗑 Konten und Klassen löschen** (Startseite und *Konto*, nur Admin):
   der Karte *Datensicherung* abwählen. Heruntergeladene Sicherungen und Kopien außer Haus muss der Admin selbst löschen.
 - Einzeln entfernte Bilder und Sprachnachrichten verschwinden als Datei nach 200 Tagen, wenn auch keine Sicherung sie mehr braucht.
 - Andere Web-Apps und LLDAP haben eigene Daten, dort getrennt löschen.
+
+## Protokoll und Datenschutzseite
+
+- **📋 Protokoll** (Startseite und *Konto*, nur Admin): wer Konten, Klassen oder Prüfungen gelöscht, PDFs, ZIPs oder Excel-Listen
+  heruntergeladen, Sicherungen benutzt, Passwörter zurückgesetzt oder Rechte geändert hat. Einträge verfallen nach 90 Tagen, stehen
+  nicht in Sicherungen und bleiben beim Einspielen einer alten Sicherung erhalten. Technik: `src/protokoll.js`.
+- **Datenschutz** (kleiner Link ganz unten, auch vor der Anmeldung): Infoseite in einfacher Sprache. Text in
+  `public/datenschutz-ui.js`, der Link ist eine Zeile in `public/index.html` (`#fuss`) und lässt sich dort verschieben.
 
 ## Benachrichtigungen
 
@@ -166,13 +177,18 @@ Material-Repo. Unterordner wie `Prüfungen/LF2 Betriebssysteme/…` werden zu Le
 2. **■ Einsammeln:** Wer noch nicht abgegeben hat, gibt automatisch ab. Das Heft ist danach wieder frei,
    die Prüfung selbst ist für die Schüler bis zur Freigabe nicht mehr zu öffnen.
 3. **Korrigieren** wie gewohnt in der Korrektur-Ebene. Rote Lösungsfelder ergeben einen Punktevorschlag, den nur du siehst.
-4. **⤓ ZIP:** eine PDF je Schüler („Name - Titel.pdf“) und eine Gesamt-PDF aller Prüfungen, mit Korrektur und Punkten.
+4. **⤓ ZIP:** eine PDF je Schüler („Name - Titel.pdf“) und eine Gesamt-PDF aller Prüfungen, mit Korrektur und Punkten,
+   dazu eine Übersicht mit Gesamtpunkten und Kommentaren und die Sprachnachrichten als Dateien.
 5. **👁 Freigeben:** Schüler sehen ihre korrigierte Prüfung mit Punkten, nur im Heft.
    Die Freigabe lässt sich zurücknehmen.
 
 6. **🙈 Bei Schülern ausblenden** (nach dem Einsammeln): Die Prüfung verschwindet bei allen Schülern aus dem Heft
    und aus ihrem Heft-PDF. Bei dir bleibt sie mit Antworten, Korrektur, Punkten und ZIP erhalten.
    **↩ Wieder einblenden** macht das rückgängig.
+7. **⤓ Als PDF sichern und löschen** (nach dem Einsammeln): Erst die ZIP herunterladen und prüfen, dann mit Häkchen und Rückfrage
+   löschen. Das Heft löscht nur, wenn genau der heutige Stand vollständig heruntergeladen ist; nach einer weiteren Korrektur ist ein
+   neuer Download nötig. Die Prüfung selbst bleibt und lässt sich wieder starten. Beim Einspielen einer alten Sicherung werden die
+   Abgaben wieder gelöscht. Leistungsnachweise hebt die Schule zwei Jahre auf (§ 40 BaySchO), das gilt dann für die PDFs.
 
 Schüler können Prüfungen **nie** als PDF speichern: Sie stehen nicht im Heft-PDF, der PDF-Knopf fehlt, der Server
 verweigert den Export, und die Druckansicht des Browsers bleibt leer. Nur Lehrkräfte bekommen PDFs (ZIP oder einzeln).
@@ -417,9 +433,8 @@ Blätter nach dem Abgabetermin oder seit über 14 Tagen). Farben und Logo nach d
 
 Rechts im Kopfband steht das **Wetter** in Memmingen (Open-Meteo, ohne Anmeldung). Der Standort des Geräts wird nicht
 abgefragt. Antippen des Ortsnamens wählt einen anderen Ort, nur auf diesem Gerät. Die Daten holt der Server, das Gerät
-spricht nicht mit dem Wetterdienst; der Server braucht dafür Zugang zu `api.open-meteo.com` und `geocoding-api.open-meteo.com`. Darunter ein **Suchfeld fürs Internet**:
-Suchmaschine auswählen (Google, Ecosia, DuckDuckGo, Bing, Startpage, Qwant, Wikipedia, YouTube – wird je Gerät gemerkt),
-das Ergebnis öffnet sich in einem neuen Tab.
+spricht nicht mit dem Wetterdienst; der Server braucht dafür Zugang zu `api.open-meteo.com` und `geocoding-api.open-meteo.com`.
+Eine Internetsuche gibt es aus Datenschutzgründen nicht mehr.
 
 **Heute dran** zeigt, was heute ansteht: neue Blätter, Abgaben heute und morgen, neue Rückmeldungen und Termine. Im
 Kopfband läuft ein **Countdown** bis zur nächsten Prüfung (Termin mit Haken „Prüfung“ oder mit Wörtern wie Kurzarbeit,
@@ -560,12 +575,14 @@ Reiter **Unterricht** in jeder Klasse (Lehrkräfte):
   „automatisch einsammeln“: dann gibt bei 0 ab, wer keinen Zeitzuschlag hat; wer einen hat, schreibt bis zu seinem eigenen Ende.
 
 **Zeitzuschlag (Nachteilsausgleich):** unter **Mitglieder** je Schüler in Prozent der Bearbeitungszeit und/oder festen Minuten
-(gilt für alle Prüfungen der Klasse mit Timer). Die Schüler sehen ihre eigene, längere Restzeit. In der laufenden Prüfung
+(gilt für alle Prüfungen der Klasse mit Timer). Sehen können ihn alle Lehrkräfte der Klasse, ändern nur die Leitungen. Die Schüler sehen ihre eigene, längere Restzeit. In der laufenden Prüfung
 zeigt „👥 Schüler & Zeit“ die Restzeit je Schüler, gibt einzelnen „+5 min“ (nur für diese Prüfung) und sammelt einzeln ein.
 „■ Einsammeln“ fragt: alle ohne Zeitzuschlag oder alle. Die Prüfung ist erst eingesammelt (und das Heft wieder frei),
 wenn alle abgegeben haben.
 - **Blitzumfrage:** Daumen (👍 🤷 👎), Ampel, eigene Antworten (2–6) oder „ein Wort“ (Wortwolke). Die Frage erscheint sofort
   auf allen Schülergeräten, geantwortet wird anonym. Ergebnis live, auf Wunsch am Beamer und für die Schüler.
+  Gespeichert wird nur, wie oft eine Antwort gewählt wurde. Wer schon abgestimmt hat, steht nur im Arbeitsspeicher, solange die
+  Umfrage läuft. Deshalb lässt sich eine Stimme nicht ändern, und ein Neustart beendet offene Umfragen. Technik: `src/umfrage.js`.
 - **Zufällig aufrufen:** niemand kommt doppelt dran, bis alle einmal dran waren; Anwesenheit abhaken. Auch am Beamer.
 - **Gruppen auslosen:** nach Gruppengröße (höchstens … Personen, niemand bleibt allein) oder Anzahl; wer schon zusammen war,
   kommt möglichst nicht wieder zusammen, am Beamer zeigen, auf Knopfdruck je Gruppe eine gemeinsame Seite
@@ -728,7 +745,7 @@ dass Echtzeit-Sync und Offline-Modus später ohne Datenumbau dazukommen können.
 
 ## Vor dem echten Einsatz
 
-- Datenschutzbeauftragten und Schulleitung einbinden, Löschfrist bestätigen lassen (voreingestellt zwei Jahre)
+- Datenschutzbeauftragten und Schulleitung einbinden, Löschfrist bestätigen lassen (voreingestellt 30 Tage nach dem Verlassen)
 - HTTPS über Reverse Proxy, `COOKIE_SECURE=true`
 - Sicherungsordner auf eine zweite Platte legen (`BACKUP_PATH`) und einmal die Wiederherstellung üben
 - Prüfkonto für LLDAP einrichten (siehe [Anmeldung über LLDAP](#anmeldung-über-lldap))
