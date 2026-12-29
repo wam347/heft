@@ -438,6 +438,51 @@ function submitRules(s, hasFields) {
     hasFields ? box('selfCheck', () => !s.noSelfCheck, 'Selbstkorrektur', 'Schüler kontrollieren ihr Blatt selbst, jeder Durchgang wird mit Punkten gespeichert', (r) => (s.noSelfCheck = r.selfCheck ? 0 : 1)) : null,
     box('mustSubmit', () => !!s.mustSubmit, 'Abgabepflicht', 'Schüler müssen das Blatt bei dir abgeben (sonst freiwillig)', (r) => (s.mustSubmit = r.mustSubmit ? 1 : 0)));
 }
+// Original in PowerPoint öffnen oder für LibreOffice und OpenOffice herunterladen. Ob das geklappt hat, erfährt der Browser nicht: Deshalb bleibt ein
+// Fenster mit Auswegen stehen, bis die Lehrkraft „Hat geklappt“ drückt. Programm und Antwort merkt sich das Gerät.
+const PROGRAMS = { powerpoint: 'PowerPoint', datei: 'LibreOffice, OpenOffice oder anderes Programm (Datei herunterladen)' };
+const program = () => (PROGRAMS[localStorage.getItem('heft-praes-programm')] ? localStorage.getItem('heft-praes-programm') : 'powerpoint');
+const hasOriginal = (it) => /\.(pptx?|odp)( → [^/]*)?$/i.test(it.path || '');
+function openDialog(it, classId) {
+  document.querySelector('.modal-back.oeffnen')?.remove();
+  const close = () => box.remove();
+  const box = h('div', { class: 'modal-back oeffnen', onclick: (ev) => ev.target === box && close() });
+  const p = program();
+  box.append(h('div', { class: 'modal', style: 'max-width:520px', role: 'dialog', 'aria-label': 'Präsentation öffnen' },
+    h('h2', { style: 'margin-top:0' }, it ? it.title : 'Womit präsentieren?'),
+    it ? h('p', {}, p === 'datei' ? 'Die Datei wird heruntergeladen. Öffne sie mit einem Klick auf den Download.' : `PowerPoint wird gestartet. Fragt der Browser nach, erlaube das Öffnen. Starte dann die Bildschirmpräsentation mit F5.`) : null,
+    h('p', {}, it ? h('b', {}, 'Es öffnet sich nichts? ') : null, 'Programm auf diesem Gerät:'),
+    ...Object.entries(PROGRAMS).map(([k, label]) => h('p', { style: 'margin:.3rem 0' }, h('label', { style: 'font-weight:400' }, h('input', { type: 'radio', name: 'programm', checked: k === p, style: 'width:auto;margin-right:.5rem', onchange: () => {
+      localStorage.setItem('heft-praes-programm', k);
+      localStorage.removeItem('heft-praes-klappt');
+    } }), label))),
+    h('div', { class: 'row', style: 'margin-top:1rem' },
+      it ? h('button', { onclick: () => openOriginal(it, classId, true) }, 'Noch einmal öffnen') : null,
+      it ? h('button', { onclick: () => { close(); startPresent({ classId, sheetId: it.id }); } }, '▶ In Notizbuch präsentieren') : null,
+      h('button', { class: 'primary', title: it ? 'Dieses Fenster auf diesem Gerät nicht mehr zeigen' : null, onclick: () => { if (it) localStorage.setItem('heft-praes-klappt', '1'); close(); } }, it ? '✓ Hat geklappt' : 'Fertig'))));
+  document.body.append(box);
+}
+async function openOriginal(it, classId, again = false) {
+  const solutions = it.fieldCount ?? it.fields?.length;
+  if (!again && solutions && !confirm('Im Original sind die Lösungen sichtbar. Trotzdem öffnen?')) return;
+  try {
+    const p = program();
+    if (p === 'datei') location.href = `/api/sheets/${it.id}/original`;
+    else {
+      const r = await api(`/sheets/${it.id}/oeffnen`, { body: {} });
+      location.href = `ms-powerpoint:ofv|u|${location.origin}${r.path}`;
+    }
+    if (localStorage.getItem('heft-praes-klappt') !== '1') openDialog(it, classId);
+  } catch (x) { toast(x.offline ? 'Das geht nur mit Verbindung.' : x.message, true); }
+}
+// Präsentation: „Präsentieren“ öffnet das Original, „In Notizbuch präsentieren“ zeigt sie im Heft (Schüler folgen live)
+function presentButtons(it, classId) {
+  const original = hasOriginal(it);
+  return [
+    original ? h('button', { class: 'primary', title: 'Öffnet die Präsentation in PowerPoint (oder lädt sie für LibreOffice und OpenOffice herunter). Die Schüler folgen dabei nicht live.', onclick: () => openOriginal(it, classId) }, '▶ Präsentieren') : null,
+    h('button', { class: original ? '' : 'primary', title: 'Der Klasse zeigen und darauf schreiben – die Schüler können live folgen', onclick: () => startPresent({ classId, sheetId: it.id }) }, '▶ In Notizbuch präsentieren'),
+  ];
+}
 async function startPresent(body) {
   try {
     const r = await api('/present/start', { body });
@@ -1243,11 +1288,13 @@ function slidesView(nb) {
       h('div', { class: 'title' }, h('a', { href: `#/vorschau/${it.id}` }, it.title), it.fieldCount ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, `${it.fieldCount} Lösungsfelder`) : null),
       cls.archived ? null : presentRights(it),
       cls.archived ? null : h('button', { title: 'Als gemeinsame Seite in den Zusammenarbeitsbereich stellen', onclick: () => toBoard(cls, it) }, '👥 Gruppenarbeit'),
-      cls.archived ? null : h('button', { class: 'primary', title: 'Der Klasse zeigen und darauf schreiben – die Schüler können live folgen', onclick: () => startPresent({ classId: cls.id, sheetId: it.id }) }, '▶ Präsentieren')))));
+      ...(cls.archived ? [] : presentButtons(it, cls.id))))));
   }
   if (!tree.items.length && !tree.children.size && !tree.lists.length) return h('p', { class: 'muted' }, 'Noch keine Präsentationen. Lege sie im Material-Repo in den Ordner „_Lehrer“ des Kapitels, mit „PR“ im Namen, z. B. „2.1.1 PR Grundlagen.pptx“.');
   const info = (all) => ({ text: `${all.length} ${all.length === 1 ? 'Präsentation' : 'Präsentationen'}` });
-  return h('div', { class: 'tree' }, tree.lists, [...tree.children.values()].map((n) => renderFolder(n, cls.id, true, 0, info)));
+  return h('div', { class: 'tree' },
+    cls.archived ? null : h('p', { class: 'small' }, h('button', { title: 'PowerPoint oder Datei herunterladen – gilt für dieses Gerät', onclick: () => openDialog(null) }, '⚙ Womit präsentieren?')),
+    tree.lists, [...tree.children.values()].map((n) => renderFolder(n, cls.id, true, 0, info)));
 }
 async function toBoard(cls, it) {
   try {
@@ -1730,7 +1777,8 @@ async function viewPreview(sheetId) {
       s.pdfUrl ? h('a', { class: 'btn', href: s.pdfUrl, target: '_blank' }, 'Original-PDF öffnen') : null,
       s.pdfUrl && s.fields?.length ? h('a', { class: 'btn', href: `${s.pdfUrl}?felder=1`, title: 'Original mit Feldern zum Eintippen und Ankreuzen – lässt sich in jedem PDF-Programm ausfüllen (ohne Lösungen)' }, '⌨ Original zum Ausfüllen (PDF)') : null,
       s.solutionUrl ? h('a', { class: 'btn', href: s.solutionUrl, target: '_blank', title: 'Blatt mit allen Lösungen in Rot, zum Drucken' }, 'Mit Lösung öffnen (PDF)') : null,
-      s.kind === 'pdf' && !s.exam ? h('button', { title: 'Das Blatt der Klasse zeigen und darauf schreiben – die Schüler folgen live', onclick: () => startPresent({ classId: s.classId, sheetId: s.id }) }, '▶ Präsentieren') : null,
+      ...(s.kind === 'pdf' && !s.exam && isSlides(s, { folder: s.path.split('/').slice(0, -1).join('/') }) ? presentButtons(s, s.classId) : []),
+      s.kind === 'pdf' && !s.exam && !isSlides(s, { folder: s.path.split('/').slice(0, -1).join('/') }) ? h('button', { title: 'Das Blatt der Klasse zeigen und darauf schreiben – die Schüler folgen live', onclick: () => startPresent({ classId: s.classId, sheetId: s.id }) }, '▶ Präsentieren') : null,
       s.kind === 'pdf' && !s.exam ? presentRights(s) : null,
       s.kind === 'pdf' && !s.exam && s.copies.length ? submitRules(s, s.fields.length) : null,
       s.htmlUrl ? h('a', { class: 'btn primary', href: s.htmlUrl, target: '_blank' }, '🌐 Im Browser öffnen') : null,
