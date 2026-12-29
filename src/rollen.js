@@ -109,7 +109,12 @@ function classesOf(user) {
        LEFT JOIN department_leaders l ON l.department_id = c.department_id AND l.user_id = @id AND @teacher = 1
        WHERE m.user_id IS NOT NULL OR l.user_id IS NOT NULL ORDER BY c.name`
     )
-    .all({ id: user.id, teacher: user.role === 'teacher' ? 1 : 0 });
+    .all({ id: user.id, teacher: user.role === 'teacher' ? 1 : 0 })
+    // Nach einem Klassenwechsel: die frühere Klasse steht beim Schüler im Archiv, solange dort noch etwas von ihm liegt
+    .concat(user.role !== 'student' ? [] : db.prepare(`SELECT c.*, 1 AS archived, 1 AS frueher, 'student' AS my_role FROM fruehere_klassen f JOIN classes c ON c.id = f.class_id WHERE f.user_id = @id AND (
+      EXISTS (SELECT 1 FROM copies k JOIN sheets s ON s.id = k.sheet_id WHERE k.student_id = @id AND s.class_id = c.id)
+      OR EXISTS (SELECT 1 FROM boards b WHERE b.owner_id = @id AND b.class_id = c.id)
+      OR EXISTS (SELECT 1 FROM job_members m JOIN jobs j ON j.id = m.job_id WHERE m.user_id = @id AND j.class_id = c.id)) ORDER BY c.name`).all({ id: user.id }));
 }
 
 // ---------- Fach eines Blatts (SQL, s = Alias von sheets) ----------

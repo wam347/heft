@@ -128,13 +128,13 @@ function setStatus(copyId, from, to, userId) {
   );
 }
 
-function classOr404(req, res) {
+function classOr404(req, res, { frueher = false } = {}) {
   const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(Number(req.params.id));
   if (!cls) {
     bad(res, 404, 'Klasse nicht gefunden.');
     return null;
   }
-  if (!auth.memberOfClass(req.user, cls.id)) {
+  if (!auth.memberOfClass(req.user, cls.id) && !(frueher && auth.warInKlasse(req.user, cls.id))) {
     bad(res, 403, 'Kein Zugriff auf diese Klasse.');
     return null;
   }
@@ -335,8 +335,9 @@ const natural = (a, b) => naturalCollator.compare(String(a ?? ''), String(b ?? '
 
 // Notizbuch-Struktur: Abschnitte mit Blättern (Lehrkraft) bzw. eigenen Kopien (Schüler).
 api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
-  const cls = classOr404(req, res);
+  const cls = classOr404(req, res, { frueher: true });
   if (!cls) return;
+  const frueher = auth.warInKlasse(req.user, cls.id);
   const teacher = auth.teachesClass(req.user, cls.id);
   const lead = auth.leadsClass(req.user, cls.id);
   // Reihenfolge alphanumerisch wie im Dateimanager: 2.4.3 vor 2.4.10, 9_ vor 10_
@@ -344,7 +345,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
   const sections = db.prepare('SELECT * FROM sections WHERE class_id = ?').all(cls.id)
     .sort((a, b) => (AREA[a.area] ?? 0) - (AREA[b.area] ?? 0) || natural(a.sort, b.sort));
   const result = [];
-  const running = exams.runningExam(cls.id);
+  const running = !frueher && exams.runningExam(cls.id);
   for (const sec of sections) {
     if (sec.area === 'lehrer' && !teacher) continue;
     // Während einer Prüfung sehen Schüler nur die Prüfung
@@ -395,7 +396,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
     }
     if (items.length || sec.area === 'eigene') result.push({ id: sec.id, title: sec.title, area: sec.area, folder: sec.folder, items });
   }
-  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, beruf: cls.beruf || '', berufGuess: require('./export').guessBeruf(cls.archived_name || cls.name), sharingLocked: !!cls.sharing_locked, examRunning: running || null, archived: !!cls.archived, lernfelder: themen.subjectsOf(cls.id), ...(teacher ? { themen: !staff.isStaffName(cls.name), neueThemen: themen.waiting(cls, req.user), leitung: lead, faecher: lead ? rollen.columnKeys(cls.id) : [] } : {}) }, teacher, sections: result });
+  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, beruf: cls.beruf || '', berufGuess: require('./export').guessBeruf(cls.archived_name || cls.name), sharingLocked: !!cls.sharing_locked, examRunning: running || null, archived: !!cls.archived || frueher, frueher, lernfelder: themen.subjectsOf(cls.id), ...(teacher ? { themen: !staff.isStaffName(cls.name), neueThemen: themen.waiting(cls, req.user), leitung: lead, faecher: lead ? rollen.columnKeys(cls.id) : [] } : {}) }, teacher, sections: result });
 });
 
 // Leere Seite (kariert/liniert/blanko) im eigenen Heft anlegen.
@@ -454,13 +455,12 @@ api.get('/classes/:id/matrix', auth.requireTeacher, (req, res) => {
 });
 
 api.get('/classes/:id/heft.pdf', auth.requireUser, async (req, res) => {
-  const cls = classOr404(req, res);
+  const cls = classOr404(req, res, { frueher: true });
   if (!cls) return;
   const studentId = req.query.student ? Number(req.query.student) : req.user.id;
   if (studentId !== req.user.id && !auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Kein Zugriff.');
   const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(studentId);
   if (!student) return bad(res, 404, 'Schüler nicht gefunden.');
-  if (studentId !== req.user.id) protokoll.merken(req.user, 'download', `Lernportfolio als PDF, ${cls.name}`, studentId);
   const buf = await exportHeft(studentId, cls.id, { forStudent: !auth.teachesClass(req.user, cls.id), viewer: studentId === req.user.id ? null : req.user });
   sendPdf(res, buf, `Lernportfolio ${safeName(student.display_name)} ${safeName(cls.name)}.pdf`);
 });
@@ -966,7 +966,6 @@ api.get('/copies/:id/export.pdf', auth.requireUser, async (req, res) => {
   if (role === 'student' && exams.isExamSheet(copy.sheet_id)) return bad(res, 403, 'Prüfungen können nicht als PDF gespeichert werden.');
   const sheet = db.prepare('SELECT title FROM sheets WHERE id = ?').get(copy.sheet_id);
   const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(copy.student_id);
-  if (role === 'teacher') protokoll.merken(req.user, 'download', `Blatt als PDF: ${sheet.title}`, copy.student_id);
   sendPdf(res, await exportCopy(copy.id), `${safeName(sheet.title)} - ${safeName(student.display_name)}.pdf`);
 });
 
@@ -1068,6 +1067,7 @@ require('./classroom').register(api);
 require('./auftrag').register(api);
 require('./progress').register(api);
 require('./schoolyear').register(api);
+require('./wechsel').register(api);
 require('./push').register(api);
 require('./backup').register(api, auth);
 const loeschung = require('./loeschen');
@@ -1079,7 +1079,6 @@ api.get('/classes/:id/punkte.xlsx', auth.requireTeacher, async (req, res) => {
   const cls = classOr404(req, res);
   if (!cls) return;
   if (!auth.teachesClass(req.user, cls.id)) return bad(res, 403, 'Nur Lehrkräfte der Klasse.');
-  protokoll.merken(req.user, 'download', `Punkte als Excel, ${cls.name}`);
   const wb = await require('./points').buildWorkbook(cls, req.user);
   const buf = await wb.xlsx.writeBuffer();
   const name = `Punkte_${safeName(cls.name)}_${new Date().toISOString().slice(0, 10)}.xlsx`;

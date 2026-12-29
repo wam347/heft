@@ -24,9 +24,10 @@ const nocase = (a, b) => String(a || '').trim().toLowerCase() === String(b || ''
 const ohneArchiv = (p) => String(p).replace(/ \[Archiv \d+\]$/, '');
 
 class Teil {
-  constructor(file, filesDir) {
+  constructor(file, filesDir, passwoerter = []) {
     this.alt = new Database(file, { readonly: true, fileMustExist: true });
     this.filesDir = filesDir;
+    this.passwoerter = passwoerter;
     this.map = {}; // Tabelle → alte Nummer → heutige Nummer (null = gibt es nicht)
     this.namen = new Set(); // Dateinamen in zurückgeholten Einträgen
     this.wieder = []; // zurückgeholte Konten und Klassen, für die Merkliste der gelöschten
@@ -338,12 +339,13 @@ class Teil {
     for (const t of ['time_extra', 'attendance']) this.zeilen(t, this.rows(t, 'user_id = ?', id), (r) => (this.klasse(r.class_id) ? { ...eigen(r), class_id: this.klasse(r.class_id) } : null));
     this.zeilen('exam_extra', this.rows('exam_extra', 'user_id = ?', id), (r) => (this.blatt(r.sheet_id) ? { ...eigen(r), sheet_id: this.blatt(r.sheet_id) } : null));
     this.zeilen('push_prefs', this.rows('push_prefs', 'user_id = ?', id), eigen);
+    this.zeilen('fruehere_klassen', this.rows('fruehere_klassen', 'user_id = ?', id), (r) => (this.klasse(r.class_id) ? { ...eigen(r), class_id: this.klasse(r.class_id) } : null));
     // Gruppe eines Auftrags, wenn es Auftrag und Gruppe noch gibt
     for (const m of this.rows('job_members', 'user_id = ?', id)) {
       const j = this.one('jobs', m.job_id);
       const da = j && (this.map.jobs?.get(j.id) ?? this.gleich('jobs', j));
       const g = da && db.prepare('SELECT id FROM job_groups WHERE job_id = ? AND name = ?').pluck().get(da, this.one('job_groups', m.group_id)?.name);
-      if (g) this.insert('job_members', { ...eigen(m), job_id: da, group_id: g, chat_seen: 0 }, { ignore: true });
+      if (g) this.insert('job_members', { ...eigen(m), job_id: da, group_id: g }, { ignore: true });
     }
     return uid;
   }
@@ -402,7 +404,7 @@ class Teil {
       const gda = db.prepare('SELECT id FROM job_groups WHERE job_id = ? AND (name = ? OR id = ?) ORDER BY name = ? DESC').pluck().get(id, g.name, g.id, g.name);
       const gid = gda ?? this.insert('job_groups', { ...g, job_id: id, board_id: this.map.boards?.get(g.board_id) ?? null });
       if (gda) db.prepare('UPDATE job_groups SET board_id = COALESCE(board_id, ?) WHERE id = ?').run(this.map.boards?.get(g.board_id) ?? null, gid);
-      this.zeilen('job_members', this.rows('job_members', 'group_id = ?', g.id), (m) => (this.user(m.user_id) ? { ...m, job_id: id, group_id: gid, user_id: this.user(m.user_id), chat_seen: 0 } : null));
+      this.zeilen('job_members', this.rows('job_members', 'group_id = ?', g.id), (m) => (this.user(m.user_id) ? { ...m, job_id: id, group_id: gid, user_id: this.user(m.user_id) } : null));
       for (const f of this.rows('job_fields', 'group_id = ?', g.id)) {
         db.prepare('DELETE FROM job_fields WHERE group_id = ? AND key = ?').run(gid, f.key);
         this.insert('job_fields', { ...f, group_id: gid, by_user: this.user(f.by_user) });
@@ -421,8 +423,7 @@ class Teil {
       let da = false;
       for (const [i, o] of ORDNER.entries()) {
         const s = this.filesDir && path.join(this.filesDir, o, n);
-        if (!s || !fs.lstatSync(s, { throwIfNoEntry: false })?.isFile()) continue;
-        fs.copyFileSync(s, orte[i]);
+        if (!s || !require('./krypto').holen(s, orte[i], this.passwoerter)) continue;
         geholt++;
         da = true;
       }
@@ -450,8 +451,8 @@ class Teil {
 }
 
 // Liefert Zahlen für die Meldung. Ein Fehler lässt alles, wie es war.
-function zurueckholen({ file, filesDir, art, id, konten = false, admin }) {
-  const t = new Teil(file, filesDir);
+function zurueckholen({ file, filesDir, passwoerter, art, id, konten = false, admin }) {
+  const t = new Teil(file, filesDir, passwoerter);
   try {
     const { merklisteOhne, verlassenPruefen } = require('./loeschen');
     db.transaction(() => {

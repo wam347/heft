@@ -46,7 +46,7 @@ export function deleteCard({ h, api, toast }) {
     const show = () => {
       const c = d.klassen.find((x) => String(x.id) === pick.value);
       also.checked = false;
-      info.replaceChildren(...(c ? [
+      info.replaceChildren(...(c?.behalten ? [h('p', { class: 'small' }, `${c.name} lässt sich nicht löschen: Darin liegen Arbeiten von ${many(c.behalten, 'Schüler', 'Schülern')}, die auch in einer anderen Klasse sind. Sie behalten alles aus früheren Klassen. Löschen geht erst, wenn ihre Konten gelöscht sind.`)] : c ? [
         h('p', { class: 'small' }, `Alle Blätter, Punkte und Seiten in ${c.name} werden gelöscht. Vorher bei Bedarf alle Lernportfolios als ZIP sichern.`),
         c.pruefungen ? h('p', { class: 'error small' }, `Darin ${c.pruefungen === 1 ? 'ist noch 1 Prüfungsabgabe' : `sind noch ${c.pruefungen} Prüfungsabgaben`}. Sie stehen nicht in dieser ZIP. Bitte im Reiter „Prüfungen“ sichern.`) : '',
         c.nurHier ? h('label', { class: 'chk' }, also, ` auch die ${many(c.nurHier, 'Konto', 'Konten')} löschen, die in keiner anderen Klasse sind`) : '',

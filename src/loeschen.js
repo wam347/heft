@@ -65,7 +65,7 @@ function benutzt() {
   return out;
 }
 function dateiWeg(name) {
-  for (const base of [cfg.DATA_DIR, path.join(cfg.BACKUP_DIR, 'dateien')]) for (const dir of ['bilder', 'audio']) fs.rmSync(path.join(base, dir, name), { force: true });
+  for (const base of [cfg.DATA_DIR, path.join(cfg.BACKUP_DIR, 'dateien')]) for (const dir of ['bilder', 'audio']) for (const x of ['', '.gpg']) fs.rmSync(path.join(base, dir, name + x), { force: true });
   db.prepare('DELETE FROM image_text WHERE id = ?').run(name);
   db.prepare('DELETE FROM datei_reste WHERE name = ?').run(name);
 }
@@ -76,7 +76,7 @@ function resteAufraeumen() {
   for (const base of [cfg.DATA_DIR, path.join(cfg.BACKUP_DIR, 'dateien')]) {
     for (const dir of ['bilder', 'audio']) {
       let names = [];
-      try { names = fs.readdirSync(path.join(base, dir)); } catch {}
+      try { names = fs.readdirSync(path.join(base, dir)).map((n) => n.replace(/\.gpg$/, '')); } catch {}
       for (const n of names) if (n.match(DATEI)?.[0] === n && !used.has(n)) da.add(n);
     }
   }
@@ -240,6 +240,15 @@ function register(api, auth) {
       `SELECT u.id FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.class_id = ? AND m.role = 'student' AND u.role = 'student'
        AND NOT EXISTS (SELECT 1 FROM memberships o WHERE o.user_id = u.id AND o.class_id != m.class_id)`
     ).pluck().all(classId);
+  // Schüler, die auch in einer anderen Klasse sind (Aufstieg, Klassenwechsel) und hier noch Arbeiten haben: Die bleiben erhalten
+  const behalten = (classId) =>
+    db.prepare(
+      `SELECT COUNT(*) FROM users u WHERE u.role = 'student' AND EXISTS (SELECT 1 FROM memberships o WHERE o.user_id = u.id AND o.class_id != @c) AND (
+         EXISTS (SELECT 1 FROM copies k JOIN sheets s ON s.id = k.sheet_id WHERE k.student_id = u.id AND s.class_id = @c AND ${require('./themen').workedSql('k')})
+         OR EXISTS (SELECT 1 FROM boards b WHERE b.owner_id = u.id AND (b.class_id = @c OR b.version_id IN (SELECT v.id FROM versions v JOIN sheets s ON s.id = v.sheet_id WHERE s.class_id = @c)))
+         OR EXISTS (SELECT 1 FROM job_members m JOIN jobs j ON j.id = m.job_id WHERE m.user_id = u.id AND j.class_id = @c)
+         OR EXISTS (SELECT 1 FROM decks d WHERE d.user_id = u.id AND d.class_id = @c AND NOT EXISTS (SELECT 1 FROM decks n WHERE n.user_id = u.id AND n.class_id != @c AND n.title = d.title)))`
+    ).pluck().get({ c: classId });
   const schutz = (req, u) =>
     u.id === req.user.id ? 'Das eigene Konto lässt sich nicht löschen.' : u.username.toLowerCase() === cfg.ADMIN_USER.toLowerCase() ? 'Das Admin-Konto ist der Notfallzugang und bleibt.' : null;
 
@@ -254,7 +263,7 @@ function register(api, auth) {
           (SELECT COUNT(*) FROM copies k JOIN sheets s ON s.id = k.sheet_id JOIN sections x ON x.id = s.section_id WHERE s.class_id = classes.id AND x.area = 'pruefung' AND k.status IN ('abgegeben', 'korrigiert')) AS pruefungen FROM classes ORDER BY archived DESC, name COLLATE NOCASE`)
         .all()
         .filter((c) => !staff.isStaffName(c.name))
-        .map((c) => ({ ...c, archived: !!c.archived, nurHier: nurHier(c.id).length })),
+        .map((c) => ({ ...c, archived: !!c.archived, nurHier: nurHier(c.id).length, behalten: behalten(c.id) })),
       lldap: { an: !!cfg.LLDAP_URL, ...abgleich.stand },
     });
   });
@@ -304,6 +313,7 @@ function register(api, auth) {
     if (staff.isStaffName(c.name)) return bad(res, 409, 'Die Lehrerklasse bleibt.');
     if (String(req.body?.bestaetigung || '').trim().toLowerCase() !== c.name.toLowerCase()) return bad(res, 400, 'Der Name der Klasse stimmt nicht überein.');
     if (c.exam_sheet_id) return bad(res, 409, 'In der Klasse läuft gerade eine Prüfung.');
+    if (behalten(c.id)) return bad(res, 409, 'In dieser Klasse liegen noch Arbeiten von Schülern, die in einer anderen Klasse weitermachen. Sie bleiben erhalten.');
     const r = loeschen({ klassen: [c.id], konten: req.body?.konten === true ? nurHier(c.id) : [] });
     protokoll.merken(req.user, 'loeschen', `Klasse ${c.name} gelöscht${r.konten ? `, dazu ${r.konten} Konten` : ''}`);
     res.json({ ok: true, ...r });

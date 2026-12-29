@@ -75,6 +75,7 @@ function register(api) {
         newId = db.prepare('INSERT INTO classes (name, school_year, beruf, department_id) VALUES (?, ?, ?, ?)').run(newName, year || nextYear(cls.school_year), cls.beruf || null, cls.department_id).lastInsertRowid;
         db.prepare('INSERT INTO memberships (user_id, class_id, role, leader) SELECT user_id, ?, role, leader FROM memberships WHERE class_id = ?').run(newId, cls.id);
         db.prepare('INSERT INTO teacher_subjects (user_id, class_id, fach) SELECT user_id, ?, fach FROM teacher_subjects WHERE class_id = ?').run(newId, cls.id);
+        db.prepare('INSERT INTO time_extra (class_id, user_id, percent, minutes) SELECT ?, user_id, percent, minutes FROM time_extra WHERE class_id = ?').run(newId, cls.id);
         // Vokabelbuch (gemeinsam und persönlich) und eigene Lernkarten-Stapel samt Lernstand ziehen mit um
         db.prepare(`INSERT INTO vocab (class_id, owner_id, term, meaning, en, uk, tr, other, folder, created_by, updated_by, created_at, updated_at)
                     SELECT ?, owner_id, term, meaning, en, uk, tr, other, folder, created_by, updated_by, created_at, updated_at FROM vocab WHERE class_id = ?`).run(newId, cls.id);
@@ -108,7 +109,6 @@ function register(api) {
     const zip = new JSZip();
     const safe = (s) => String(s).replace(/[\\/:*?"<>|]+/g, '-').trim();
     const studs = db.prepare("SELECT u.id, u.display_name name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.class_id = ? AND m.role = 'student' ORDER BY u.display_name").all(cls.id);
-    require('./protokoll').merken(req.user, 'download', `Alle Lernportfolios als ZIP, ${cls.name} (${studs.length})`);
     for (const s of studs) zip.file(`Lernportfolio ${safe(s.name)} ${safe(cls.name)}.pdf`, await exportHeft(s.id, cls.id));
     const buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' });
     const name = `Lernportfolios ${safe(cls.name)}.zip`;

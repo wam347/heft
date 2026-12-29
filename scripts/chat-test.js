@@ -1,4 +1,4 @@
-// Gruppen-Chat der Aufträge: Wer liest, schreibt und löscht? Löschfrist, Prüfung, Sicherung ohne Chats.
+// Gruppen-Chat der Aufträge: Wer liest, schreibt und löscht? Prüfung, nichts wird gespeichert.
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -91,9 +91,9 @@ const login = async (u) => { const c = client(); assert.equal((await c('/login',
   assert.equal(v.code, 200);
   assert.deepEqual(v.messages.map((x) => [x.name, x.text]), [['Olena Test', 'Ich prüfe das Kabel. Привіт <b>']]);
   v = await mehmet(C);
-  assert.deepEqual([v.unread, v.canWrite, v.teacher, v.days], [1, true, false, 30]);
+  assert.deepEqual([v.unread, v.canWrite, v.teacher, v.stunden], [1, true, false, 12]);
   assert.equal((await olena(C)).unread, 0, 'eigene zählen nicht');
-  await mehmet(`${C}/gelesen`, { id: 999999 });
+  await mehmet(`${C}/gelesen`, { id: 9e15 });
   await olena(C, { text: 'Fertig' });
   assert.equal((await mehmet(C)).unread, 1, 'nur bis zur letzten vorhandenen Nachricht gelesen');
   assert.equal((await olena(C, { text: '   ' })).code, 400);
@@ -137,35 +137,32 @@ const login = async (u) => { const c = client(); assert.equal((await c('/login',
   assert.equal((await olena(C, { text: 'Lösung?' })).code, 403);
   await luigi(`/exams/${exam.id}/collect`, {});
   assert.equal((await olena(C)).code, 200);
-  await peach(`/auftraege/${job.id}/fertig`, { done: true });
-  assert.equal((await olena(C)).canWrite, false);
-  assert.equal((await olena(C, { text: 'noch was' })).code, 409);
-  step('Kein Chat allein, Bremse bei vielen Nachrichten, gesperrt in der Prüfung, nach dem Abschluss nur lesen');
+  assert.ok((await olena(C)).messages.length > 10);
+  step('Kein Chat allein, Bremse bei vielen Nachrichten, gesperrt in der Prüfung');
 
-  // ---------- Sicherung und Löschfrist ----------
+  // ---------- Nichts wird gespeichert ----------
   assert.ok((await admin('/backup/run', {})).ok);
   const dir = path.join(tmp, 'sicherung', 'db');
-  const raw = require('zlib').gunzipSync(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('.gz')))));
-  assert.ok(!raw.includes('Nr 7'), 'Text auch nicht in freien Seiten');
-  fs.writeFileSync(path.join(tmp, 'x.sqlite'), raw);
-  const b = new Database(path.join(tmp, 'x.sqlite'));
-  assert.equal(b.prepare('SELECT COUNT(*) n FROM job_chat').get().n, 0);
-  assert.ok(b.prepare('SELECT COUNT(*) n FROM jobs').get().n === 1 && b.pragma('integrity_check', { simple: true }) === 'ok');
-  b.close();
+  assert.ok(!require('zlib').gunzipSync(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('.gz'))))).includes('Nr 7'));
+  const platte = () => fs.readdirSync(DATA).filter((f) => f.startsWith('heft.sqlite')).some((f) => fs.readFileSync(path.join(DATA, f)).includes('Nr 7'));
+  assert.ok(!platte(), 'Text steht nicht in der Datenbank');
+  await peach(`/auftraege/${job.id}/fertig`, { done: true });
+  v = await olena(C);
+  assert.deepEqual([v.canWrite, v.messages.length], [false, 0]);
+  assert.equal((await olena(C, { text: 'noch was' })).code, 409);
+  await peach(`/auftraege/${job.id}/fertig`, { done: false });
+  assert.equal((await olena(C, { text: 'Nr 7' })).code, 200);
   await stop();
+  // Alte Datenbank mit gespeicherten Nachrichten
   const db = new Database(path.join(DATA, 'heft.sqlite'));
-  db.prepare("UPDATE job_chat SET at = datetime('now', '-31 days') WHERE text = 'Nr 3'").run();
-  db.prepare("UPDATE job_chat SET at = datetime('now', '-29 days') WHERE text = 'Nr 4'").run();
+  db.exec("CREATE TABLE job_chat (id INTEGER PRIMARY KEY, text TEXT); INSERT INTO job_chat (text) VALUES ('Nr 7 von früher')");
   db.close();
   await start();
-  const texts = (await olena(C)).messages.map((x) => x.text);
-  assert.ok(!texts.includes('Nr 3') && texts.includes('Nr 4'));
+  assert.equal((await olena(C)).messages.length, 0, 'nach dem Neustart leer');
   assert.equal((await peach(`/auftraege/${job.id}`, null, 'DELETE')).code, 200);
   await stop();
-  const e = new Database(path.join(DATA, 'heft.sqlite'), { readonly: true });
-  assert.equal(e.prepare('SELECT COUNT(*) n FROM job_chat').get().n, 0);
-  e.close();
-  step('Sicherung ohne Chats, nach 30 Tagen gelöscht, mit dem Auftrag sofort');
+  assert.ok(!platte(), 'alte Nachrichten überschrieben');
+  step('Nachrichten nur im Speicher: weg nach Abschluss und Neustart, alte Nachrichten entfernt');
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('Chat-Tests bestanden.');
 })().catch((e) => {

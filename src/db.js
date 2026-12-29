@@ -201,6 +201,19 @@ CREATE TABLE IF NOT EXISTS board_items (
 );
 CREATE INDEX IF NOT EXISTS board_items_rev ON board_items (board_id, rev);
 `);
+// Nach einem Klassenwechsel: Was in der bisherigen Klasse bleibt, liest der Schüler dort weiter (siehe wechsel.js)
+db.exec(`
+CREATE TABLE IF NOT EXISTS fruehere_klassen (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  seit TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (user_id, class_id)
+);
+-- Wieder Mitglied: dann ist es keine frühere Klasse mehr
+CREATE TRIGGER IF NOT EXISTS fruehere_klasse_zurueck AFTER INSERT ON memberships BEGIN
+  DELETE FROM fruehere_klassen WHERE user_id = NEW.user_id AND class_id = NEW.class_id;
+END;
+`);
 addColumn('classes', 'sharing_locked', 'INTEGER NOT NULL DEFAULT 0');
 // Schuljahreswechsel: alte Klassen bleiben als Archiv (nur lesen)
 addColumn('classes', 'archived', 'INTEGER NOT NULL DEFAULT 0');

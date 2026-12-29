@@ -342,6 +342,8 @@ function groupAccess(user, groupId) {
   const job = getJob(group.job_id);
   const member = !!db.prepare('SELECT 1 FROM job_members WHERE group_id = ? AND user_id = ?').get(group.id, user.id) && auth.memberOfClass(user, job.class_id);
   const teacher = !member && rollen.mayFolder(user, job.class_id, job.folder);
+  // Nach einem Klassenwechsel: die eigene Doku weiter lesen
+  if (!member && !teacher && auth.warInKlasse(user, job.class_id) && db.prepare('SELECT 1 FROM job_members WHERE group_id = ? AND user_id = ?').get(group.id, user.id)) return { group, job, member: false, teacher: false };
   if (!member && !teacher) return {};
   return { group, job, member, teacher };
 }
@@ -493,7 +495,7 @@ function register(api) {
   // ---------- Aufträge einer Klasse ----------
   api.get('/classes/:id/auftraege', auth.requireUser, (req, res) => {
     const id = Number(req.params.id);
-    if (!auth.memberOfClass(req.user, id)) return bad(res, 403, 'Kein Zugriff.');
+    if (!auth.memberOfClass(req.user, id) && !auth.warInKlasse(req.user, id)) return bad(res, 403, 'Kein Zugriff.');
     if (auth.teachesClass(req.user, id)) {
       const act = activeJob(id);
       const mine = (x) => rollen.mayFolder(req.user, id, x.folder);
@@ -578,6 +580,7 @@ function register(api) {
     const other = activeJob(job.class_id);
     if (!done && other && other.id !== job.id) return bad(res, 409, 'Es läuft schon ein anderer Auftrag. Bitte zuerst abschließen.');
     db.prepare('UPDATE jobs SET done = ? WHERE id = ?').run(done ? 1 : 0, job.id);
+    if (done) chat.removeJob(job.id); // Nachrichten werden nicht aufgehoben
     if (done && !job.done) classroom.setTimer(job.class_id, 0);
     else classroom.changed(job.class_id);
     groupChanged(job);

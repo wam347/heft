@@ -10,7 +10,7 @@ const TEXT = [
     'Punkte, Korrekturen und Rückmeldungen von Lehrkräften, auch Sprachnachrichten.',
     'Wann du ein Blatt begonnen, geändert und abgegeben hast.',
     'Deine Lernkarten, Vokabeln, Aufgaben, Termine und Fragen.',
-    'Nachrichten im Gruppen-Chat und wer bei einem Auftrag da war.',
+    'Bei Aufträgen: deine Gruppe, eure Doku und wer da war.',
     'Falls du bei Prüfungen mehr Zeit bekommst: wie viel mehr.',
   ]],
   ['Wofür braucht die Schule das?', [
@@ -24,7 +24,7 @@ const TEXT = [
     'Die Lehrkräfte deiner Fächer. Klassenleitung, Fachbereichsleitung und Admin sehen alle Fächer.',
     'Klassenleitung, Fachbereichsleitung und Admin können auch eigene Seiten sehen, die du nicht geteilt hast.',
     'Lehrkräfte sehen live, welches Blatt und welche Seite du gerade offen hast.',
-    'Lehrkräfte können den Gruppen-Chat lesen.',
+    'Lehrkräfte können im Gruppen-Chat mitlesen, solange die Nachrichten da sind.',
     'Den Zeitzuschlag bei Prüfungen sehen alle Lehrkräfte deiner Klasse.',
     'Deine Mitschüler sehen nur, was du teilst oder was ihr zusammen macht.',
     'Umfragen sind anonym. JBS speichert nur, wie oft eine Antwort gewählt wurde.',
@@ -39,7 +39,8 @@ const TEXT = [
   ['Wie lange bleiben die Daten?', [
     'Verlässt du die Schule, löscht die Schule dein Konto nach 30 Tagen. Verlässt du sie im Sommer, kann es bis Anfang Oktober dauern.',
     'Prüfungen sichert die Lehrkraft als PDF und löscht sie dann in JBS. Leistungsnachweise muss die Schule zwei Jahre aufheben.',
-    'Chat-Nachrichten werden nach 30 Tagen gelöscht.',
+    'Kommst du in eine andere Klasse oder ins nächste Schuljahr, behältst du deine Sachen aus der alten Klasse.',
+    'Nachrichten im Gruppen-Chat werden nicht gespeichert. Sie verschwinden, wenn der Auftrag fertig ist, spätestens nach 12 Stunden.',
     'In Sicherungskopien bleiben gelöschte Daten noch rund sechs Monate.',
     'Auf deinem Gerät liegen Kopien, damit du offline arbeiten kannst. Meldest du dich ab, löscht JBS die Kopien. Nur was noch nicht übertragen ist, bleibt bis zur nächsten Anmeldung.',
   ]],
@@ -52,7 +53,7 @@ const TEXT = [
   ]],
   ['Für Lehrkräfte', [
     'JBS speichert deinen Namen, deine Klassen und Fächer, deine Korrekturen und Rückmeldungen.',
-    'Ein Protokoll hält fest, wer Daten löscht oder herunterlädt, Sicherungen benutzt, Passwörter zurücksetzt oder Rechte ändert. Nur Admins sehen es. Einträge werden nach 90 Tagen gelöscht.',
+    'Ein Protokoll hält fest, wer Daten löscht, Sicherungen einspielt, Passwörter zurücksetzt oder Rechte ändert. Nur Admins sehen es. Einträge werden nach 90 Tagen gelöscht.',
   ]],
 ];
 

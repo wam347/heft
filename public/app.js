@@ -7,6 +7,7 @@ import { vocabView, stopVocab } from './vocab-ui.js';
 import { viewLive } from './live-ui.js';
 import { deleteCard } from './loeschen-ui.js';
 import { teilPanel } from './teil-ui.js';
+import { mitPasswort, passwortBereich } from './sicherung-ui.js';
 import { protocolCard } from './protokoll-ui.js';
 import { privacyView } from './datenschutz-ui.js';
 import { weatherBox } from './weather.js';
@@ -737,9 +738,8 @@ async function viewHome() {
       h('h1', {}, `${hello}, ${first}`),
       h('div', { class: 'sub' }, `${['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'][now.getDay()]}, ${now.getDate()}. ${MONAT[now.getMonth()]} · `,
         d.classes.filter((c) => !c.staff).map((c) => c.name).join(', ') || 'noch keine Klasse'),
-      h('div', { class: 'actions' }, actions, offlineInfo),
-      searchForm()),
-    h('div', { class: 'hero-side' }, weatherBox(h)));
+      h('div', { class: 'actions' }, actions, offlineInfo)),
+    h('div', { class: 'hero-side' }, weatherBox(h), searchForm()));
 
   // Klassen
   const classBox = box('▤', isTeacher ? 'Meine Klassen' : 'Meine Lernportfolios', {
@@ -1077,7 +1077,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
   const cls = nb.class;
   crumbs({ label: cls.name, href: `#/klasse/${cls.id}` });
   const head = [h('h1', {}, cls.name, cls.schoolYear ? h('span', { class: 'muted', style: 'font-weight:400' }, ` · ${cls.schoolYear}`) : null), classTabs(cls, tab, nb.teacher)];
-  if (cls.archived) head.push(h('div', { class: 'banner info', style: 'margin-bottom:1rem;border-radius:6px' }, '📦 Archiv – dieses Lernportfolio ist aus einem früheren Schuljahr und nur noch zum Lesen.'));
+  if (cls.archived) head.push(h('div', { class: 'banner info', style: 'margin-bottom:1rem;border-radius:6px' }, cls.frueher ? '📦 Deine frühere Klasse. Was du hier gemacht hast, bleibt dir zum Lesen. Alles andere ist in deine neue Klasse mitgekommen.' : '📦 Archiv – dieses Lernportfolio ist aus einem früheren Schuljahr und nur noch zum Lesen.'));
 
   if (tab === 'status' && nb.teacher) return $app.replaceChildren(...head, await matrixView(cls, sub));
   // Alte Adresse …/material führt ebenfalls hierher
@@ -1698,6 +1698,32 @@ async function membersView(cls) {
     const mi = h('input', { type: 'number', min: 0, max: 240, value: x.minutes || '', placeholder: '0', style: 'width:4rem', 'aria-label': `Zeitzuschlag in Minuten für ${u.displayName}`, onchange: save });
     return h('td', { class: 'nowrap', title: 'Nachteilsausgleich bei Prüfungen: Prozent der Bearbeitungszeit und/oder feste Minuten' }, '+', pc, ' % ', '+', mi, ' min');
   };
+  let wechselKlassen = [];
+  try { if (!cls.archived) wechselKlassen = (await api(`/classes/${cls.id}/wechsel`)).klassen; } catch {}
+  const wechselDialog = (u) => {
+    const wahl = h('select', { required: '' }, h('option', { value: '' }, 'Klasse auswählen …'), wechselKlassen.map((c) => h('option', { value: c.id }, c.name)));
+    const d = h('dialog', { class: 'vdlg' }, h('form', { onsubmit: async (e) => {
+      e.preventDefault();
+      const ziel = wahl.selectedOptions[0].textContent;
+      try {
+        const r = await api(`/classes/${cls.id}/wechsel`, { body: { userId: u.id, nach: Number(wahl.value) } });
+        d.close();
+        const blatt = (n) => (n === 1 ? '1 bearbeitetes Blatt' : `${n} bearbeitete Blätter`);
+        result.replaceChildren(h('div', { class: 'banner info' }, `${u.displayName} ist jetzt in ${ziel}. ${blatt(r.mit)} mitgenommen.`,
+          r.dort ? ` ${blatt(r.dort)} gibt es in ${ziel} nicht, zum Beispiel Prüfungen: Das bleibt in ${cls.name} lesbar.` : '',
+          r.doppelt ? ` ${blatt(r.doppelt)} war in beiden Klassen bearbeitet: Beide Stände bleiben erhalten.` : '',
+          u.ldap ? ` Ändere auch die Gruppe in LLDAP auf ${ziel}.` : ''));
+        refreshList();
+      } catch (x) { toast(x.message, true); }
+    } },
+    h('h3', {}, `${u.displayName}: Klasse wechseln`),
+    h('p', { class: 'small' }, 'Bearbeitete Blätter, eigene Seiten, Lernkarten, Vokabeln und Zeitzuschlag kommen mit. Prüfungen und Aufträge bleiben hier und sind für den Schüler weiter lesbar. Es wird nichts gelöscht.'),
+    h('label', {}, 'Neue Klasse', wahl),
+    h('div', { class: 'row', style: 'margin-top:.9rem;justify-content:flex-end' }, h('button', { type: 'button', onclick: () => d.close() }, 'Abbrechen'), h('button', { class: 'primary' }, 'Wechseln'))));
+    d.addEventListener('close', () => d.remove());
+    document.body.append(d);
+    d.showModal();
+  };
   function renderList(rows) {
     listBox.replaceChildren(h('table', { class: 'list' },
       h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Benutzername'), h('th', { title: 'Nachteilsausgleich: gilt bei Prüfungen mit Timer' }, 'Zeitzuschlag'), h('th', {}, '')),
@@ -1710,8 +1736,10 @@ async function membersView(cls) {
             result.replaceChildren(credTable([r]));
           } }, 'Passwort zurücksetzen') : null,
           ' ',
+          wechselKlassen.length ? h('button', { title: 'In eine andere Klasse, mit dem bisherigen Stand', onclick: () => wechselDialog(u) }, 'Klasse wechseln …') : null,
+          ' ',
           u.id !== me.id ? h('button', { class: 'danger', onclick: async () => {
-            if (!confirm(`${u.displayName} aus der Klasse entfernen? Das Lernportfolio bleibt gespeichert.`)) return;
+            if (!confirm(`${u.displayName} aus der Klasse entfernen?\n\nDas ist für Schüler, die die Schule verlassen: Ohne Klasse beginnt die Löschfrist. Für eine andere Klasse nimm „Klasse wechseln …“, dann kommt der Stand mit.`)) return;
             await api(`/classes/${cls.id}/members/${u.id}`, { method: 'DELETE' });
             refreshList();
           } }, 'Entfernen') : null)
@@ -2011,9 +2039,7 @@ function backupCard() {
     einzeln.replaceChildren(h('div', { class: 'banner info' }, `Öffne „${name}“ …`));
     card.scrollIntoView({ block: 'start', behavior: 'smooth' });
     try {
-      const r = await send();
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || `Fehler ${r.status}`);
+      const j = await mitPasswort(h, send);
       einzeln.replaceChildren(teilPanel({ h, api, toast, sicherung: { ...j, name }, onDone: () => load(), onClose: () => einzeln.replaceChildren() }));
     } catch (x) { einzeln.replaceChildren(h('div', { class: 'banner error' }, `Öffnen fehlgeschlagen: ${x.message}`)); }
   };
@@ -2029,19 +2055,20 @@ function backupCard() {
       h('p', { class: l?.ok ? 'small' : 'error' }, !l ? 'Noch keine Sicherung.' : l.ok
         ? `✓ Letzte Sicherung ${fmt(l.at.replace('T', ' ').slice(0, 19))} (${l.reason}) · Datenbank ${size(l.dbBytes)} · ${l.files} Dateien, davon ${l.copied} neu`
         : `✗ Letzte Sicherung fehlgeschlagen: ${l.error}`),
+      passwortBereich({ h, api, toast, fmt, seit: st.passwort, onDone: load }),
       h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.4rem' },
         h('a', { class: 'btn primary', href: '/api/backup/komplett.tar.gz', title: 'Datenbank und alle Dateien (PDFs, Bilder, Downloads, Sprachnachrichten) als eine Datei' }, '⬇ Sicherung des gesamten Lernportfolios'),
         h('label', { class: 'btn', style: 'margin:0', title: 'Eine heruntergeladene Sicherung (.tar.gz) oder eine Datenbank-Sicherung (.sqlite.gz) zurückholen' }, '⬆ Alles einspielen …',
-          h('input', { type: 'file', accept: '.gz,.tgz,.sqlite', hidden: '', onchange: (e) => {
+          h('input', { type: 'file', accept: '.gz,.tgz,.sqlite,.gpg', hidden: '', onchange: (e) => {
             const file = e.target.files[0];
             e.target.value = '';
-            if (file) restore(file.name, () => fetch(url('/api/backup/einspielen'), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file, credentials: 'same-origin' }));
+            if (file) restore(file.name, (k) => fetch(url('/api/backup/einspielen'), { method: 'POST', headers: { 'content-type': 'application/octet-stream', ...k }, body: file, credentials: 'same-origin' }));
           } })),
         h('label', { class: 'btn', style: 'margin:0', title: 'Nur ein Konto oder eine Klasse aus einer heruntergeladenen Sicherung zurückholen' }, '⬆ Konto oder Klasse einspielen …',
-          h('input', { type: 'file', accept: '.gz,.tgz,.sqlite', hidden: '', onchange: (e) => {
+          h('input', { type: 'file', accept: '.gz,.tgz,.sqlite,.gpg', hidden: '', onchange: (e) => {
             const file = e.target.files[0];
             e.target.value = '';
-            if (file) auswahl(file.name, () => fetch('/api/backup/auswahl', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file, credentials: 'same-origin' }));
+            if (file) auswahl(file.name, (k) => fetch('/api/backup/auswahl', { method: 'POST', headers: { 'content-type': 'application/octet-stream', ...k }, body: file, credentials: 'same-origin' }));
           } })),
         h('button', { disabled: st.running, onclick: async (e) => {
           e.target.disabled = true;
@@ -2054,10 +2081,10 @@ function backupCard() {
       h('h3', { style: 'margin:1rem 0 .3rem;font-size:1rem' }, 'Sicherung der Datenbank ', h('span', { class: 'muted small' }, `(${st.list.length})`)),
       h('p', { class: 'muted small' }, 'Enthält alle Einträge der Schüler, Korrekturen, Punkte, Konten und Klassen, aber keine Dateien. Die liegen einmal im Sicherungsordner auf dem Server.'),
       st.list.length ? h('ul', { class: 'rows' }, st.list.map((f) => h('li', {},
-        h('div', { class: 'main' }, f.file, h('div', { class: 'meta' }, size(f.bytes) + ({ 'von-hand': ' · von Hand', 'vor-einspielen': ' · vor dem Einspielen' }[f.art] || ''))),
+        h('div', { class: 'main' }, f.geheim ? '🔒 ' : '', f.file, h('div', { class: 'meta' }, size(f.bytes) + ({ 'von-hand': ' · von Hand', 'vor-einspielen': ' · vor dem Einspielen' }[f.art] || ''))),
         h('a', { class: 'btn', href: `/api/backup/download/${f.file}`, title: 'Herunterladen' }, '⤓'),
-        h('button', { title: 'Nur ein Konto oder eine Klasse zurückholen', onclick: () => auswahl(f.file, () => fetch(`/api/backup/auswahl/${f.file}`, { method: 'POST', credentials: 'same-origin' })) }, 'Einzeln …'),
-        h('button', { title: 'Diesen Stand für alle zurückholen', onclick: () => restore(f.file, () => fetch(url(`/api/backup/einspielen/${f.file}`), { method: 'POST', credentials: 'same-origin' })) }, '↺ Alles')))) : h('p', { class: 'muted small' }, 'Noch keine.'),
+        h('button', { title: 'Nur ein Konto oder eine Klasse zurückholen', onclick: () => auswahl(f.file, (k) => fetch(`/api/backup/auswahl/${f.file}`, { method: 'POST', headers: k, credentials: 'same-origin' })) }, 'Einzeln …'),
+        h('button', { title: 'Diesen Stand für alle zurückholen', onclick: () => restore(f.file, (k) => fetch(url(`/api/backup/einspielen/${f.file}`), { method: 'POST', headers: k, credentials: 'same-origin' })) }, '↺ Alles')))) : h('p', { class: 'muted small' }, 'Noch keine.'),
       h('label', { class: 'chk small wrap' }, back, ' Bei „Alles“ auch endgültig gelöschte Konten und Klassen zurückholen (nur nach einem Versehen; ihre Bilder und Sprachnachrichten sind nur in einer heruntergeladenen Sicherung noch dabei)'),
       h('p', { class: 'muted small' }, '„Alles“ ersetzt den Stand aller Klassen: Der jetzige Stand wird gesichert, dann startet der Server neu (ca. 10 Sekunden). Alle müssen sich danach ggf. neu anmelden. „Einzeln …“ holt nur ein Konto oder eine Klasse zurück, ohne Neustart.'));
   };
@@ -2067,9 +2094,7 @@ function backupCard() {
     const box = h('div', { class: 'banner info' }, `Spiele „${name}“ ein …`);
     body.prepend(box);
     try {
-      const r = await send();
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || `Fehler ${r.status}`);
+      const j = await mitPasswort(h, send);
       box.textContent = `Eingespielt (${j.users} Benutzer${j.files ? `, ${j.files} Dateien` : ''}). Server startet neu …`;
       await new Promise((ok) => setTimeout(ok, 2500));
       for (let i = 0; i < 60; i++) {

@@ -54,8 +54,8 @@ export function groupChat(groupId, { h, api, toast, me, startOpen }) {
     badge.classList.toggle('quiet', data.teacher);
     badge.setAttribute('aria-label', data.teacher ? `${n} Nachrichten` : `${n} neue Nachrichten`);
     info.textContent = data.teacher
-      ? `Du liest mit und kannst Nachrichten löschen. Im Chat der Gruppe steht, dass Lehrkräfte mitlesen können. Nachrichten werden nach ${data.days} Tagen gelöscht.`
-      : `Lehrkräfte können mitlesen und Nachrichten löschen. Nachrichten werden nach ${data.days} Tagen gelöscht.`;
+      ? `Du liest mit und kannst Nachrichten löschen. Im Chat der Gruppe steht, dass Lehrkräfte mitlesen können. Nachrichten werden nicht gespeichert: Sie verschwinden mit dem Abschluss des Auftrags, spätestens nach ${data.stunden} Stunden.`
+      : `Lehrkräfte können mitlesen und Nachrichten löschen. Nachrichten werden nicht gespeichert: Sie verschwinden, wenn der Auftrag fertig ist, spätestens nach ${data.stunden} Stunden. Wichtiges gehört in eure Doku.`;
     form.hidden = !data.canWrite;
     closed.hidden = data.canWrite || data.teacher;
     input.maxLength = data.max;

@@ -206,7 +206,8 @@ function distributeSheet(sheetId) {
   let created = 0;
   for (const { user_id } of students) {
     const copy = db.prepare('SELECT * FROM copies WHERE sheet_id = ? AND student_id = ?').get(sheetId, user_id);
-    if (!copy) {
+    if (!copy && require('./wechsel').mitbringen(user_id, sheet)) created++;
+    else if (!copy) {
       const id = db
         .prepare('INSERT INTO copies (sheet_id, student_id, version_id) VALUES (?, ?, ?)')
         .run(sheetId, user_id, sheet.current_version_id).lastInsertRowid;
