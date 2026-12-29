@@ -179,14 +179,29 @@ TAI11/                            ← Ordnername = Klassenname im Heft
     mit derselben Kapitelnummer gehen mit.
   - **Erster Start:** Der bisherige Stand (Klassenordner und `_Verweis.txt`) wird je Klasse einmal als Kreuze übernommen.
     Danach gelten nur noch die Kreuze, auch wenn sich `_Verweis.txt` ändert.
-  - **Neues Blatt** in einem angekreuzten Thema: kommt von selbst. **Neues Thema:** wartet auf ein Kreuz, der Reiter zeigt „neu“.
+  - **Neues Blatt** in einem angekreuzten Thema: kommt von selbst. **Neues Thema:** wartet auf ein Kreuz, der Reiter zeigt „neu“
+    (in Klassenordnern der Klasse und in Fächern, aus denen sie schon etwas hat).
   - **Kreuz entfernt:** Unbearbeitete Blätter verschwinden. Wer schon gearbeitet hat, behält Blatt und Punkte, auch in Excel,
     Lernstand und Statusmatrix. „Endgültig löschen“ betrifft diese Blätter nicht. Kreuz wieder gesetzt: alles ist wieder da.
   - **Anderes Lernfeld:** Abgaben und Punkte wandern mit.
   - **Ordner im Material umbenannt:** Das Kreuz zieht mit, wenn Name oder Kapitelnummer eindeutig passt.
+    Alles andere (anderer oberster Ordner, umbenannte Datei) in `_Umzug.txt` eintragen, siehe unten.
   - **Nächstes Schuljahr:** Eine neue Klasse startet mit den Kreuzen der letzten Klasse gleichen Namens, sonst mit denen einer
     Parallelklasse. „Kreuze übernehmen von …“ holt sie jederzeit aus einer anderen Klasse.
   - Prüfungen und die Lehrerklasse stehen nicht in der Tabelle, dort bleibt alles wie bisher.
+- **Nach Fächern ordnen:** Mit den Kreuzen braucht das Material keine Klassenordner mehr. Aufbau `Unterricht/<Fach>/<Thema>/…`,
+  zum Beispiel `Unterricht/Netzwerktechnik/3.4 Strukturen/3.4.1 AB Topologie.pptx`. Klassenordner bleiben für `Prüfungen`.
+- **`_Zusatz`** in einem Themenordner ist für Lernkarten, Wortspeicher und Aufträge. Die Dateien zählen, als lägen sie direkt im Thema.
+- **Umziehen und umbenennen ohne Verlust:** Ganz oben im Material liegt `_Umzug.txt`, eine Zeile je Ordner oder Datei:
+
+  ```
+  # alter Pfad -> neuer Pfad
+  IT10/LF3 IT-Systeme/3.4 Netzwerkstrukturen und -komponenten -> Unterricht/Netzwerktechnik/3.4 Strukturen
+  ```
+
+  - Zusammen mit dem Umzug hochladen. Kreuze, Abgaben, Punkte und eigene Vokabeln ziehen beim nächsten Abgleich mit, auch wenn die Zeile erst später dazukommt.
+  - Die Zeilen gelten von oben nach unten. Neue Umzüge unten anhängen, alte Zeilen stehen lassen (Klassen übernehmen Kreuze aus dem Vorjahr).
+  - Eine Zeile wirkt nur, wenn es am alten Ort nichts mehr gibt und am neuen Ort etwas liegt.
 - **Verweis statt Kopie** (nur noch für den ersten Stand einer Klasse und für die Lehrerklasse, sonst gelten die Kreuze): Gleiche Inhalte für zwei Klassen liegen nur einmal im Material. In der anderen Klasse liegt
   im Lernfeld-Ordner nur eine Textdatei `_Verweis.txt`, zum Beispiel in `TAI11/LF4 Computersysteme`:
 
@@ -209,7 +224,7 @@ TAI11/                            ← Ordnername = Klassenname im Heft
   - **Kopien durch einen Verweis ersetzen:** Das Heft erkennt ein Blatt an Klasse, Ordner und Dateiname. Bleiben diese gleich,
     bleiben Abgaben und Punkte erhalten. Zuerst muss diese Heft-Fassung auf dem Server laufen.
 - **Nicht ins Lernportfolio:** Ordner und Dateien, deren Name mit `_` beginnt, werden übergangen – auf jeder Ebene
-  (z. B. `_Vorlagen/`, `_alt/`, `_Entwurf Arbeitsspeicher.pptx`). Ausnahmen: `_Lehrer` ist der Lehrerbereich;
+  (z. B. `_Vorlagen/`, `_alt/`, `_Entwurf Arbeitsspeicher.pptx`). Ausnahmen: `_Lehrer` ist der Lehrerbereich, `_Zusatz` gehört zum Thema;
   eine Lernkarten-Datei mit `_` vorne (z. B. `_2.4.4 Lernkarten Arbeitsspeicher.csv`) wird als Stapel im Reiter
   *Lernkarten* angeboten, steht aber nicht in der Übersicht. War die Datei
   schon im Lernportfolio, wird sie bei den Schülern ausgeblendet; ihre Kopien bleiben erhalten.

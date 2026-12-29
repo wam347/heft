@@ -7,6 +7,7 @@
 //           Ein Eintrag beim Blatt geht vor dem Eintrag beim Thema.
 // Ein Blatt hängt an seiner Quelle (sheets.src). Wechselt es das Lernfeld, wandern Abgaben und Punkte mit.
 // Abgewählte Blätter haben sheets.removed = 2: „Endgültig löschen“ (nur removed = 1) fasst sie nie an.
+const fs = require('fs');
 const path = require('path');
 const db = require('./db');
 const cfg = require('./config');
@@ -268,6 +269,76 @@ function prepare(cls, cat, legacyFor, log) {
   return true;
 }
 
+// ---------- Umzug ----------
+// Quelle in Kreuzen und Blättern ändern: der Ordner oder das Blatt selbst und alles darunter
+function moveSrc(classId, from, to) {
+  for (const table of ['topic_picks', 'topic_known', 'sheets']) {
+    // Gibt es das Ziel schon als Kreuz, gilt das vorhandene
+    db.prepare(`UPDATE OR IGNORE ${table} SET src = ? || substr(src, ?) WHERE class_id = ? AND (src = ? OR substr(src, 1, ?) = ?)`).run(to, from.length + 1, classId, from, from.length + 1, `${from}/`);
+    if (table !== 'sheets') db.prepare(`DELETE FROM ${table} WHERE class_id = ? AND (src = ? OR substr(src, 1, ?) = ?)`).run(classId, from, from.length + 1, `${from}/`);
+  }
+}
+
+// Kapitel heißt anders: Abschnitte, eigene Vokabeln und laufende Aufträge der Klasse behalten ihr Kapitel
+function moveFolder(classId, from, to) {
+  if (from === to) return;
+  for (const { folder } of columnsOf(classId)) {
+    const [a, b] = [`${folder}/${from}`, `${folder}/${to}`];
+    for (const table of ['sections', 'vocab', 'jobs'])
+      db.prepare(`UPDATE OR IGNORE ${table} SET folder = ? || substr(folder, ?) WHERE class_id = ? AND (folder = ? OR substr(folder, 1, ?) = ?)`).run(b, a.length + 1, classId, a, a.length + 1, `${a}/`);
+    db.prepare("UPDATE sections SET sort = folder WHERE class_id = ? AND area != 'eigene' AND (folder = ? OR substr(folder, 1, ?) = ?)").run(classId, b, b.length + 1, `${b}/`);
+  }
+}
+
+// „_Umzug.txt“ ganz oben im Material: je Zeile „alter Pfad -> neuer Pfad“ (Ordner oder Datei).
+// Die Datei bleibt liegen: Sie gilt auch für Klassen, die Kreuze aus dem Vorjahr übernehmen.
+function readMoves(log) {
+  let text;
+  try {
+    text = fs.readFileSync(path.join(cfg.MATERIAL_DIR, '_Umzug.txt'), 'utf8');
+  } catch {
+    return [];
+  }
+  const clean = (s) => verweis.withoutExtra(nfc(s).trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''));
+  const out = [];
+  for (const raw of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const parts = line.split(/\s*(?:->|→)\s*/).map(clean);
+    if (parts.length !== 2 || !parts[0] || !parts[1]) log('warn', `_Umzug.txt: Zeile nicht verstanden: „${line}“ (erlaubt: alter Pfad -> neuer Pfad)`);
+    else if (parts[0] !== parts[1]) out.push(parts);
+  }
+  return out;
+}
+
+// Vor jedem Abgleich, auch für archivierte Klassen. Eine Quelle zieht nur um, wenn es sie am alten Ort nicht mehr
+// und am neuen Ort wirklich gibt. Mehrere Umzüge nacheinander: die Zeilen gelten von oben nach unten.
+function applyMoves(cat, log) {
+  const moves = readMoves(log);
+  if (!moves.length) return;
+  const exists = (src) => cat.topics.has(src) || cat.sources.has(src);
+  const target = (src) => moves.reduce((s, [a, b]) => (s === a ? b : s.startsWith(`${a}/`) ? b + s.slice(a.length) : s), src);
+  const used = db.prepare('SELECT src FROM topic_picks WHERE class_id = ? UNION SELECT src FROM topic_known WHERE class_id = ? UNION SELECT src FROM sheets WHERE class_id = ? AND src IS NOT NULL');
+  for (const cls of db.prepare('SELECT * FROM classes').all()) {
+    let n = 0;
+    db.transaction(() => {
+      for (const { src } of used.all(cls.id, cls.id, cls.id)) {
+        const to = target(src);
+        if (to === src || exists(src) || !exists(to)) continue;
+        // Nur diese Quelle, nicht alles darunter: einzelne Dateien können woanders liegen
+        for (const table of ['topic_picks', 'topic_known', 'sheets']) {
+          db.prepare(`UPDATE OR IGNORE ${table} SET src = ? WHERE class_id = ? AND src = ?`).run(to, cls.id, src);
+          if (table !== 'sheets') db.prepare(`DELETE FROM ${table} WHERE class_id = ? AND src = ?`).run(cls.id, src);
+        }
+        const [a, b] = [src, to].map((s) => s.split('/')[2]);
+        if (!cls.archived && cat.topics.has(to) && a !== '.' && b !== '.') moveFolder(cls.id, a, b);
+        n++;
+      }
+    })();
+    if (n) log('info', `Umzug für ${cls.name}: ${n} Einträge auf die neuen Ordner umgestellt.`);
+  }
+}
+
 // Ordner im Material umbenannt: Kreuz und Blätter mitnehmen, wenn genau ein neues Thema passt
 function followRenames(cls, cat, log) {
   const picks = picksOf(cls.id);
@@ -283,8 +354,8 @@ function followRenames(cls, cat, log) {
     if (hits.length !== 1) continue;
     const to = hits[0].src;
     taken.add(to);
-    for (const table of ['topic_picks', 'topic_known', 'sheets'])
-      db.prepare(`UPDATE ${table} SET src = ? || substr(src, ?) WHERE class_id = ? AND (src = ? OR substr(src, 1, ?) = ?)`).run(to, src.length + 1, cls.id, src, src.length + 1, `${src}/`);
+    moveSrc(cls.id, src, to);
+    moveFolder(cls.id, name, to.split('/')[2]);
     log('info', `Themen für ${cls.name}: „${src}“ heißt jetzt „${to}“.`);
   }
 }
@@ -353,25 +424,34 @@ function diff(cls, cat, picks) {
   return { students, aenderungen: out };
 }
 
-// Eigene neue Themen der Klasse, die noch auf ein Kreuz warten
+// Fächer im Material, die zur Klasse gehören: eigener Klassenordner oder schon ein Kreuz darin
+function ownGroups(cls, cat, picks = picksOf(cls.id)) {
+  const own = ownDirs(cls);
+  const out = new Set();
+  for (const t of cat.topics.values()) if (own.includes(t.dir) || picks.get(t.src) || t.files.some((f) => f.sheet && picks.get(f.src))) out.add(`${t.dir}/${t.lf}`);
+  return out;
+}
+
+// Neue Themen in den Fächern der Klasse, die noch auf ein Kreuz warten
 function waiting(cls) {
   if (!inUse(cls) || !cls.themen) return 0;
-  const own = ownDirs(cls);
+  const cat = catalog();
+  const own = ownGroups(cls, cat);
   const known = new Set(db.prepare('SELECT src FROM topic_known WHERE class_id = ?').all(cls.id).map((r) => r.src));
-  return [...catalog().topics.values()].filter((t) => own.includes(t.dir) && !known.has(t.src)).length;
+  return [...cat.topics.values()].filter((t) => own.has(`${t.dir}/${t.lf}`) && !known.has(t.src)).length;
 }
 
 function view(cls) {
   const cat = catalog();
   if (!cls.archived) db.transaction(() => ensureColumns(cls, ownLfFolders(cls, cat)))();
   const { displayTitle, isDownload } = require('./sync');
-  const own = ownDirs(cls);
   const picks = picksOf(cls.id);
+  const own = ownGroups(cls, cat, picks);
   const known = new Set(db.prepare('SELECT src FROM topic_known WHERE class_id = ?').all(cls.id).map((r) => r.src));
   const groups = new Map();
   for (const t of cat.topics.values()) {
     const key = `${t.dir}/${t.lf}`;
-    if (!groups.has(key)) groups.set(key, { key, dir: t.dir, own: own.includes(t.dir), title: displayTitle(t.lf), sort: t.lf, topics: [] });
+    if (!groups.has(key)) groups.set(key, { key, dir: t.dir, own: own.has(key), title: displayTitle(t.lf), sort: t.lf, topics: [] });
     groups.get(key).topics.push({
       src: t.src,
       title: t.name ? displayTitle(t.name) : 'Ohne Kapitel',
@@ -498,4 +578,4 @@ function register(api) {
   });
 }
 
-module.exports = { register, catalog, plan, prepare, bindPath, inUse, waiting, fits, workedSql, countsSql };
+module.exports = { register, catalog, plan, prepare, applyMoves, bindPath, inUse, waiting, fits, workedSql, countsSql };

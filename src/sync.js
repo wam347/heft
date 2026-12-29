@@ -3,6 +3,8 @@
 // Ordnerkonvention im Repo:
 //   <Klasse>/<Abschnitt>/<Datei>       z. B. TAI11/01_LF2 Betriebssysteme/03_Dateisysteme.pptx
 //   <Klasse>/_Lehrer/<Datei>           nur für Lehrkräfte sichtbar
+//   <Klasse>/<Abschnitt>/_Zusatz/       Lernkarten, Vokabeln, Aufträge; zählt wie <Klasse>/<Abschnitt>
+//   Unterricht/<Fach>/<Thema>/<Datei>  gleich aufgebaut, für alle Klassen (Kreuze, siehe themen.js); _Umzug.txt: verschobene Ordner
 //   <Klasse>/<Abschnitt>/_Verweis.txt  holt die Dateien eines anderen Ordners dazu (siehe verweis.js)
 // Führende Nummern ("01_", "03 - ") bestimmen die Reihenfolge und werden im Titel ausgeblendet.
 const fs = require('fs');
@@ -119,10 +121,10 @@ async function currentCommit() {
   }
 }
 
-// „_“ vorne = nicht ins Lernportfolio (Ordner und Dateien), außer dem Lehrerbereich „_Lehrer“.
+// „_“ vorne = nicht ins Lernportfolio (Ordner und Dateien), außer dem Lehrerbereich „_Lehrer“ und dem Ordner „_Zusatz“.
 // Ausnahme „_Lernkarten …“: der Stapel kommt in den Reiter Lernkarten, steht aber nicht in der Übersicht.
 const isExtraFile = (name) => jobs.isJobFile(name) || require('./cards').isCardFile(name) || require('./vocab').isVocabFile(name);
-const wantFile = (d) => !d.name.startsWith('_') || (d.isDirectory() ? /^_lehrer/i.test(d.name) : isExtraFile(d.name));
+const wantFile = (d) => !d.name.startsWith('_') || (d.isDirectory() ? /^_lehrer/i.test(d.name) || verweis.isExtraDir(d.name) : isExtraFile(d.name));
 // Steht die Datei als eigenes Blatt (oder Download) in der Übersicht?
 const isSheetFile = (file) => !file.startsWith('_') && !IGNORE_FILES.test(file) && !isSolutionFile(file) && !isExtraFile(file);
 function isDownload(folder, file) {
@@ -435,6 +437,7 @@ async function syncAll() {
     const usedDirs = new Set();
     const classDirs = listDir(cfg.MATERIAL_DIR).filter((d) => d.isDirectory() && !d.name.startsWith('_'));
     const cat = themen.catalog(true);
+    themen.applyMoves(cat, log);
 
     for (const cls of classes) {
       if (themen.inUse(cls) && themen.prepare(cls, cat, legacyEntries, log)) {
@@ -466,7 +469,7 @@ async function syncAll() {
         for (const rel of missing) out.missing.push(`${[d.name, rel].filter(Boolean).join('/')}/`);
         // Eigene Blätter je Klasse: bei Parallelklassen wird die Klasse an den Pfad gehängt
         for (const { folder, file, full } of files)
-          out.entries.push({ folder, file, full, src: path.relative(cfg.MATERIAL_DIR, full).split(path.sep).join('/').normalize('NFC'), relPath: [d.name, folder, file].filter(Boolean).join('/') + (exact ? '' : ` → ${cls.name}`) });
+          out.entries.push({ folder, file, full, src: verweis.withoutExtra(path.relative(cfg.MATERIAL_DIR, full).split(path.sep).join('/').normalize('NFC')), relPath: [d.name, folder, file].filter(Boolean).join('/') + (exact ? '' : ` → ${cls.name}`) });
       }
       return out;
     }
@@ -571,8 +574,12 @@ function verifyWebhook(rawBody, signature) {
 // Datei im Material zu einem Blatt
 function materialFile(src) {
   const dir = src && verweis.findDir(cfg.MATERIAL_DIR, path.posix.dirname(src));
-  const hit = dir && listDir(dir).find((d) => d.isFile() && d.name.normalize('NFC') === path.posix.basename(src));
-  return hit ? path.join(dir, hit.name) : null;
+  if (!dir) return null;
+  for (const at of [dir, ...listDir(dir).filter((d) => d.isDirectory() && verweis.isExtraDir(d.name)).map((d) => path.join(dir, d.name))]) {
+    const hit = listDir(at).find((d) => d.isFile() && d.name.normalize('NFC') === path.posix.basename(src));
+    if (hit) return path.join(at, hit.name);
+  }
+  return null;
 }
 
 // Lösungsblatt zum Drucken (nur Lehrkräfte): PowerPoint/Word im Original mit roten Lösungen,
