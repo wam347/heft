@@ -1,8 +1,7 @@
 // Reiter „Themen“: Tabelle Thema × Fach/Lernfeld zum Ankreuzen, mit Vorschau vor dem Speichern.
 // Noch nicht gespeicherte Kreuze bleiben erhalten, solange die App läuft (z. B. beim Wechsel in einen anderen Reiter).
 const drafts = new Map(); // Klasse → Map(src → Spalten-id | null | 'erben')
-const opened = new Set();
-const closed = new Set();
+const opened = new Set(); // beim Start der App ist alles zugeklappt, Geöffnetes bleibt offen (wie in folds.js)
 const lf = (s) => /^(?:\d+[\s_.-]+)?LF\s*(\d+)/i.exec(s)?.[1];
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -57,11 +56,11 @@ export async function themenView(cls, { h, api, toast }, reload) {
     const rows = [];
     for (const g of data.groups) {
       const chosen = g.topics.filter((t) => cols.some((c) => state(t, c.id)));
+      const fresh = g.topics.filter((t) => t.neu).length;
       const key = `${cls.id}:${g.key}`;
-      const open = opened.has(key) || (!closed.has(key) && (g.own || chosen.length > 0));
-      rows.push(h('tr', { class: 'grp' }, h('th', { colspan: cols.length + 1 }, arrow(open, h('span', {}, g.title, h('small', {}, `liegt in ${g.dir} · ${chosen.length} von ${plural(g.topics.length, 'Thema', 'Themen')} angekreuzt`)), () => {
-        opened.delete(key); closed.delete(key);
-        (open ? closed : opened).add(key);
+      const open = opened.has(key);
+      rows.push(h('tr', { class: 'grp' }, h('th', { colspan: cols.length + 1 }, arrow(open, h('span', {}, g.title, h('small', {}, `liegt in ${g.dir} · ${chosen.length} von ${plural(g.topics.length, 'Thema', 'Themen')} angekreuzt`), fresh ? h('span', { class: 'badge neu' }, `${fresh} neu`) : null), () => {
+        open ? opened.delete(key) : opened.add(key);
         render();
       }))));
       if (!open) continue;
