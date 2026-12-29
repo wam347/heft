@@ -3,6 +3,7 @@
 // Ordnerkonvention im Repo:
 //   <Klasse>/<Abschnitt>/<Datei>       z. B. TAI11/01_LF2 Betriebssysteme/03_Dateisysteme.pptx
 //   <Klasse>/_Lehrer/<Datei>           nur für Lehrkräfte sichtbar
+//   <Klasse>/<Abschnitt>/_Verweis.txt  holt die Dateien eines anderen Ordners dazu (siehe verweis.js)
 // Führende Nummern ("01_", "03 - ") bestimmen die Reihenfolge und werden im Titel ausgeblendet.
 const fs = require('fs');
 const path = require('path');
@@ -10,6 +11,8 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { PDFDocument } = require('pdf-lib');
 const jobs = require('./auftrag');
+const verweis = require('./verweis');
+const { listDir } = verweis;
 const db = require('./db');
 const { extractSolutions, placeFieldsFromPdf } = require('./pptx');
 const { extractHtmlSheet, placeHtmlFields } = require('./html');
@@ -142,13 +145,6 @@ async function pageSizes(pdfBuf) {
     const rot = ((p.getRotation().angle % 360) + 360) % 360;
     return rot === 90 || rot === 270 ? { w: height, h: width } : { w: width, h: height };
   });
-}
-
-function listDir(dir) {
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((d) => !d.name.startsWith('.') && !d.name.startsWith('~$'))
-    .sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
 }
 
 function ensureSection(classId, folder) {
@@ -440,24 +436,25 @@ async function syncAll() {
 
     async function importClassFolder(cls, classDir) {
       const exact = norm(cls.name) === norm(classDir.name);
-      const classPath = path.join(cfg.MATERIAL_DIR, classDir.name);
-      const entries = [];
-      const walk = (rel, depth) => {
-        for (const d of listDir(path.join(classPath, rel))) {
-          // „_“ vorne = nicht ins Lernportfolio (Ordner und Dateien), außer dem Lehrerbereich „_Lehrer“.
-          // Ausnahme „_Lernkarten …“: der Stapel kommt in den Reiter Lernkarten, steht aber nicht in der Übersicht.
-          if (d.name.startsWith('_') && !(d.isDirectory() && /^_lehrer/i.test(d.name)) && !(d.isFile() && (jobs.isJobFile(d.name) || require('./cards').isCardFile(d.name) || require('./vocab').isVocabFile(d.name)))) continue;
-          if (d.isDirectory() && depth < 6) walk(rel ? `${rel}/${d.name}` : d.name, depth + 1);
-          else if (d.isFile()) entries.push({ folder: rel, file: d.name });
-        }
-      };
-      walk('', 0);
-      for (const { folder, file } of entries) {
+      // „_“ vorne = nicht ins Lernportfolio (Ordner und Dateien), außer dem Lehrerbereich „_Lehrer“.
+      // Ausnahme „_Lernkarten …“: der Stapel kommt in den Reiter Lernkarten, steht aber nicht in der Übersicht.
+      const want = (d) =>
+        !d.name.startsWith('_') ||
+        (d.isDirectory() ? /^_lehrer/i.test(d.name) : jobs.isJobFile(d.name) || require('./cards').isCardFile(d.name) || require('./vocab').isVocabFile(d.name));
+      const { files: entries, warnings, missing } = verweis.collect(cfg.MATERIAL_DIR, classDir.name, want);
+      for (const w of warnings) log('warn', w);
+      // Quelle eines Verweises fehlt (z. B. umbenannt): vorhandene Blätter nicht ausblenden
+      for (const rel of missing) {
+        const prefix = `${[classDir.name, rel].filter(Boolean).join('/')}/`;
+        for (const table of ['sheets', 'job_templates'])
+          for (const r of db.prepare(`SELECT path FROM ${table} WHERE class_id = ? AND path IS NOT NULL`).all(cls.id)) if (r.path.startsWith(prefix)) seen.add(r.path);
+      }
+      for (const { folder, file, full } of entries) {
         const ext = path.extname(file).toLowerCase();
         if (IGNORE_FILES.test(file)) continue;
         const isCards = require('./cards').isCardFile(file) || require('./vocab').isVocabFile(file);
         const asDownload = !isCards && ((isDownloadFolder(folder) && !WEBAPP_EXT.includes(ext)) || ![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT, ...HTML_EXT].includes(ext));
-        if (asDownload && fs.statSync(path.join(classPath, folder, file)).size > MAX_DOWNLOAD) {
+        if (asDownload && fs.statSync(full).size > MAX_DOWNLOAD) {
           log('warn', `${classDir.name}/${folder}/${file}: größer als 200 MB, wird nicht angeboten.`);
           continue;
         }
@@ -467,7 +464,7 @@ async function syncAll() {
         // Aufträge („_Auftrag ….txt“): Tickets für den Reiter Unterricht, kein Blatt
         if (jobs.isJobFile(file)) {
           try {
-            const r = jobs.importTemplate(cls, folder, relPath, file, fs.readFileSync(path.join(classPath, folder, file)));
+            const r = jobs.importTemplate(cls, folder, relPath, file, fs.readFileSync(full));
             if (r.changed) {
               r.isNew ? summary.neu++ : summary.aktualisiert++;
               log('info', `${r.isNew ? 'Neu' : 'Neue Version'}: ${relPath} (Auftrag, ${r.tickets} ${r.tickets === 1 ? 'Ticket' : 'Tickets'})`);
@@ -484,7 +481,7 @@ async function syncAll() {
           const secFolder = isSolutionFile(file) && !isTeacherFolder(folder) ? [folder, '_Lehrer'].filter(Boolean).join('/') : folder;
           const section = ensureSection(cls.id, secFolder);
           const existed = db.prepare('SELECT 1 FROM sheets WHERE path = ? AND current_version_id IS NOT NULL').get(relPath);
-          const r = await importFile(cls, section, path.join(classPath, folder, file), relPath, summary.commit, asDownload);
+          const r = await importFile(cls, section, full, relPath, summary.commit, asDownload);
           if (r.changed) existed ? summary.aktualisiert++ : summary.neu++;
           const created = distributeSheet(r.sheetId);
           summary.verteilt += created;
@@ -541,6 +538,17 @@ function verifyWebhook(rawBody, signature) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+// Datei im Material zu einem Blattpfad; kommt sie über einen Verweis, die Datei in der Quelle.
+function materialFile(rel) {
+  const file = path.join(cfg.MATERIAL_DIR, rel);
+  if (fs.existsSync(file)) return file;
+  const [base, ...rest] = rel.split('/');
+  if (!fs.existsSync(path.join(cfg.MATERIAL_DIR, base))) return null;
+  const want = (d) => !d.name.startsWith('_') || (d.isDirectory() && /^_lehrer/i.test(d.name));
+  const hit = verweis.collect(cfg.MATERIAL_DIR, base, want).files.find((f) => [f.folder, f.file].filter(Boolean).join('/') === rest.join('/'));
+  return hit ? hit.full : null;
+}
+
 // Lösungsblatt zum Drucken (nur Lehrkräfte): PowerPoint/Word im Original mit roten Lösungen,
 // HTML mit eingeschaltetem Lösungsmodus, sonst Lösungen rot auf das leere Blatt geschrieben.
 async function solutionPdf(sheetId) {
@@ -561,8 +569,8 @@ async function solutionPdf(sheetId) {
       // Blätter mit eigenem Lösungsmodus (Strg+Alt+L) drucken ihn selbst
       if (/solmode/.test(src.toString('utf8'))) pdf = await convertToPdf('loesung.html', extractHtmlSheet(src, { withSolutions: true }).html);
     } else if (['.pptx', '.docx', '.odt', '.odp'].includes(ext) && fields.length) {
-      const file = path.join(cfg.MATERIAL_DIR, rel);
-      if (fs.existsSync(file)) pdf = await convertToPdf(file, fs.readFileSync(file));
+      const file = materialFile(rel);
+      if (file) pdf = await convertToPdf(file, fs.readFileSync(file));
     }
   } catch (e) {
     log('warn', `${rel}: Lösungsblatt nicht aus dem Original erzeugt (${e.message}), Lösungen werden eingetragen.`);

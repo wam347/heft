@@ -171,6 +171,27 @@ TAI11/                            ← Ordnername = Klassenname im Heft
 - Wird eine Datei gelöscht, verschwindet sie aus der Bibliothek; die Schülerkopien bleiben erhalten.
 - **Parallelklassen:** Ein Ordner `IT10` gilt für die Klassen `IT10`, `IT10A`, `IT10B` … (Klassenname = Ordnername plus ein
   Buchstabe). Zusätzlich kann es einen Ordner `IT10A` mit Material nur für diese Klasse geben.
+- **Verweis statt Kopie:** Gleiche Inhalte für zwei Klassen liegen nur einmal im Material. In der anderen Klasse liegt
+  im Lernfeld-Ordner nur eine Textdatei `_Verweis.txt`, zum Beispiel in `TAI11/LF4 Computersysteme`:
+
+  ```
+  # Zeilen mit # sind Notizen
+  quelle: IT10/LF2 IT-Technik
+  ohne: 2.3.3
+  ohne: 2.5
+  ```
+
+  - Das Heft zeigt die Blätter, Lernkarten, Vokabeln, Aufträge und Dateien aus `_Lehrer` so, als lägen sie in diesem Ordner.
+    Abgaben, Punkte, Termine und Freigaben sind je Klasse getrennt.
+  - `ohne:` lässt etwas weg, `nur:` nimmt nur das Genannte. Beides geht mit einer Kapitelnummer (`2.4` meint auch 2.4.1 und
+    2.4.6a) oder mit dem genauen Ordner- oder Dateinamen, eine Angabe je Zeile.
+  - Mehrere `quelle:`-Blöcke in einer Datei sind möglich; `ohne:` und `nur:` gelten für die `quelle:` darüber.
+  - Eigene Dateien für nur eine Klasse einfach dazulegen (gleicher Kapitelordner). Bei gleichem Namen gilt die eigene Datei.
+  - Ein Verweis holt nur Dateien, die in der Quelle wirklich liegen, nicht das, was dort selbst über einen Verweis kommt.
+    So bekommt IT11 mit `quelle: TAI11/LF3 Netzwerktechnik` genau den Mehrinhalt, den TAI11 gegenüber IT10 hat.
+  - Gibt es die Quelle nicht (Tippfehler, umbenannt), steht eine Warnung im Protokoll und die Blätter bleiben stehen.
+  - **Kopien durch einen Verweis ersetzen:** Das Heft erkennt ein Blatt an Klasse, Ordner und Dateiname. Bleiben diese gleich,
+    bleiben Abgaben und Punkte erhalten. Zuerst muss diese Heft-Fassung auf dem Server laufen.
 - **Nicht ins Lernportfolio:** Ordner und Dateien, deren Name mit `_` beginnt, werden übergangen – auf jeder Ebene
   (z. B. `_Vorlagen/`, `_alt/`, `_Entwurf Arbeitsspeicher.pptx`). Ausnahmen: `_Lehrer` ist der Lehrerbereich;
   eine Lernkarten-Datei mit `_` vorne (z. B. `_2.4.4 Lernkarten Arbeitsspeicher.csv`) wird als Stapel im Reiter
