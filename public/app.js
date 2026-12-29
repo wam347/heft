@@ -7,6 +7,7 @@ import { vocabView, stopVocab } from './vocab-ui.js';
 import { viewLive } from './live-ui.js';
 import { weatherBox, webSearch } from './weather.js';
 import { themenView } from './themen-ui.js';
+import { teachersCard, staffRoles } from './rollen-ui.js';
 import { foldable } from './folds.js';
 import { jobsView, viewJob } from './auftrag-ui.js';
 import { watchClassroom, stopClassroom, refreshPill, toolsView, progressView, schoolYearView } from './classroom-ui.js';
@@ -728,6 +729,10 @@ async function viewHome() {
             h('div', { class: 'main' }, h('a', { href: `#/klasse/${r.classId}/status/${r.sheetId}` }, r.title), h('div', { class: 'meta' }, `${r.className} · zuletzt ${fmt(r.last)}`)),
             h('span', { class: 'badge abgegeben' }, `${r.n} neu`))))
           : h('p', { class: 'empty' }, 'Alles korrigiert. 👍'),
+        d.cockpit.ohneLehrkraft?.length ? h('h3', { style: 'margin:.9rem 0 .2rem;color:var(--jbs-blau);font-size:.95rem' }, 'Abgaben ohne zuständige Lehrkraft') : null,
+        d.cockpit.ohneLehrkraft?.length ? h('ul', { class: 'rows' }, d.cockpit.ohneLehrkraft.map((r) => h('li', {},
+          h('div', { class: 'main' }, h('a', { href: `#/klasse/${r.classId}/${r.fach == null ? 'pruefungen' : 'mitglieder'}` }, r.fach || (r.fach == null ? 'ohne Fach' : 'für alle Fächer')), h('div', { class: 'meta' }, `${r.className} · ${r.fach == null ? 'bitte das Fach wählen' : 'bitte eine Lehrkraft eintragen'}`)),
+          h('span', { class: 'badge neu' }, `${r.n} offen`)))) : null,
         d.cockpit.behind.length ? h('h3', { style: 'margin:.9rem 0 .2rem;color:var(--jbs-blau);font-size:.95rem' }, 'Wer hängt hinterher?') : null,
         d.cockpit.behind.length
           ? h('ul', { class: 'rows' }, d.cockpit.behind.map((r) => h('li', {},
@@ -843,7 +848,7 @@ async function viewHome() {
   }
   const out = [h('div', { class: 'home' }, hero, h('div', { class: 'col' }, left.filter(Boolean)), h('div', { class: 'col' }, right.filter(Boolean)))];
 
-  if (isTeacher) {
+  if (me.role === 'admin' || me.fachbereiche?.length) {
     const msg = h('p', { class: 'error' });
     const f = h(
       'form',
@@ -853,7 +858,7 @@ async function viewHome() {
         onsubmit: async (e) => {
           e.preventDefault();
           try {
-            const r = await api('/classes', { body: { name: f.cname.value, schoolYear: f.year.value } });
+            const r = await api('/classes', { body: { name: f.cname.value, schoolYear: f.year.value, fachbereich: Number(f.dep.value) || null, joinAsTeacher: f.own.checked } });
             location.hash = `#/klasse/${r.id}/mitglieder`;
           } catch (x) {
             msg.textContent = x.message;
@@ -865,8 +870,10 @@ async function viewHome() {
       h('div', { class: 'row' },
         h('input', { name: 'cname', placeholder: 'Klassenname', required: true }),
         h('input', { name: 'year', placeholder: 'Schuljahr, z. B. 2026/27' }),
+        h('select', { name: 'dep', 'aria-label': 'Fachbereich' }, h('option', { value: '' }, 'Fachbereich nach dem Namen'), (me.fachbereiche || []).map((x) => h('option', { value: x.id }, x.name))),
         h('button', { class: 'primary' }, 'Anlegen')
       ),
+      h('label', { class: 'small', style: 'display:block;margin-top:.6rem' }, h('input', { type: 'checkbox', name: 'own', style: 'width:auto' }), ' Ich leite diese Klasse und unterrichte dort (Fächer danach unter „Mitglieder“ einschränken)'),
       msg
     );
     out.push(f);
@@ -1312,11 +1319,17 @@ function examTeacherItem(it, cls, refresh) {
       : h('button', { title: 'Bei den Schülern aus dem Lernportfolio nehmen. Bei dir bleibt alles erhalten.', onclick: () => act('hide', 'Bei den Schülern ausgeblendet.', 'Prüfung bei allen Schülern aus dem Lernportfolio nehmen? Bei dir bleibt sie mit Korrektur erhalten.', { hidden: true }) }, '🙈 Bei Schülern ausblenden'));
   }
   if (st !== 'bereit') buttons.push(h('a', { class: 'btn', href: `/api/exams/${it.id}/export.zip`, title: 'Alle Prüfungen als PDF (je Schüler und gesamt) in einer ZIP-Datei' }, '⤓ ZIP'));
+  // Liegt die Prüfung in keinem Fach, sehen sie nur die Leitungen, bis hier eines gewählt ist
+  const fach = cls.leitung && cls.faecher?.length && !cls.archived ? h('select', { 'aria-label': `Fach der Prüfung ${it.title}`, title: 'Lehrkräfte dieses Fachs sehen und korrigieren die Prüfung', style: 'width:auto', onchange: async () => {
+    try { await api(`/exams/${it.id}/fach`, { method: 'PUT', body: { fach: fach.value } }); toast('Fach gespeichert.'); } catch (x) { toast(x.message, true); }
+    refresh();
+  } }, h('option', { value: '' }, 'Fach wählen …'), cls.faecher.map((f) => h('option', { value: f, selected: f === it.fach }, f))) : null;
   const progress = st === 'bereit' ? 'noch nicht gestartet' : `${it.submitted + it.corrected} von ${it.copies} abgegeben · ${it.corrected} korrigiert`;
   return h('li', {},
     h('div', { class: 'title' }, h('a', { href: `#/vorschau/${it.id}` }, it.title),
       it.fieldCount ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, `${it.fieldCount} Felder`) : null,
       h('div', { class: 'muted small' }, progress)),
+    fach,
     h('span', { class: `badge exam-${st}` }, EXAM_LABEL[st]),
     it.examHidden ? h('span', { class: 'badge', title: 'Schüler sehen diese Prüfung nicht mehr' }, 'ausgeblendet') : null,
     h('span', { class: 'row', style: 'gap:.4rem' }, buttons),
@@ -1530,7 +1543,13 @@ function focusMatrix(wrap, focus) {
 }
 
 async function membersView(cls) {
+  // Lehrerklasse: alle Lehrkräfte sind Teilnehmende, hier verteilt der Admin die Rollen
+  if (cls.themen === false) return h('div', {}, await staffRoles({ h, api, toast }));
+  const teachers = await teachersCard(cls, { h, api, toast, me });
   const members = await api(`/classes/${cls.id}/members`);
+  const students = (rows) => rows.filter((u) => u.role === 'student');
+  if (!cls.leitung) return h('div', {}, teachers, h('h2', {}, 'Schüler'),
+    h('table', { class: 'list' }, h('tr', {}, h('th', {}, 'Name')), students(members).map((u) => h('tr', {}, h('td', {}, u.displayName)))));
   const result = h('div');
   const addStudents = h('form', {
     onsubmit: async (e) => {
@@ -1550,26 +1569,10 @@ async function membersView(cls) {
   h('textarea', { name: 'names', placeholder: 'Olena Kovalenko\nMehmet Yilmaz\n…' }),
   h('div', { style: 'margin-top:.5rem' }, h('button', { class: 'primary' }, 'Konten anlegen')));
 
-  const addTeacher = h('form', {
-    class: 'row',
-    onsubmit: async (e) => {
-      e.preventDefault();
-      try {
-        await api(`/classes/${cls.id}/teachers`, { body: { username: addTeacher.un.value } });
-        addTeacher.reset();
-        toast('Lehrkraft hinzugefügt.');
-        refreshList();
-      } catch (x) {
-        toast(x.message, true);
-      }
-    },
-  }, h('input', { name: 'un', placeholder: 'Benutzername der Lehrkraft', required: true }), h('button', {}, 'Zur Klasse hinzufügen'));
-
   const listBox = h('div');
   let extras = new Map();
   try { extras = new Map((await api(`/classes/${cls.id}/zeitzuschlag`)).map((x) => [x.userId, x])); } catch {}
   const extraCell = (u) => {
-    if (u.role !== 'student') return h('td', {});
     const x = extras.get(u.id) || { percent: 0, minutes: 0 };
     const save = async () => {
       try {
@@ -1584,9 +1587,9 @@ async function membersView(cls) {
   };
   function renderList(rows) {
     listBox.replaceChildren(h('table', { class: 'list' },
-      h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Benutzername'), h('th', {}, 'Rolle'), h('th', { title: 'Nachteilsausgleich: gilt bei Prüfungen mit Timer' }, 'Zeitzuschlag'), h('th', {}, '')),
-      rows.map((u) => h('tr', {},
-        h('td', {}, u.displayName), h('td', {}, u.username), h('td', {}, u.role === 'teacher' ? 'Lehrkraft' : 'Schüler'), extraCell(u),
+      h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Benutzername'), h('th', { title: 'Nachteilsausgleich: gilt bei Prüfungen mit Timer' }, 'Zeitzuschlag'), h('th', {}, '')),
+      students(rows).map((u) => h('tr', {},
+        h('td', {}, u.displayName), h('td', {}, u.username), extraCell(u),
         h('td', { style: 'text-align:right' },
           u.ldap ? h('span', { class: 'muted small' }, 'LLDAP') : u.role === 'student' ? h('button', { onclick: async () => {
             if (!confirm(`Neues Passwort für ${u.displayName} erzeugen?`)) return;
@@ -1605,7 +1608,7 @@ async function membersView(cls) {
     renderList(await api(`/classes/${cls.id}/members`));
   }
   renderList(members);
-  const daten = h('form', { class: 'card', onsubmit: async (e) => {
+  const daten = h('form', { class: 'card', style: 'margin-top:1.2rem', onsubmit: async (e) => {
     e.preventDefault();
     try {
       await api(`/classes/${cls.id}/daten`, { method: 'PUT', body: { schoolYear: daten.sy.value, beruf: daten.beruf.value } });
@@ -1622,11 +1625,11 @@ async function membersView(cls) {
     h('button', { class: 'primary', style: 'align-self:flex-end' }, 'Speichern')));
   return h('div', {},
     result,
-    daten,
+    teachers,
     h('div', { class: 'card' }, addStudents),
-    h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, 'Gemeinsame Klasse'), h('p', { class: 'muted small' }, 'Kolleginnen und Kollegen sehen dann Notizbuch, Statusmatrix und können korrigieren.'), addTeacher),
-    h('h2', {}, 'Mitglieder'),
-    listBox);
+    h('h2', {}, 'Schüler'),
+    listBox,
+    daten);
 }
 
 // Abgleich, Informationen und Protokoll: stehen im Reiter „Themen“ (Lehrerklasse: Reiter „Material“, dort ohne Tabelle)

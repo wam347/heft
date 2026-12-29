@@ -102,7 +102,7 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
     const sheet = db
       .prepare("SELECT s.*, sec.area FROM sheets s JOIN sections sec ON sec.id = s.section_id WHERE s.id = ?")
       .get(Number(req.params.id));
-    if (!sheet || sheet.area !== 'pruefung' || !auth.teachesClass(req.user, sheet.class_id)) {
+    if (!sheet || sheet.area !== 'pruefung' || !auth.teachesSheet(req.user, sheet.id)) {
       res.status(404).json({ error: 'Prüfung nicht gefunden.' });
       return null;
     }
@@ -165,12 +165,12 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
   // Zeitzuschlag (Nachteilsausgleich) je Schüler: Prozent der Bearbeitungszeit und/oder feste Minuten
   api.get('/classes/:id/zeitzuschlag', auth.requireTeacher, (req, res) => {
     const classId = Number(req.params.id);
-    if (!auth.teachesClass(req.user, classId)) return res.status(403).json({ error: 'Kein Zugriff.' });
+    if (!auth.leadsClass(req.user, classId)) return res.status(403).json({ error: 'Den Zeitzuschlag legt die Klassenleitung fest.' });
     res.json(db.prepare('SELECT user_id AS userId, percent, minutes FROM time_extra WHERE class_id = ?').all(classId));
   });
   api.put('/classes/:id/zeitzuschlag', auth.requireTeacher, (req, res) => {
     const classId = Number(req.params.id);
-    if (!auth.teachesClass(req.user, classId)) return res.status(403).json({ error: 'Kein Zugriff.' });
+    if (!auth.leadsClass(req.user, classId)) return res.status(403).json({ error: 'Den Zeitzuschlag legt die Klassenleitung fest.' });
     const uid = Number(req.body?.userId);
     if (!db.prepare("SELECT 1 FROM memberships WHERE class_id = ? AND user_id = ? AND role = 'student'").get(classId, uid)) return res.status(404).json({ error: 'Schüler nicht gefunden.' });
     const percent = Math.max(0, Math.min(200, Math.round(Number(req.body?.percent) || 0)));

@@ -12,7 +12,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 
 | Bereich | Funktion |
 | --- | --- |
-| Konten | Eigene Konten; Admin legt Lehrkräfte an, Lehrkräfte legen Klassen und Schüler an (Zugangsdaten zum Ausdrucken), Passwort zurücksetzen |
+| Konten | Eigene Konten; Admin legt Lehrkräfte an, Fachbereichsleitungen legen Klassen an, Klassenleitungen Schüler (Zugangsdaten zum Ausdrucken), Passwort zurücksetzen |
 | Material | Ordner im Material-Repo = Klasse/Abschnitt/Datei; PDF direkt, PPTX/DOCX werden über Gotenberg in PDF umgewandelt; Abgleich per Webhook, alle 5 Minuten oder per Knopf |
 | Verteilung | Neues Blatt geht sofort an alle Schüler der Klasse; neue Version: Wer noch nicht angefangen hat, bekommt sie automatisch, alle anderen sehen einen Hinweis |
 | Bereiche | Inhaltsbibliothek (Abschnitte), Schülerhefte, Lehrerbereich (`_Lehrer/`), eigene Seiten der Schüler (kariert, liniert, leer) |
@@ -21,7 +21,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Korrektur | Eigene rote Ebene der Lehrkraft, Schülereinträge bleiben unverändert; Durchblättern aller Schüler eines Blatts |
 | Status | offen → begonnen → abgegeben → korrigiert, jeweils mit Zeitstempel und Verlauf; Abgabe sperrt das Blatt. Ohne Abgabepflicht gilt ein selbst kontrolliertes Blatt als erledigt |
 | Übersicht | Statusmatrix Schüler × Blätter |
-| Kollegen | Gemeinsame Klassen mit mehreren Lehrkräften |
+| Rollen | Admin, Fachbereichsleitung, Klassenleitung, Lehrkraft je Fach; auch mehrere Lehrkräfte in einem Fach |
 | Selbstkontrolle | Lösungen als rote Textfelder (#FF0000) oder Textfelder namens „Lösung …“ in PowerPoint werden zu Eingabefeldern; Schüler kontrollieren selbst, jeder Durchgang wird mit Punkten gespeichert, Lösung danach aufdeckbar, Punkte in der Statusmatrix |
 | Webapps | Eigene Apps als Seite im Notizbuch mit automatischer Anmeldung (signiertes Token); Ergebnisse kommen signiert zurück, das beste zählt – siehe [WEBAPPS.md](WEBAPPS.md) |
 | Rückmeldung | Stempel („Super!“, „Bitte verbessern“ …), Kommentar und Sprachnachricht der Lehrkraft am Blatt; Schüler sehen sie oben am Blatt und als 💬 im Heft |
@@ -35,12 +35,33 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 
 **Noch nicht enthalten:** Upload im Browser (Material kommt über das Git-Repo).
 
+## Rollen der Lehrkräfte
+
+| Rolle | Sieht | Legt fest |
+| --- | --- | --- |
+| Admin | alles | Fachbereiche und ihre Leitungen, Klassenleitungen, Lehrkräfte |
+| Fachbereichsleitung | alle Klassen des Fachbereichs, alle Fächer | Klassenleitungen, Lehrkräfte; legt Klassen an |
+| Klassenleitung | ihre Klassen, alle Fächer | Lehrkräfte; verwaltet Schüler, Klassendaten, Spalten im Reiter *Themen* und das Hochstufen |
+| Lehrkraft | nur ihre Fächer in der Klasse | Themen, Termine, Aufträge und Prüfungen in ihrem Fach |
+
+- **Wo?** Admin: Klasse *Lehrer* → **Mitglieder** (Fachbereiche, Überblick). Alle anderen Rollen: in der Klasse unter **Mitglieder**.
+- **Fach** ist die Überschrift der Spalten im Reiter *Themen*, ohne Überschrift der Name der Spalte. Lernfelder mit gleicher
+  Überschrift zählen zusammen. Wird ein Fach umbenannt, behalten es seine Lehrkräfte.
+- **Korrigieren** muss nur, wer für das Fach eingetragen ist, auch als Admin oder Leitung. Bei mehreren Lehrkräften sehen alle
+  dieselben Abgaben; hat eine Person korrigiert, ist das Blatt für alle erledigt. Leitungen dürfen als Vertretung korrigieren.
+  Fragen der Schüler (✋) gehen ebenfalls an die Lehrkräfte des Fachs.
+- **Fach ohne Lehrkraft:** Die Klassenleitung sieht die Abgaben als Hinweis auf der Startseite.
+- **Prüfungen** im Klassenordner sehen nur die Leitungen, bis sie im Reiter *Prüfungen* ein Fach wählen.
+- Pinnwand, gemeinsame Seiten und die Werkzeuge im Reiter *Unterricht* gelten für die ganze Klasse und stehen allen ihren Lehrkräften offen.
+- **Umstellung beim ersten Start:** Wer bisher Lehrkraft einer Klasse war, wird dort Klassenleitung und Lehrkraft für alle Fächer.
+  IT- und TAI-Klassen kommen in den Fachbereich Informatik, IM-Klassen in Metalltechnik.
+
 ## Starten mit Portainer
 
 1. **Stacks → Add stack → Repository**, URL `https://github.com/wam347/heft`, Compose-Pfad `docker-compose.yml`.
 2. Optional unter *Environment variables* Werte anpassen (alle Variablen: [.env.example](.env.example)).
 3. Deploy. Die App läuft auf Port `3030`, Gotenberg nur intern.
-4. Als `admin` mit dem Startpasswort `lehrer` anmelden, Lehrkraft anlegen, mit der Lehrkraft die Klasse **TAI11** anlegen und Schüler eintragen –
+4. Als `admin` mit dem Startpasswort `lehrer` anmelden, Lehrkraft anlegen, die Klasse **TAI11** anlegen, unter **Mitglieder** die Lehrkraft und die Schüler eintragen –
    ohne eigenes Repo erscheint dann das mitgelieferte Beispielmaterial.
 
 Hinter einem Reverse Proxy (Nginx Proxy Manager, Caddy) mit HTTPS zusätzlich `COOKIE_SECURE=true` setzen.
@@ -89,7 +110,7 @@ die Seite über HTTPS läuft. Die Schlüssel (VAPID) erzeugt das Heft selbst (`/
 Lehrkräfte melden sich mit ihrem Konto aus der zentralen Benutzerverwaltung an (Repo `wam347/login`). Der Stack `login` muss auf demselben Server laufen, denn das Heft tritt dessen Docker-Netz `login` bei.
 
 - Wer in LLDAP in der Gruppe `lehrer` ist, kann sich anmelden. Beim ersten Mal wird das Lehrerkonto im Heft automatisch angelegt. Ein vorhandenes lokales Lehrerkonto mit gleichem Benutzernamen wird übernommen, samt Klassen.
-- Optional `LLDAP_ADMIN_GROUP` setzen (z. B. `lehrer`), dann werden diese Lehrkräfte im Heft Admin.
+- Optional `LLDAP_ADMIN_GROUP` setzen (eine eigene Gruppe, z. B. `heft-admins`), dann werden deren Mitglieder im Heft Admin. Nicht die Gruppe aller Lehrkräfte nehmen, sonst sieht jede Lehrkraft alles (siehe [Rollen der Lehrkräfte](#rollen-der-lehrkräfte)).
 - Passwörter dieser Konten werden nur in LLDAP geändert.
 - Das Admin-Konto (`ADMIN_USER`) bleibt immer lokal und ist der Notfallzugang.
 - **Schüler über LLDAP:** Ist ein Konto in einer Gruppe, die wie eine Heft-Klasse heißt, meldet es sich als Schüler an und kommt automatisch in diese Klasse (z. B. Gruppe `tai11` → Klasse `TAI11`; Groß-/Kleinschreibung und Leerzeichen egal). Die Klasse muss im Heft schon angelegt sein. Der Schüler erscheint in der Klassenliste erst nach seiner ersten Anmeldung. Aus Klassen wird niemand automatisch entfernt.
@@ -174,7 +195,7 @@ TAI11/                            ← Ordnername = Klassenname im Heft
   Buchstabe). Zusätzlich kann es einen Ordner `IT10A` mit Material nur für diese Klasse geben.
 - Im Reiter *Themen* stehen von oben nach unten: **Jetzt abgleichen**, die Themen-Tabelle, Informationen zum Material und das
   Protokoll. Einen eigenen Reiter *Material* hat nur noch die Lehrerklasse.
-- **Themen ankreuzen** (Reiter *Themen* je Klasse, für alle Lehrkräfte der Klasse): Zeilen sind die Themen (Kapitelordner) aus
+- **Themen ankreuzen** (Reiter *Themen* je Klasse; Lehrkräfte in ihrem Fach, Leitungen überall): Zeilen sind die Themen (Kapitelordner) aus
   allen Klassenordnern, Spalten die Fächer und Lernfelder der Klasse. Ein Kreuz gibt der Klasse das Thema mit Blättern,
   Lernkarten, Vokabeln, Aufträgen und den Dateien aus `_Lehrer`. Ohne Kreuz bekommt sie es nicht.
   - Je Thema höchstens ein Kreuz. Über den Pfeil lassen sich einzelne Blätter weglassen oder woanders ankreuzen; Dateien
@@ -532,7 +553,7 @@ sehen dort ihren eigenen Stand als Balken mit dem Durchschnitt der Klasse.
 
 ### Schuljahreswechsel
 
-**Konto → Schuljahreswechsel** (Lehrkräfte): je Klasse „hochstufen“ (z. B. IT10A → IT11A, neues Schuljahr) oder „Ausbildung
+**Konto → Schuljahreswechsel** (ab Klassenleitung): je Klasse „hochstufen“ (z. B. IT10A → IT11A, neues Schuljahr) oder „Ausbildung
 beendet – archivieren“. Hochstufen legt die neue Klasse mit denselben Schülern und Lehrkräften an; sie bekommt das Material
 aus dem passenden Ordner. Die alte Klasse wird zum Archiv („IT10A (2026/27)“): Schüler sehen ihr Heft weiter, aber nur zum
 Lesen; auf der Startseite steht es unter „📦 Archiv“. Der alte Name ist danach frei für den nächsten Jahrgang – deshalb von

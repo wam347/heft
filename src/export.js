@@ -604,7 +604,10 @@ function guessBeruf(name) {
   return '';
 }
 
-async function exportHeft(studentId, classId, { forStudent = false } = {}) {
+// viewer: Lehrkraft, die das PDF lädt. Ohne Leitung stehen nur ihre Fächer und die geteilten Seiten darin.
+async function exportHeft(studentId, classId, { forStudent = false, viewer = null } = {}) {
+  const rollen = require('./rollen');
+  const limited = viewer && !rollen.leadsClass(viewer, classId);
   const student = db.prepare('SELECT * FROM users WHERE id = ?').get(studentId);
   const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(classId);
   const copies = db
@@ -614,6 +617,7 @@ async function exportHeft(studentId, classId, { forStudent = false } = {}) {
        FROM copies c JOIN sheets s ON s.id = c.sheet_id JOIN sections sec ON sec.id = s.section_id
        LEFT JOIN versions v ON v.id = c.version_id
        WHERE c.student_id = ? AND s.class_id = ? AND s.kind NOT IN ('file', 'karten', 'vokabeln')
+         AND ${limited ? `sec.area != 'eigene' AND ${rollen.sichtSql(viewer)}` : '1'}
        ORDER BY CASE sec.area WHEN 'eigene' THEN 1 ELSE 0 END, sec.sort, s.sort, s.id`
     )
     .all(studentId, classId)
@@ -637,11 +641,13 @@ async function exportHeft(studentId, classId, { forStudent = false } = {}) {
   // Aufträge: Dokumentation der eigenen Gruppe, danach ihre Skizzen und Fotos (falls vorhanden)
   const jobBoards = new Set(db.prepare('SELECT board_id FROM job_groups WHERE board_id IS NOT NULL').all().map((r) => r.board_id));
   for (const d of require('./auftrag').docsFor(studentId, classId)) {
+    if (limited && !rollen.mayFolder(viewer, classId, d.folder)) continue;
     copies.push({ id: `a${d.groupId}`, groupId: d.groupId, status: '', title: `${d.title} (${d.day.split('-').reverse().join('.')})`, section: 'Aufträge', kind: 'auftrag' });
     if (d.boardUsed) copies.push({ id: `b${d.boardId}`, boardId: d.boardId, status: '', title: `${d.title} – Skizzen und Fotos`, section: 'Aufträge', kind: 'board', pages_json: JSON.stringify(pagesOf(db.prepare('SELECT * FROM boards WHERE id = ?').get(d.boardId))) });
   }
   for (const b of boardRows) {
     if (jobBoards.has(b.id)) continue;
+    if (limited && !require('./boards').access(viewer, b.id).can) continue;
     // Präsentation, für die die Lehrkraft das PDF nicht erlaubt hat
     if (forStudent && !require('./present').rightsOf(b).mayPdf) continue;
     copies.push({ id: `b${b.id}`, boardId: b.id, status: '', title: b.title, section: b.section, kind: 'board', pages_json: JSON.stringify(pagesOf(b)) });

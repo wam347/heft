@@ -63,6 +63,7 @@ const step = (t) => console.log('✓', t);
   const mkClass = (name, students = []) => {
     const id = db.prepare("INSERT INTO classes (name, school_year) VALUES (?, '2026/27')").run(name).lastInsertRowid;
     db.prepare("INSERT INTO memberships (class_id, user_id, role) VALUES (?, ?, 'teacher')").run(id, teacher.id);
+    require('../src/rollen').setTeacher(id, teacher.id, { leader: true, subjects: ['*'] });
     for (const s of students) db.prepare("INSERT INTO memberships (class_id, user_id, role) VALUES (?, ?, 'student')").run(id, s.id);
     return id;
   };
@@ -165,10 +166,10 @@ const step = (t) => console.log('✓', t);
   write('TAI11/LF2 Betriebssysteme/2.13 Neu/2.13.1 AB Neu.pdf', pdf);
   await ok();
   assert.ok(!one(T, 'TAI11/LF2 Betriebssysteme/2.13 Neu/2.13.1 AB Neu.pdf'));
-  assert.equal(themen.waiting(db.prepare('SELECT * FROM classes WHERE id = ?').get(T)), 1);
+  assert.equal(themen.waiting(db.prepare('SELECT * FROM classes WHERE id = ?').get(T), teacher), 1);
   assert.equal((await topic(T, 'TAI11/LF2 Betriebssysteme/2.13 Neu')).neu, true);
   await save(T, { 'TAI11/LF2 Betriebssysteme/2.13 Neu': lf2 });
-  assert.equal(themen.waiting(db.prepare('SELECT * FROM classes WHERE id = ?').get(T)), 0);
+  assert.equal(themen.waiting(db.prepare('SELECT * FROM classes WHERE id = ?').get(T), teacher), 0);
   assert.equal(one(T, 'TAI11/LF2 Betriebssysteme/2.13 Neu/2.13.1 AB Neu.pdf').removed, 0);
   step('Neues Thema wartet auf ein Kreuz');
 

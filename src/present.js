@@ -84,11 +84,12 @@ function register(api) {
       title = b.title;
     }
     if (!classId || !auth.teachesClass(req.user, classId)) return bad(res, 403, 'Nur Lehrkräfte der Klasse.');
+    if (boardId && !require('./boards').access(req.user, boardId).can) return bad(res, 403, 'Kein Zugriff auf diese Seite.');
     if (!boardId) {
       const sheetId = Number(req.body?.sheetId) || null;
       if (sheetId) {
         const s = db.prepare("SELECT * FROM sheets WHERE id = ? AND class_id = ? AND kind = 'pdf'").get(sheetId, classId);
-        if (!s || !s.current_version_id) return bad(res, 404, 'Blatt nicht gefunden.');
+        if (!s || !s.current_version_id || !auth.teachesSheet(req.user, s.id)) return bad(res, 404, 'Blatt nicht gefunden.');
         title = `Tafelbild: ${s.title}`;
         // vorhandenes Tafelbild zu diesem Blatt weiterverwenden
         const old = db.prepare('SELECT id FROM boards WHERE owner_id = ? AND class_id = ? AND version_id = ? AND title = ? AND in_area = 0').get(req.user.id, classId, s.current_version_id, title);
@@ -109,7 +110,7 @@ function register(api) {
   // Ankreuzfelder neben „Präsentieren“: gilt für dieses Blatt, bis es wieder geändert wird – auch in einer laufenden Präsentation
   api.put('/sheets/:id/praesentieren', auth.requireTeacher, (req, res) => {
     const s = db.prepare('SELECT * FROM sheets WHERE id = ?').get(Number(req.params.id));
-    if (!s || !auth.teachesClass(req.user, s.class_id)) return bad(res, 404, 'Blatt nicht gefunden.');
+    if (!s || !auth.teachesSheet(req.user, s.id)) return bad(res, 404, 'Blatt nicht gefunden.');
     const { mayTake = !s.no_take, mayPdf = !s.no_pdf } = req.body || {};
     db.prepare('UPDATE sheets SET no_take = ?, no_pdf = ? WHERE id = ?').run(mayTake ? 0 : 1, mayPdf ? 0 : 1, s.id);
     const st = states.get(s.class_id);
@@ -125,7 +126,7 @@ function register(api) {
       bad(res, 404, 'Keine Präsentation.');
       return null;
     }
-    if (st.teacherId !== req.user.id && !auth.teachesClass(req.user, st.classId)) {
+    if (st.teacherId !== req.user.id && !auth.leadsClass(req.user, st.classId)) {
       bad(res, 403, 'Nur die präsentierende Lehrkraft.');
       return null;
     }

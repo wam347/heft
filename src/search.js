@@ -7,6 +7,7 @@ const db = require('./db');
 const auth = require('./auth');
 const exams = require('./exams');
 const boards = require('./boards');
+const rollen = require('./rollen');
 
 {
   const cols = db.prepare('PRAGMA table_info(versions)').all().map((c) => c.name);
@@ -153,10 +154,7 @@ function search(user, q) {
   const results = [];
   const push = (r) => results.length < 80 && results.push(r);
   const isStudent = user.role === 'student';
-  const classes =
-    user.role === 'admin'
-      ? db.prepare("SELECT id, name, 'teacher' role FROM classes").all()
-      : db.prepare('SELECT c.id, c.name, m.role FROM classes c JOIN memberships m ON m.class_id = c.id WHERE m.user_id = ?').all(user.id);
+  const classes = rollen.classesOf(user);
   const teachIds = classes.filter((c) => auth.teachesClass(user, c.id)).map((c) => c.id);
   const className = new Map(classes.map((c) => [c.id, c.name]));
 
@@ -166,7 +164,7 @@ function search(user, q) {
       .prepare(
         `SELECT s.id, s.title, s.class_id classId, s.kind, sec.title secTitle, v.text_content text FROM sheets s
          JOIN sections sec ON sec.id = s.section_id LEFT JOIN versions v ON v.id = s.current_version_id
-         WHERE s.removed = 0 AND s.kind != 'blank' AND s.class_id IN (${teachIds.map(() => '?').join(',')})`
+         WHERE s.removed = 0 AND s.kind != 'blank' AND s.class_id IN (${teachIds.map(() => '?').join(',')}) AND ${rollen.sichtSql(user)}`
       )
       .all(...teachIds);
     for (const r of rows) {

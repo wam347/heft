@@ -13,6 +13,7 @@ const db = require('./db');
 const cfg = require('./config');
 const auth = require('./auth');
 const staff = require('./staff');
+const rollen = require('./rollen');
 const verweis = require('./verweis');
 const { isExamFolder } = require('./exams');
 
@@ -224,9 +225,9 @@ const ownLfFolders = (cls, cat) => {
   return [...cat.topics.values()].filter((t) => own.includes(t.dir)).map((t) => t.lf);
 };
 
-const markKnown = (classId, cat) => {
+const markKnown = (classId, cat, only) => {
   const ins = db.prepare('INSERT OR IGNORE INTO topic_known (class_id, src) VALUES (?, ?)');
-  for (const src of cat.topics.keys()) ins.run(classId, src);
+  for (const t of cat.topics.values()) if (!only || only(t)) ins.run(classId, t.src);
 };
 
 // ---------- Erster Stand ----------
@@ -456,21 +457,45 @@ function ownGroups(cls, cat, picks = picksOf(cls.id)) {
   return out;
 }
 
+// … davon die, um die sich der Benutzer kümmert: Leitungen alle, Lehrkräfte die mit einem Kreuz im eigenen Fach
+function groupsFor(user, cls, cat, picks = picksOf(cls.id)) {
+  const mine = rollen.ownColumns(user, cls.id);
+  if (!mine) return ownGroups(cls, cat, picks);
+  const out = new Set();
+  for (const t of cat.topics.values()) if (mine.has(picks.get(t.src)) || t.files.some((f) => f.sheet && mine.has(picks.get(f.src)))) out.add(`${t.dir}/${t.lf}`);
+  return out;
+}
+
+// Lehrkräfte ändern nur Kreuze in ihrem Fach: Vorher und nachher darf kein fremdes Fach betroffen sein
+function foreignChange(cat, before, after, mine) {
+  const ok = (id) => id === null || mine.has(id);
+  for (const t of cat.topics.values()) {
+    const x = before.get(t.src) ?? null;
+    const y = after.get(t.src) ?? null;
+    if (x !== y && !(ok(x) && ok(y))) return true;
+    const a = resolveTopic(t, before);
+    const b = resolveTopic(t, after);
+    for (const f of t.files) if ((a.get(f) ?? null) !== (b.get(f) ?? null) && !(ok(a.get(f) ?? null) && ok(b.get(f) ?? null))) return true;
+  }
+  return false;
+}
+
 // Neue Themen in den Fächern der Klasse, die noch auf ein Kreuz warten
-function waiting(cls) {
+function waiting(cls, user) {
   if (!inUse(cls) || !cls.themen) return 0;
   const cat = catalog();
-  const own = ownGroups(cls, cat);
+  const own = groupsFor(user, cls, cat);
   const known = new Set(db.prepare('SELECT src FROM topic_known WHERE class_id = ?').all(cls.id).map((r) => r.src));
   return [...cat.topics.values()].filter((t) => own.has(`${t.dir}/${t.lf}`) && !known.has(t.src)).length;
 }
 
-function view(cls) {
+function view(cls, user) {
   const cat = catalog();
   if (!cls.archived) db.transaction(() => ensureColumns(cls, ownLfFolders(cls, cat)))();
   const { displayTitle, isDownload } = require('./sync');
   const picks = picksOf(cls.id);
-  const own = ownGroups(cls, cat, picks);
+  const own = groupsFor(user, cls, cat, picks);
+  const mine = rollen.ownColumns(user, cls.id);
   const known = new Set(db.prepare('SELECT src FROM topic_known WHERE class_id = ?').all(cls.id).map((r) => r.src));
   const groups = new Map();
   for (const t of cat.topics.values()) {
@@ -496,17 +521,18 @@ function view(cls) {
   const group = (c) => (c.fach ? `f:${c.fach}` : `i:${c.id}`);
   return {
     // Lernfelder mit gleicher Überschrift stehen nebeneinander
-    columns: cols.sort((a, b) => cols0.findIndex((c) => group(c) === group(a)) - cols0.findIndex((c) => group(c) === group(b)) || a.sort - b.sort).map((c) => ({ id: c.id, fach: c.fach, title: c.title, folder: c.folder, custom: !!c.custom, used: used.has(c.id) })),
+    columns: cols.sort((a, b) => cols0.findIndex((c) => group(c) === group(a)) - cols0.findIndex((c) => group(c) === group(b)) || a.sort - b.sort).map((c) => ({ id: c.id, fach: c.fach, title: c.title, folder: c.folder, custom: !!c.custom, used: used.has(c.id), eigen: !mine || mine.has(c.id) })),
     groups: list,
   };
 }
 
 function register(api) {
-  const load = (req, res, { write = true } = {}) => {
+  const load = (req, res, { write = true, lead = false } = {}) => {
     const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(Number(req.params.id));
     if (!cls || !auth.teachesClass(req.user, cls.id)) return void bad(res, 404, 'Klasse nicht gefunden.');
     if (staff.isStaffName(cls.name)) return void bad(res, 400, 'Die Lehrerklasse hat keine Themen-Tabelle.');
     if (write && cls.archived) return void bad(res, 409, 'Die Klasse ist im Archiv – nur lesen.');
+    if (lead && !auth.leadsClass(req.user, cls.id)) return void bad(res, 403, 'Fächer und Lernfelder legt die Klassenleitung an.');
     return cls;
   };
   const columnInput = (req, cls, self = null) => {
@@ -525,9 +551,9 @@ function register(api) {
     const others = db
       .prepare('SELECT * FROM classes WHERE themen = 1 AND id != ? ORDER BY archived, name COLLATE NOCASE')
       .all(cls.id)
-      .filter((c) => auth.teachesClass(req.user, c.id))
+      .filter((c) => auth.leadsClass(req.user, cls.id) && auth.leadsClass(req.user, c.id))
       .map((c) => ({ id: c.id, name: c.name }));
-    res.json({ ...view(cls), others, readOnly: !!cls.archived });
+    res.json({ ...view(cls, req.user), others, readOnly: !!cls.archived, leitung: auth.leadsClass(req.user, cls.id) });
   });
 
   api.post('/classes/:id/themen/vorschau', auth.requireTeacher, (req, res) => {
@@ -545,11 +571,15 @@ function register(api) {
     if (!cls) return;
     try {
       const picks = withChanges(cls, catalog(), req.body?.changes);
+      const mine = rollen.ownColumns(req.user, cls.id);
+      if (mine && foreignChange(catalog(), picksOf(cls.id), picks, mine)) return bad(res, 403, 'Du kannst nur Themen in deinem Fach ankreuzen.');
+      const groups = mine && groupsFor(req.user, cls, catalog());
       db.transaction(() => {
         db.prepare('DELETE FROM topic_picks WHERE class_id = ?').run(cls.id);
         const ins = db.prepare('INSERT INTO topic_picks (class_id, src, column_id) VALUES (?, ?, ?)');
         for (const [src, col] of picks) ins.run(cls.id, src, col);
-        markKnown(cls.id, catalog());
+        // Lehrkräfte haben nur die Themen ihrer Fächer gesehen und die, die sie geändert haben
+        markKnown(cls.id, catalog(), mine && ((t) => groups.has(`${t.dir}/${t.lf}`) || t.src in (req.body?.changes || {})));
         db.prepare('UPDATE classes SET themen = 1 WHERE id = ?').run(cls.id);
       })();
     } catch (e) {
@@ -564,7 +594,7 @@ function register(api) {
   });
 
   api.post('/classes/:id/themen/spalten', auth.requireTeacher, (req, res) => {
-    const cls = load(req, res);
+    const cls = load(req, res, { lead: true });
     if (!cls) return;
     try {
       ensureColumns(cls, ownLfFolders(cls, catalog()));
@@ -575,7 +605,7 @@ function register(api) {
   });
 
   api.put('/classes/:id/themen/spalten/:col', auth.requireTeacher, (req, res) => {
-    const cls = load(req, res);
+    const cls = load(req, res, { lead: true });
     if (!cls) return;
     const col = db.prepare('SELECT * FROM topic_columns WHERE id = ? AND class_id = ?').get(Number(req.params.col), cls.id);
     if (!col) return bad(res, 404, 'Spalte nicht gefunden.');
@@ -583,6 +613,7 @@ function register(api) {
       const v = columnInput(req, cls, col.id);
       // Spalten aus dem Material behalten ihren Ordner, sonst stimmt er nicht mehr mit dem Repo überein
       db.prepare('UPDATE topic_columns SET title = ?, fach = ?, folder = ? WHERE id = ?').run(v.title, v.fach, col.custom ? v.folder : col.folder, col.id);
+      rollen.renameFach(cls.id, col.fach || col.title, v.fach || v.title);
       if (col.custom && v.folder !== col.folder) require('./sync').syncAgain().catch(() => {});
       res.json({ ok: true });
     } catch (e) {
@@ -591,7 +622,7 @@ function register(api) {
   });
 
   api.delete('/classes/:id/themen/spalten/:col', auth.requireTeacher, (req, res) => {
-    const cls = load(req, res);
+    const cls = load(req, res, { lead: true });
     if (!cls) return;
     const col = db.prepare('SELECT * FROM topic_columns WHERE id = ? AND class_id = ?').get(Number(req.params.col), cls.id);
     if (!col) return bad(res, 404, 'Spalte nicht gefunden.');
@@ -602,4 +633,9 @@ function register(api) {
   });
 }
 
-module.exports = { register, catalog, plan, prepare, applyMoves, bindPath, inUse, waiting, fits, workedSql, countsSql };
+// Spalten der Klasse anlegen, falls noch keine da sind (für die Auswahl der Fächer)
+function ensureFor(cls) {
+  if (inUse(cls)) db.transaction(() => ensureColumns(cls, ownLfFolders(cls, catalog())))();
+}
+
+module.exports = { register, ensureFor, catalog, plan, prepare, applyMoves, bindPath, inUse, waiting, fits, workedSql, countsSql };

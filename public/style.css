@@ -919,3 +919,17 @@ table.topics tr.del th, table.topics tr.del td { background: var(--begonnen); }
 .topics-save[hidden] { display: none; }
 .topics-save > div:first-child { flex: 1; min-width: 16rem; }
 .topics-save ul { margin: .3rem 0 0; padding-left: 1.1rem; line-height: 1.5; max-height: 9rem; overflow: auto; }
+
+/* ---------- Rollen der Lehrkräfte (Reiter „Mitglieder“) ---------- */
+.roles table.list td { vertical-align: top; }
+.roles .picks { display: flex; flex-wrap: wrap; gap: .35rem .4rem; align-items: center; }
+.roles .pick { display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .6rem; border: 1px solid var(--line); border-radius: 99px; font-size: .9rem; background: var(--card); }
+.roles label.pick { cursor: pointer; margin: 0; }
+.roles .pick.on { background: var(--accent-soft); border-color: var(--accent); color: var(--jbs-blau); }
+.roles .pick input { margin: 0; width: auto; }
+.roles .dep { border-top: 1px solid var(--line); padding: .8rem 0; }
+.roles .dep .picks { margin-top: .4rem; }
+.roles .dep select { width: auto; }
+.roles .matrix-wrap { max-height: none; }
+.roles-open { background: var(--begonnen); padding: .5rem .8rem; border-radius: 6px; }
+.tick:disabled { cursor: not-allowed; opacity: .45; }
