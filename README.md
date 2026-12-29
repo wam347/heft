@@ -105,7 +105,8 @@ Hinter einem Reverse Proxy (z. B. Nginx Proxy Manager) muss die erlaubte Upload-
 `BACKUP_TIME=aus` schaltet die automatische Sicherung ab.
 
 **Verschlüsselung:** Auf der Karte legt der Admin einmal ein **Passwort für Sicherungen** fest (mindestens 12 Zeichen). Ab dann ist
-jede neue Sicherung mit AES-256 verschlüsselt, auch die nächtliche und der Ordner `dateien/`. Die Dateien enden zusätzlich auf `.gpg`.
+jede neue Sicherung mit AES-256 verschlüsselt, auch die nächtliche und der Ordner `dateien/`. Es sind normale ZIP-Dateien mit Passwort: `heft-….zip`,
+`lernportfolio-sicherung-….zip` und im Ordner `dateien/` je Datei eine `….sicher.zip`.
 
 - **Ohne Passwort ist eine Sicherung verloren.** Passwort-Manager und verschlossener Umschlag im Schultresor.
 - Beim Einspielen fragt das Heft nach dem Passwort, wenn das eingestellte nicht passt (neuer Server, ältere Sicherung).
@@ -116,13 +117,14 @@ jede neue Sicherung mit AES-256 verschlüsselt, auch die nächtliche und der Ord
   Die Verschlüsselung schützt also die Sicherungen, nicht den Server selbst.
 - `geloescht.json` im Sicherungsordner bleibt lesbar, darin stehen nur Nummern.
 
-**Ohne Heft öffnen (Windows):** [Gpg4win](https://www.gpg4win.de/) installieren, in Kleopatra „Entschlüsseln/Prüfen“ wählen, die Datei
-`….gpg` öffnen, Passwort eingeben, speichern. Das Ergebnis (`.tar.gz` oder `.sqlite.gz`) entpackt zum Beispiel 7-Zip. In der
-Kommandozeile: `gpg -o sicherung.tar.gz -d lernportfolio-sicherung-JJJJ-MM-TT.tar.gz.gpg`. Format: OpenPGP mit Passwort (`src/krypto.js`).
+**Ohne Heft öffnen (Windows):** Datei mit [7-Zip](https://www.7-zip.org/) oder WinRAR öffnen und das Passwort eingeben. Der
+Windows-Explorer allein kann AES-verschlüsselte ZIP-Dateien nicht öffnen. Das Passwort darf keine Umlaute enthalten, weil
+ZIP-Programme sie verschieden umsetzen. Dateinamen (nur Nummern) und Größen sind auch ohne Passwort zu sehen. Gegen Ausprobieren
+schützt bei ZIP vor allem ein langes Passwort, am besten vier zufällige Wörter. Technik: `src/krypto.js` (WinZip-Format AE-2).
 
 **Wiederherstellen:** Stack stoppen, im Volume `/data` die Datei `heft.sqlite` durch die entpackte Sicherung ersetzen
 (`gunzip -c heft-2026-12-24.sqlite.gz > heft.sqlite`, dabei `heft.sqlite-wal` und `heft.sqlite-shm` löschen) und den Inhalt
-von `dateien/` nach `/data` kopieren. Stack starten. Verschlüsselte Dateien vorher mit `gpg -d` entschlüsseln; einfacher ist
+von `dateien/` nach `/data` kopieren. Stack starten. Verschlüsselte Dateien vorher mit 7-Zip entpacken; einfacher ist
 „Alles einspielen“.
 
 ## Löschen und Löschfrist
@@ -761,7 +763,7 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/wetter.js` | Wetter für die Startseite über den Server |
 | `src/chat.js` | Gruppen-Chat der Aufträge: Rechte, Löschen, nur im Arbeitsspeicher |
 | `src/wechsel.js` | Klassenwechsel eines Schülers mit seinem Stand |
-| `src/krypto.js` | Verschlüsselte Sicherungen (OpenPGP) |
+| `src/krypto.js` | Verschlüsselte Sicherungen (ZIP mit AES-256) |
 | `src/export.js` | PDF-Export von Blatt und Heft |
 | `src/kopf.js` | Name, Datum, Klasse im Blattkopf: Lage im PDF, Eintrag beim ersten Öffnen |
 | `src/pptx.js` | Lösungsfelder aus PowerPoint lesen, Auswertung |

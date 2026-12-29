@@ -65,7 +65,7 @@ function benutzt() {
   return out;
 }
 function dateiWeg(name) {
-  for (const base of [cfg.DATA_DIR, path.join(cfg.BACKUP_DIR, 'dateien')]) for (const dir of ['bilder', 'audio']) for (const x of ['', '.gpg']) fs.rmSync(path.join(base, dir, name + x), { force: true });
+  for (const base of [cfg.DATA_DIR, path.join(cfg.BACKUP_DIR, 'dateien')]) for (const dir of ['bilder', 'audio']) for (const x of ['', '.sicher.zip']) fs.rmSync(path.join(base, dir, name + x), { force: true });
   db.prepare('DELETE FROM image_text WHERE id = ?').run(name);
   db.prepare('DELETE FROM datei_reste WHERE name = ?').run(name);
 }
@@ -76,7 +76,7 @@ function resteAufraeumen() {
   for (const base of [cfg.DATA_DIR, path.join(cfg.BACKUP_DIR, 'dateien')]) {
     for (const dir of ['bilder', 'audio']) {
       let names = [];
-      try { names = fs.readdirSync(path.join(base, dir)).map((n) => n.replace(/\.gpg$/, '')); } catch {}
+      try { names = fs.readdirSync(path.join(base, dir)).map((n) => n.replace(/\.sicher\.zip$/, '')); } catch {}
       for (const n of names) if (n.match(DATEI)?.[0] === n && !used.has(n)) da.add(n);
     }
   }

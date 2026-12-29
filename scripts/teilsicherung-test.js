@@ -7,7 +7,7 @@ const assert = require('assert');
 const { PDFDocument } = require('pdf-lib');
 const Database = require('better-sqlite3');
 
-const PORT = 5000 + Math.floor(Math.random() * 90);
+const PORT = 5000 + Math.floor(Math.random() * 50);
 const BASE = `http://127.0.0.1:${PORT}`;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'teil-test-'));
 const M = path.join(tmp, 'material'), DATA = path.join(tmp, 'data'), SICH = path.join(tmp, 'sicherung');
@@ -94,7 +94,7 @@ const hat = (dir, name) => [DATA, path.join(SICH, 'dateien')].map((b) => fs.exis
   sql("INSERT INTO job_fields (group_id, key, value, by_user) VALUES (1, 'x', 'Gruppe alt', ?)", peach.id);
   assert.ok((await admin('/backup/run', {})).ok);
   const liste = (await admin('/backup')).list[0].file;
-  const voll = (await admin('/backup/komplett.tar.gz')).buf;
+  const voll = (await admin('/backup/komplett')).buf;
   const nacht = fs.readFileSync(path.join(SICH, 'db', liste));
   const oeffnen = async (full) => {
     const r = full ? await admin('/backup/auswahl', voll, 'POST', 'application/octet-stream') : await admin(`/backup/auswahl/${liste}`, undefined, 'POST');

@@ -119,7 +119,7 @@ const stop = () => new Promise((ok) => { server.once('exit', ok); server.kill();
   assert.equal((await L(`/copies/${kopien[0].id}/feedback/audio?s=2`, Buffer.alloc(300, 7), 'POST', 'audio/webm')).code, 200);
   const audio = n('SELECT audio_file FROM feedback WHERE audio_file IS NOT NULL');
   assert.ok((await admin('/backup/run', {})).ok);
-  const voll = (await admin('/backup/komplett.tar.gz')).buf;
+  const voll = (await admin('/backup/komplett')).buf;
   assert.equal((await weg(L, undefined)).code, 409, 'ohne Download geht nichts');
   assert.equal((await weg(L, null)).code, 409);
   let z = await zip(L);

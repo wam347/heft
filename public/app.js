@@ -2057,15 +2057,15 @@ function backupCard() {
         : `✗ Letzte Sicherung fehlgeschlagen: ${l.error}`),
       passwortBereich({ h, api, toast, fmt, seit: st.passwort, onDone: load }),
       h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.4rem' },
-        h('a', { class: 'btn primary', href: '/api/backup/komplett.tar.gz', title: 'Datenbank und alle Dateien (PDFs, Bilder, Downloads, Sprachnachrichten) als eine Datei' }, '⬇ Sicherung des gesamten Lernportfolios'),
-        h('label', { class: 'btn', style: 'margin:0', title: 'Eine heruntergeladene Sicherung (.tar.gz) oder eine Datenbank-Sicherung (.sqlite.gz) zurückholen' }, '⬆ Alles einspielen …',
-          h('input', { type: 'file', accept: '.gz,.tgz,.sqlite,.gpg', hidden: '', onchange: (e) => {
+        h('a', { class: 'btn primary', href: '/api/backup/komplett', title: 'Datenbank und alle Dateien (PDFs, Bilder, Downloads, Sprachnachrichten) als eine Datei' }, '⬇ Sicherung des gesamten Lernportfolios'),
+        h('label', { class: 'btn', style: 'margin:0', title: 'Eine heruntergeladene Sicherung (.zip oder .tar.gz) oder eine Datenbank-Sicherung zurückholen' }, '⬆ Alles einspielen …',
+          h('input', { type: 'file', accept: '.gz,.tgz,.sqlite,.zip', hidden: '', onchange: (e) => {
             const file = e.target.files[0];
             e.target.value = '';
             if (file) restore(file.name, (k) => fetch(url('/api/backup/einspielen'), { method: 'POST', headers: { 'content-type': 'application/octet-stream', ...k }, body: file, credentials: 'same-origin' }));
           } })),
         h('label', { class: 'btn', style: 'margin:0', title: 'Nur ein Konto oder eine Klasse aus einer heruntergeladenen Sicherung zurückholen' }, '⬆ Konto oder Klasse einspielen …',
-          h('input', { type: 'file', accept: '.gz,.tgz,.sqlite,.gpg', hidden: '', onchange: (e) => {
+          h('input', { type: 'file', accept: '.gz,.tgz,.sqlite,.zip', hidden: '', onchange: (e) => {
             const file = e.target.files[0];
             e.target.value = '';
             if (file) auswahl(file.name, (k) => fetch('/api/backup/auswahl', { method: 'POST', headers: { 'content-type': 'application/octet-stream', ...k }, body: file, credentials: 'same-origin' }));
