@@ -1,5 +1,7 @@
 // Automatische Sicherung in einen Ordner (BACKUP_DIR), täglich zur eingestellten Uhrzeit.
 //   db/heft-JJJJ-MM-TT.sqlite.gz   Datenbank (Aufbewahrung: 7 täglich, 4 wöchentlich, 6 monatlich)
+//   db/heft-JJJJ-MM-TT_HHMMSS-von-hand.sqlite.gz bzw. …-vor-einspielen.sqlite.gz: eigene Dateien, damit die
+//                                  Nachtsicherung vom selben Tag bleibt (je die 5 neuesten, höchstens 30 Tage)
 //   dateien/…                      Spiegel aller Dateien (PDFs, Bilder, Downloads, Sprachnachrichten);
 //                                  die Dateien ändern sich nie, deshalb wird nur Neues kopiert.
 // Wiederherstellen: siehe README (Abschnitt Sicherung).
@@ -12,6 +14,10 @@ const cfg = require('./config');
 const db = require('./db');
 
 const DIR = cfg.BACKUP_DIR;
+const NAME = /^heft-(\d{4})-(\d{2})-(\d{2})(?:_\d{6}-(von-hand|vor-einspielen))?\.sqlite\.gz$/;
+const ZUSATZ = { 'von Hand': 'von-hand', 'vor dem Einspielen': 'vor-einspielen' };
+const ZUSATZ_ANZAHL = 5;
+const ZUSATZ_TAGE = 30;
 const SKIP = new Set(['material', 'backup', 'tmp']);
 let running = null;
 let lastRun = null;
@@ -57,7 +63,7 @@ function mirror(src, dst, stats) {
 }
 
 // Welche Datenbank-Sicherungen bleiben? 7 täglich, 4 wöchentlich (Sonntag), 6 monatlich (Monatserster bzw. erste im Monat)
-function keepSet(files) {
+function keepSet(files, now = new Date()) {
   const dated = files
     .map((f) => ({ f, m: /^heft-(\d{4})-(\d{2})-(\d{2})\.sqlite\.gz$/.exec(f) }))
     .filter((x) => x.m)
@@ -83,6 +89,13 @@ function keepSet(files) {
   }
   const monthly = dated.filter((x) => x.first).slice(0, 6);
   for (const x of monthly) keep.add(x.f);
+  // von Hand und vor dem Einspielen: je die neuesten, der Name sortiert nach Zeit
+  const ab = new Date(now);
+  ab.setDate(ab.getDate() - ZUSATZ_TAGE);
+  for (const art of Object.values(ZUSATZ)) {
+    const eigene = files.filter((f) => NAME.exec(f)?.[4] === art).sort().reverse();
+    for (const f of eigene.slice(0, ZUSATZ_ANZAHL)) if (f.slice(5, 15) >= dayStr(ab)) keep.add(f);
+  }
   return keep;
 }
 
@@ -95,10 +108,12 @@ async function run(reason = 'zeitgesteuert') {
       if (!DIR) throw new Error('Kein Sicherungsordner eingestellt (BACKUP_DIR).');
       const dbDir = path.join(DIR, 'db');
       fs.mkdirSync(dbDir, { recursive: true });
-      const day = dayStr(new Date());
-      const tmp = path.join(dbDir, `.heft-${day}.sqlite`);
+      const now = new Date();
+      const zusatz = ZUSATZ[reason] ? `_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${ZUSATZ[reason]}` : '';
+      const name = `heft-${dayStr(now)}${zusatz}.sqlite`;
+      const tmp = path.join(dbDir, `.${name}`);
       await snapshot(tmp); // konsistenter Schnappschuss, auch während das Heft läuft
-      const target = path.join(dbDir, `heft-${day}.sqlite.gz`);
+      const target = path.join(dbDir, `${name}.gz`);
       await pipeline(fs.createReadStream(tmp), zlib.createGzip({ level: 6 }), fs.createWriteStream(`${target}.part`));
       fs.renameSync(`${target}.part`, target);
       fs.rmSync(tmp, { force: true });
@@ -153,7 +168,7 @@ function status() {
       .filter((f) => /^heft-.*\.sqlite\.gz$/.test(f))
       .sort()
       .reverse()
-      .map((f) => ({ file: f, bytes: fs.statSync(path.join(DIR, 'db', f)).size }));
+      .map((f) => ({ file: f, bytes: fs.statSync(path.join(DIR, 'db', f)).size, art: NAME.exec(f)?.[4] || null }));
   } catch {}
   return { dir: DIR, time: cfg.BACKUP_TIME, last: lastRun, running: !!running, list };
 }
@@ -164,10 +179,9 @@ function schedule() {
   const [hh, mm] = cfg.BACKUP_TIME.split(':').map(Number);
   const tick = () => {
     const now = new Date();
-    const st = status();
-    const lastDay = st.last?.ok ? dayStr(new Date(st.last.at)) : null;
     const due = now.getHours() > hh || (now.getHours() === hh && now.getMinutes() >= mm);
-    if (due && lastDay !== dayStr(now)) run().catch(() => {});
+    // Sicherungen von Hand zählen nicht: die tägliche kommt trotzdem
+    if (due && !fs.existsSync(path.join(DIR, 'db', `heft-${dayStr(now)}.sqlite.gz`))) run().catch(() => {});
   };
   setTimeout(tick, 60e3);
   setInterval(tick, 5 * 60e3).unref();
@@ -309,7 +323,7 @@ function register(api, auth) {
   api.post('/backup/einspielen/:file', auth.requireAdmin, async (req, res) => {
     const f = String(req.params.file);
     const p = path.join(DIR, 'db', f);
-    if (!/^heft-\d{4}-\d{2}-\d{2}\.sqlite\.gz$/.test(f) || !fs.existsSync(p)) return bad(res, 404, 'Nicht gefunden.');
+    if (!NAME.test(f) || !fs.existsSync(p)) return bad(res, 404, 'Nicht gefunden.');
     const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'heft-einspielen-'));
     try {
       const plain = path.join(tmp, 'heft.sqlite');
@@ -331,7 +345,7 @@ function register(api, auth) {
   });
   api.get('/backup/download/:file', auth.requireAdmin, (req, res) => {
     const f = String(req.params.file);
-    if (!/^heft-\d{4}-\d{2}-\d{2}\.sqlite\.gz$/.test(f)) return bad(res, 404, 'Nicht gefunden.');
+    if (!NAME.test(f)) return bad(res, 404, 'Nicht gefunden.');
     const p = path.join(DIR, 'db', f);
     if (!fs.existsSync(p)) return bad(res, 404, 'Nicht gefunden.');
     res.download(p, f);

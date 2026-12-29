@@ -1401,6 +1401,7 @@ const step = (t) => console.log('✓', t);
     assert.ok(fs.readdirSync(path.join(bdir, 'dateien', 'audio')).length === 1, 'Sprachnachricht gesichert');
     const bk2 = await admin('/api/backup/run', { body: {} });
     assert.equal(bk2.copied, 0, 'beim zweiten Mal nichts Neues');
+    assert.match(gz[0], /^heft-\d{4}-\d{2}-\d{2}_\d{6}-von-hand\.sqlite\.gz$/, 'von Hand: eigene Datei neben der Nachtsicherung');
     assert.equal((await admin(`/api/backup/download/${gz[0]}`, { raw: true })).status, 200);
     assert.equal((await admin('/api/backup/download/..%2Fheft.sqlite', { raw: true })).status, 404);
     // Aufbewahrung 7 täglich + 4 wöchentlich + 6 monatlich
@@ -1414,6 +1415,11 @@ const step = (t) => console.log('✓', t);
     const keep = keepSet(files);
     assert.ok(keep.size >= 14 && keep.size <= 17, `behält ${keep.size}`);
     assert.ok(keep.has(files[399]) && keep.has(files[393]) && !keep.has(files[300]));
+    const eigene = [...Array(8)].flatMap((_, i) => ['von-hand', 'vor-einspielen'].map((a) => `heft-2027-02-0${i + 1}_120000-${a}.sqlite.gz`));
+    const k2 = keepSet([...files, ...eigene], new Date(2027, 1, 9));
+    assert.equal(k2.size, keep.size + 10, 'je die 5 neuesten zusätzlich, die Nachtsicherungen bleiben');
+    assert.ok(k2.has(eigene[15]) && k2.has(eigene[6]) && !k2.has(eigene[5]));
+    assert.equal(keepSet([...files, ...eigene], new Date(2027, 3, 1)).size, keep.size, 'nach 30 Tagen weg');
     step('Sicherung: Datenbank und Dateien, nur Neues kopiert, Aufbewahrung 7/4/6');
   }
 
@@ -1559,6 +1565,11 @@ const step = (t) => console.log('✓', t);
   // ---------- Sicherung herunterladen und einspielen (Admin, wie bei Mainboard 3D) ----------
   {
     assert.equal((await teacher('/api/backup/komplett.tar.gz', { raw: true })).status, 403, 'nur Admin');
+    // Nachtsicherung von heute: darf weder durch „Jetzt sichern“ noch durch das Einspielen überschrieben werden
+    const heute = new Date();
+    const nacht = path.join(tmp, 'sicherung', 'db', `heft-${heute.getFullYear()}-${String(heute.getMonth() + 1).padStart(2, '0')}-${String(heute.getDate()).padStart(2, '0')}.sqlite.gz`);
+    fs.writeFileSync(nacht, 'Stand der Nacht');
+    assert.ok((await admin('/api/backup/run', { body: {} })).ok);
     const full = await admin('/api/backup/komplett.tar.gz', { raw: true });
     assert.equal(full.status, 200);
     const tarFile = path.join(tmp, 'komplett.tar.gz');
@@ -1587,6 +1598,8 @@ const step = (t) => console.log('✓', t);
     assert.ok(Array.isArray(classes._data) && !classes._data.some((c) => c.name === 'NACH-DER-SICHERUNG'), 'alter Stand zurück, Anmeldung gilt weiter');
     const st2 = await admin('/api/backup');
     assert.ok(st2.list.length >= 1 && st2.last.reason === 'vor dem Einspielen', 'vorher automatisch gesichert');
+    assert.equal(fs.readFileSync(nacht, 'utf8'), 'Stand der Nacht', 'Nachtsicherung unverändert');
+    assert.equal(st2.list[0].art, 'vor-einspielen');
     // automatische Sicherung aus der Liste zurückholen (enthält die Marker-Klasse)
     const exited2 = new Promise((r) => server.once('exit', r));
     const rs2 = await admin(`/api/backup/einspielen/${st2.list[0].file}`, { method: 'POST' });

@@ -1963,10 +1963,10 @@ function backupCard() {
           load();
         } }, st.running ? 'Sichert …' : '💾 Jetzt sichern')),
       h('p', { class: 'muted small' }, 'Die Sicherung des gesamten Lernportfolios enthält die Datenbank und alle Dateien: Arbeitsblätter, Bilder, Downloads und Sprachnachrichten. Für den Umzug oder einen defekten Server.'),
-      h('h3', { style: 'margin:1rem 0 .3rem;font-size:1rem' }, 'Sicherung der Datenbank ', h('span', { class: 'muted small' }, `(${st.list.length}, automatisch)`)),
+      h('h3', { style: 'margin:1rem 0 .3rem;font-size:1rem' }, 'Sicherung der Datenbank ', h('span', { class: 'muted small' }, `(${st.list.length})`)),
       h('p', { class: 'muted small' }, 'Enthält alle Einträge der Schüler, Korrekturen, Punkte, Konten und Klassen, aber keine Dateien. Die liegen einmal im Sicherungsordner auf dem Server.'),
       st.list.length ? h('ul', { class: 'rows' }, st.list.map((f) => h('li', {},
-        h('div', { class: 'main' }, f.file, h('div', { class: 'meta' }, size(f.bytes))),
+        h('div', { class: 'main' }, f.file, h('div', { class: 'meta' }, size(f.bytes) + ({ 'von-hand': ' · von Hand', 'vor-einspielen': ' · vor dem Einspielen' }[f.art] || ''))),
         h('a', { class: 'btn', href: `/api/backup/download/${f.file}`, title: 'Herunterladen' }, '⤓'),
         h('button', { title: 'Diesen Stand zurückholen', onclick: () => restore(f.file, () => fetch(url(`/api/backup/einspielen/${f.file}`), { method: 'POST', credentials: 'same-origin' })) }, '↺ Einspielen')))) : h('p', { class: 'muted small' }, 'Noch keine.'),
       h('label', { class: 'chk small wrap' }, back, ' Beim Einspielen auch endgültig gelöschte Konten und Klassen zurückholen (nur nach einem Versehen; ihre Bilder und Sprachnachrichten sind nur in einer heruntergeladenen Sicherung noch dabei)'),
