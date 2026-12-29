@@ -1,4 +1,4 @@
-// Protokoll: Wer hat Daten gelöscht, heruntergeladen, eine Sicherung benutzt, Passwörter zurückgesetzt oder Rechte geändert?
+// Protokoll: Wer hat Daten gelöscht, eine Sicherung benutzt, Passwörter zurückgesetzt oder Rechte geändert?
 // Nur Admins sehen es. Einträge verfallen nach TAGE. Namen stehen nur als Verweis auf das Konto darin: Ist das Konto gelöscht,
 // ist auch der Name weg. Das Protokoll kommt nicht in die Sicherung und überlebt das Einspielen einer alten Sicherung.
 const fs = require('fs');
@@ -15,13 +15,13 @@ CREATE TABLE IF NOT EXISTS protokoll (
   at TEXT NOT NULL DEFAULT (datetime('now')),
   user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,        -- wer
   betroffen_id INTEGER REFERENCES users(id) ON DELETE SET NULL,   -- um wen es geht (wenn genau eine Person)
-  art TEXT NOT NULL,                                              -- loeschen | download | sicherung | konto | rechte
+  art TEXT NOT NULL,                                              -- loeschen | sicherung | konto | rechte
   text TEXT NOT NULL                                              -- ohne Namen von Personen
 );
 CREATE INDEX IF NOT EXISTS protokoll_at ON protokoll (at);
 `);
 
-const ARTEN = ['loeschen', 'download', 'sicherung', 'konto', 'rechte'];
+const ARTEN = ['loeschen', 'sicherung', 'konto', 'rechte'];
 
 function merken(user, art, text, betroffen = null) {
   if (!ARTEN.includes(art)) throw new Error(`Protokoll: ${art}?`);
@@ -53,8 +53,19 @@ function uebernehmen() {
   fs.rmSync(UEBERNAHME, { force: true });
 }
 
+// Die Kopie für die Sicherung enthält kein Protokoll
+function stripFile(file) {
+  const d = new (require('better-sqlite3'))(file);
+  try {
+    d.pragma('secure_delete = ON');
+    d.prepare('DELETE FROM protokoll').run();
+  } finally { d.close(); }
+}
+
 function start() {
   uebernehmen();
+  // Downloads standen nur kurz im Protokoll
+  db.prepare("DELETE FROM protokoll WHERE art = 'download' OR (art = 'sicherung' AND text LIKE '%heruntergeladen%')").run();
   purge();
   setInterval(purge, 6 * 3600e3).unref();
 }
@@ -73,4 +84,4 @@ function register(api, auth) {
   });
 }
 
-module.exports = { TAGE, merken, mitnehmen, start, register, purge };
+module.exports = { TAGE, merken, mitnehmen, stripFile, start, register, purge };

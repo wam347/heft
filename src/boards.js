@@ -47,6 +47,12 @@ function accessInner(user, boardId) {
     return open ? { board, can: 'edit', role: 'teacher' } : { board, can: null };
   }
   const member = db.prepare("SELECT 1 FROM memberships WHERE user_id = ? AND class_id = ? AND role = 'student'").get(user.id, board.class_id);
+  // Nach einem Klassenwechsel: eigene und mit ihm geteilte Seiten und solche, an denen er mitgearbeitet hat, nur lesen
+  if (!member && auth.warInKlasse(user, board.class_id)) {
+    const seins = board.owner_id === user.id || db.prepare('SELECT 1 FROM board_shares WHERE board_id = ? AND user_id = ?').get(board.id, user.id)
+      || db.prepare('SELECT 1 FROM board_items WHERE board_id = ? AND author_id = ? AND deleted = 0').get(board.id, user.id);
+    return { board, can: seins ? 'view' : null, role: 'viewer' };
+  }
   if (!member) return { board, can: null };
   if (examRunning(board.class_id)) return { board, can: null, locked: true };
   // Die Lehrkraft präsentiert diese Seite: alle aus der Klasse dürfen zusehen
@@ -164,7 +170,7 @@ function register(api) {
   // Seiten einer Klasse, die der Benutzer sehen darf
   api.get('/classes/:id/boards', auth.requireUser, (req, res) => {
     const classId = Number(req.params.id);
-    if (!auth.memberOfClass(req.user, classId)) return res.status(403).json({ error: 'Kein Zugriff.' });
+    if (!auth.memberOfClass(req.user, classId) && !auth.warInKlasse(req.user, classId)) return res.status(403).json({ error: 'Kein Zugriff.' });
     const teacher = auth.teachesClass(req.user, classId);
     const locked = classLocked(classId);
     const rows = db.prepare('SELECT * FROM boards WHERE class_id = ? ORDER BY in_area DESC, title COLLATE NOCASE, id').all(classId);

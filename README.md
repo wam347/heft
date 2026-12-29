@@ -104,9 +104,26 @@ Hinter einem Reverse Proxy (z. B. Nginx Proxy Manager) muss die erlaubte Upload-
 (`client_max_body_size`).
 `BACKUP_TIME=aus` schaltet die automatische Sicherung ab.
 
+**Verschlüsselung:** Auf der Karte legt der Admin einmal ein **Passwort für Sicherungen** fest (mindestens 12 Zeichen). Ab dann ist
+jede neue Sicherung mit AES-256 verschlüsselt, auch die nächtliche und der Ordner `dateien/`. Die Dateien enden zusätzlich auf `.gpg`.
+
+- **Ohne Passwort ist eine Sicherung verloren.** Passwort-Manager und verschlossener Umschlag im Schultresor.
+- Beim Einspielen fragt das Heft nach dem Passwort, wenn das eingestellte nicht passt (neuer Server, ältere Sicherung).
+- Nach einem Wechsel des Passworts brauchen ältere Datenbank-Sicherungen und heruntergeladene Dateien weiter das alte.
+- Sicherungen von vorher bleiben unverschlüsselt und lassen sich weiter einspielen. Im Sicherungsordner fallen sie nach und nach weg,
+  spätestens nach rund sechs Monaten. Der Ordner `dateien/` wird sofort umgestellt.
+- Damit die Nachtsicherung läuft, liegt das Passwort auf dem Server in `/data/sicherung-passwort.json`. Es kommt in keine Sicherung.
+  Die Verschlüsselung schützt also die Sicherungen, nicht den Server selbst.
+- `geloescht.json` im Sicherungsordner bleibt lesbar, darin stehen nur Nummern.
+
+**Ohne Heft öffnen (Windows):** [Gpg4win](https://www.gpg4win.de/) installieren, in Kleopatra „Entschlüsseln/Prüfen“ wählen, die Datei
+`….gpg` öffnen, Passwort eingeben, speichern. Das Ergebnis (`.tar.gz` oder `.sqlite.gz`) entpackt zum Beispiel 7-Zip. In der
+Kommandozeile: `gpg -o sicherung.tar.gz -d lernportfolio-sicherung-JJJJ-MM-TT.tar.gz.gpg`. Format: OpenPGP mit Passwort (`src/krypto.js`).
+
 **Wiederherstellen:** Stack stoppen, im Volume `/data` die Datei `heft.sqlite` durch die entpackte Sicherung ersetzen
 (`gunzip -c heft-2026-12-24.sqlite.gz > heft.sqlite`, dabei `heft.sqlite-wal` und `heft.sqlite-shm` löschen) und den Inhalt
-von `dateien/` nach `/data` kopieren. Stack starten.
+von `dateien/` nach `/data` kopieren. Stack starten. Verschlüsselte Dateien vorher mit `gpg -d` entschlüsseln; einfacher ist
+„Alles einspielen“.
 
 ## Löschen und Löschfrist
 
@@ -121,7 +138,9 @@ Karte **🗑 Konten und Klassen löschen** (Startseite und *Konto*, nur Admin):
   So wird niemand gelöscht, der nur auf die neue Klasse wartet. Ist das Schulkonto in LLDAP gelöscht, gelten einfach die 30 Tage.
 - **Prüfungen:** Liegen von einem Konto noch geschriebene Prüfungen im Heft, warnt die Karte. Erst sichern, siehe [Prüfungen](#prüfungen).
 - **Klasse oder Archiv** und **einzelnes Konto** gehen jederzeit, zur Bestätigung wird der Name eingetippt.
-- Gelöscht werden Blätter, Einträge, Punkte, eigene Seiten, Lernkarten, Vokabeln, Chat, Rückmeldungen, Bilder und Sprachnachrichten,
+- **Aufstieg und Klassenwechsel:** Eine Klasse oder ein Archiv lässt sich nicht löschen, solange darin Arbeiten von Schülern liegen, die
+  auch in einer anderen Klasse sind.
+- Gelöscht werden Blätter, Einträge, Punkte, eigene Seiten, Lernkarten, Vokabeln, Rückmeldungen, Bilder und Sprachnachrichten,
   auch die Dateien im Sicherungsordner. Was mehreren gehört, bleibt ohne Namen: Gruppenseiten, Doku der Gruppe, Stapel und
   Vokabelliste der Klasse.
 - **Sicherungen:** Ältere Datenbank-Sicherungen enthalten die Einträge noch rund sechs Monate, bis sie wegfallen. Beim Einspielen einer
@@ -132,8 +151,8 @@ Karte **🗑 Konten und Klassen löschen** (Startseite und *Konto*, nur Admin):
 
 ## Protokoll und Datenschutzseite
 
-- **📋 Protokoll** (Startseite und *Konto*, nur Admin): wer Konten, Klassen oder Prüfungen gelöscht, PDFs, ZIPs oder Excel-Listen
-  heruntergeladen, Sicherungen benutzt, Passwörter zurückgesetzt oder Rechte geändert hat. Einträge verfallen nach 90 Tagen, stehen
+- **📋 Protokoll** (Startseite und *Konto*, nur Admin): wer Konten, Klassen oder Prüfungen gelöscht, Sicherungen
+  eingespielt, Passwörter zurückgesetzt oder Rechte geändert hat. Downloads stehen nicht darin. Einträge verfallen nach 90 Tagen, stehen
   nicht in Sicherungen und bleiben beim Einspielen einer alten Sicherung erhalten. Technik: `src/protokoll.js`.
 - **Datenschutz** (kleiner Link ganz unten, auch vor der Anmeldung): Infoseite in einfacher Sprache. Text in
   `public/datenschutz-ui.js`, der Link ist eine Zeile in `public/index.html` (`#fuss`) und lässt sich dort verschieben.
@@ -610,14 +629,13 @@ einem durchgeführten Auftrag geht auch „nachholen lassen“. Die Anwesenheit 
 
 **Gruppen-Chat:** Jede Gruppe hat je Auftrag einen eigenen Chat.
 
-- Es schreiben nur die Mitglieder der Gruppe, solange der Auftrag läuft. Danach können sie nur noch lesen. Neue Nachrichten zeigt
+- Es schreiben nur die Mitglieder der Gruppe, solange der Auftrag läuft. Neue Nachrichten zeigt
   die rote Leiste „Auftrag öffnen“ auch auf allen anderen Seiten. Es gibt keine Benachrichtigung aufs Gerät.
 - Wer den Auftrag als Lehrkraft sieht (Lehrkräfte des Fachs, Leitungen, Admin), kann mitlesen und Nachrichten löschen. Das steht für
   die Schüler immer oben im Chat. In der Übersicht des Auftrags führt „💬 Chat“ zur jeweiligen Gruppe.
 - Eigene Nachrichten kann jeder löschen. Es bleibt nur der Hinweis, dass dort etwas gelöscht wurde.
-- **Löschfrist:** Jede Nachricht wird 30 Tage nach dem Schreiben gelöscht, mit dem Auftrag sofort (`CHAT_TAGE` in `src/chat.js`).
-  Chats stehen weder in der Doku noch im Heft-PDF, in der Suche oder in der Sicherung. Nach dem Einspielen einer Sicherung sind
-  sie deshalb leer.
+- **Nicht gespeichert:** Nachrichten stehen nur im Arbeitsspeicher. Sie sind weg, sobald der Auftrag abgeschlossen ist, der Server neu
+  startet oder zwölf Stunden vorbei sind (`STUNDEN` in `src/chat.js`). Sie stehen in keiner Sicherung, Doku oder Suche.
 - Während einer Prüfung ist der Chat für Schüler gesperrt. Wer allein arbeitet, hat keinen Chat.
 
 **Ticketdatei** neben dem Arbeitsblatt im Material-Repo, der Name beginnt mit `_Auftrag`, z. B. `_Auftrag 2.4.4 Arbeitsspeicher.txt`:
@@ -660,9 +678,24 @@ sehen dort ihren eigenen Stand als Balken mit dem Durchschnitt der Klasse.
 **Konto → Schuljahreswechsel** (ab Klassenleitung): je Klasse „hochstufen“ (z. B. IT10A → IT11A, neues Schuljahr) oder „Ausbildung
 beendet – archivieren“. Hochstufen legt die neue Klasse mit denselben Schülern und Lehrkräften an; sie bekommt das Material
 aus dem passenden Ordner. Die alte Klasse wird zum Archiv („IT10A (2026/27)“): Schüler sehen ihr Heft weiter, aber nur zum
-Lesen; auf der Startseite steht es unter „📦 Archiv“. Der alte Name ist danach frei für den nächsten Jahrgang – deshalb von
+Lesen; auf der Startseite steht es unter „📦 Archiv“. Vokabeln, Stapel
+und Zeitzuschlag kommen in die neue Klasse mit. Der alte Name ist danach frei für den nächsten Jahrgang – deshalb von
 oben nach unten vorgehen (erst die Abschlussklassen). Im Archiv: **⤓ Alle Hefte als ZIP** (je Schüler eine PDF) und
 „Wieder aktivieren“.
+
+### Klassenwechsel
+
+**Mitglieder → Klasse wechseln …** (wer beide Klassen leitet: Klassenleitung beider, Fachbereichsleitung oder Admin; nicht während einer
+Prüfung). Der Schüler nimmt seinen Stand mit:
+
+- Bearbeitete Blätter, die es in der neuen Klasse auch gibt (dieselbe Datei im Material), ziehen samt Einträgen, Korrektur und Punkten
+  um. Bekommt die neue Klasse ein Blatt erst später, zieht der Stand dann nach.
+- Mit kommen auch eigene Seiten, Lernkarten, das persönliche Vokabelbuch, Termine, Links und der Zeitzuschlag.
+- Alles andere bleibt in der bisherigen Klasse: Prüfungen, Aufträge, geteilte Seiten, Blätter, die die neue Klasse nicht hat. Hat er ein
+  Blatt in beiden Klassen bearbeitet, bleiben beide Stände. Der Schüler liest das weiter unter „📦 Archiv“.
+- Mit LLDAP zusätzlich die Gruppe dort ändern. Das Heft nimmt ihn sonst nicht wieder in die alte Klasse auf, solange er in einer
+  anderen ist.
+- „Entfernen“ ist nur für Schüler, die die Schule verlassen. Technik: `src/wechsel.js`.
 
 **Klassendaten** (Reiter Mitglieder): Schuljahr und Ausbildungsberuf fürs Deckblatt des Heft-PDFs. Ist kein Beruf
 eingetragen, wird er aus dem Klassennamen geraten (TAI → Technische/r Assistent/in für Informatik, IT → Fachinformatiker/in
@@ -726,7 +759,9 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/loeschen.js` | Konten, Klassen und Archive löschen, Löschfrist, unbenutzte Dateien |
 | `src/lldap-abgleich.js` | In LLDAP gelöschte Konten abmelden |
 | `src/wetter.js` | Wetter für die Startseite über den Server |
-| `src/chat.js` | Gruppen-Chat der Aufträge: Rechte, Löschen, Löschfrist |
+| `src/chat.js` | Gruppen-Chat der Aufträge: Rechte, Löschen, nur im Arbeitsspeicher |
+| `src/wechsel.js` | Klassenwechsel eines Schülers mit seinem Stand |
+| `src/krypto.js` | Verschlüsselte Sicherungen (OpenPGP) |
 | `src/export.js` | PDF-Export von Blatt und Heft |
 | `src/kopf.js` | Name, Datum, Klasse im Blattkopf: Lage im PDF, Eintrag beim ersten Öffnen |
 | `src/pptx.js` | Lösungsfelder aus PowerPoint lesen, Auswertung |

@@ -5,6 +5,7 @@ const { PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString, PDFDict, PDFAr
 const fontkit = require('@pdf-lib/fontkit');
 const db = require('./db');
 const cfg = require('./config');
+const auth = require('./auth');
 
 const FONT_DIR = path.dirname(require.resolve('dejavu-fonts-ttf/package.json'));
 const FONT = fs.readFileSync(path.join(FONT_DIR, 'ttf', 'DejaVuSans.ttf'));
@@ -688,6 +689,7 @@ async function exportHeft(studentId, classId, { forStudent = false, viewer = nul
   for (const b of boardRows) {
     if (jobBoards.has(b.id)) continue;
     if (limited && !require('./boards').access(viewer, b.id).can) continue;
+    if (auth.warInKlasse(student, classId) && !require('./boards').access(student, b.id).can) continue;
     // Präsentation, für die die Lehrkraft das PDF nicht erlaubt hat
     if (forStudent && !require('./present').rightsOf(b).mayPdf) continue;
     copies.push({ id: `b${b.id}`, boardId: b.id, status: '', title: b.title, section: b.section, kind: 'board', pages_json: JSON.stringify(pagesOf(b)) });

@@ -87,6 +87,8 @@ async function login(req, res) {
         // in fehlende Klassen aufnehmen und Blätter verteilen (aus Klassen wird niemand automatisch entfernt)
         const sync = require('./sync');
         for (const cid of classIds) {
+          // Im Heft in eine andere Klasse gewechselt, die Gruppe in LLDAP ist noch die alte: nicht wieder aufnehmen
+          if (db.prepare("SELECT 1 FROM fruehere_klassen f WHERE f.user_id = ? AND f.class_id = ? AND EXISTS (SELECT 1 FROM memberships m JOIN classes c ON c.id = m.class_id WHERE m.user_id = f.user_id AND c.archived = 0)").get(user.id, cid)) continue;
           const added = db.prepare("INSERT OR IGNORE INTO memberships (user_id, class_id, role) VALUES (?, ?, 'student')").run(user.id, cid).changes;
           if (added) sync.distributeToClass(cid);
         }
@@ -213,6 +215,9 @@ function memberOfClass(user, classId) {
   return teachesClass(user, classId) || !!db.prepare('SELECT 1 FROM memberships WHERE user_id = ? AND class_id = ?').get(user.id, classId);
 }
 
+// Hat die Klasse gewechselt: liest seine Sachen in der früheren Klasse weiter, sonst nichts
+const warInKlasse = (user, classId) => user.role === 'student' && !!db.prepare('SELECT 1 FROM fruehere_klassen WHERE user_id = ? AND class_id = ?').get(user.id, classId);
+
 // Zugriff auf eine Schülerkopie: der Schüler selbst oder eine Lehrkraft, die das Fach sehen darf.
 function copyAccess(user, copyId) {
   const copy = db
@@ -223,6 +228,7 @@ function copyAccess(user, copyId) {
     .get(copyId);
   if (!copy) return { copy: null, role: null };
   if (copy.student_id === user.id) {
+    if (warInKlasse(user, copy.class_id)) copy.archived = 1;
     const blocked = require('./exams').studentBlock(copy);
     if (blocked) return { copy: null, role: null, blocked };
     return { copy, role: 'student' };
@@ -266,6 +272,7 @@ module.exports = {
   teachesSheet,
   leadsClass,
   memberOfClass,
+  warInKlasse,
   copyAccess,
   publicUser,
   ensureAdmin,

@@ -1,5 +1,5 @@
-// Karte „Protokoll“ (nur Admin): wer gelöscht, heruntergeladen, Sicherungen benutzt oder Rechte geändert hat.
-const ART = { loeschen: '🗑 Gelöscht', download: '⤓ Heruntergeladen', sicherung: '💾 Sicherung', konto: '🔑 Konto', rechte: '👥 Rechte' };
+// Karte „Protokoll“ (nur Admin): wer gelöscht, Sicherungen eingespielt oder Rechte geändert hat.
+const ART = { loeschen: '🗑 Gelöscht', sicherung: '💾 Sicherung', konto: '🔑 Konto', rechte: '👥 Rechte' };
 
 export function protocolCard({ h, api, fmt }) {
   const list = h('ul', { class: 'rows' });
@@ -19,5 +19,5 @@ export function protocolCard({ h, api, fmt }) {
   }
   const box = h('details', { ontoggle: () => { if (box.open) load(); } }, h('summary', {}, 'Einträge zeigen'), pick, list, more, note);
   return h('section', { class: 'card' }, h('h2', { style: 'margin-top:0;font-size:1.1rem' }, '📋 Protokoll ', h('span', { class: 'muted small' }, '– nur für Administratoren')),
-    h('p', { class: 'small' }, 'Wer hat Daten gelöscht oder heruntergeladen, Sicherungen benutzt, Passwörter zurückgesetzt oder Rechte geändert?'), box);
+    h('p', { class: 'small' }, 'Wer hat Daten gelöscht, Sicherungen eingespielt, Passwörter zurückgesetzt oder Rechte geändert?'), box);
 }

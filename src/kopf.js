@@ -183,7 +183,7 @@ function written(copyId, head) {
   return [...new Set(head.filter(hit).map((f) => f.k))];
 }
 
-const open = (copy) => !copy.archived && ['offen', 'begonnen'].includes(copy.status);
+const open = (copy) => !copy.archived && !db.prepare('SELECT 1 FROM fruehere_klassen WHERE user_id = ? AND class_id = ?').get(copy.student_id, copy.class_id) && ['offen', 'begonnen'].includes(copy.status);
 
 function firstState(copy, head, day) {
   // Schon vor dieser Funktion angefangen: das Datum von damals

@@ -88,7 +88,7 @@ function isExamSheet(sheetId) {
 // Darf der Schüler diese Kopie gerade öffnen? → null oder Fehlermeldung
 function studentBlock(copy) {
   const running = runningExam(copy.class_id);
-  if (running && running !== copy.sheet_id) return 'Während der Prüfung ist das übrige Lernportfolio gesperrt.';
+  if (running && !db.prepare('SELECT 1 FROM fruehere_klassen WHERE user_id = ? AND class_id = ?').get(copy.student_id, copy.class_id) && running !== copy.sheet_id) return 'Während der Prüfung ist das übrige Lernportfolio gesperrt.';
   if (isExamSheet(copy.sheet_id)) {
     if (isHidden(copy.sheet_id)) return 'Diese Prüfung ist nicht mehr im Lernportfolio.';
     const st = examState(copy.sheet_id);
@@ -299,7 +299,6 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
     res.set('Content-Disposition', `attachment; filename="${name.normalize('NFKD').replace(/[^\x20-\x7e]/g, '')}"; filename*=UTF-8''${encodeURIComponent(name)}`);
     res.set('X-Heft-Stand', stand);
     res.set('Cache-Control', 'private, no-store');
-    protokoll.merken(req.user, 'download', `Prüfung als PDF: ${sheet.title}, ${cls?.name || ''} (${copies.length} Abgaben)`);
     // Erst wenn alles übertragen ist, gilt dieser Stand als gesichert
     res.on('finish', () => db.prepare('UPDATE exams SET gesichert_stand = ? WHERE sheet_id = ?').run(stand, sheet.id));
     res.send(out);
