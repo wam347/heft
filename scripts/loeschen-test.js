@@ -80,7 +80,7 @@ const hat = (dir, name) => [DATA, path.join(SICH, 'dateien')].map((b) => fs.exis
   await O(`/decks/${n('SELECT id FROM decks')}/karte`, { f: 'c', b: 'd' });
   assert.ok((await admin('/backup/run', {})).ok);
   assert.deepEqual([hat('bilder', eigen), hat('audio', audio)], [[true, true], [true, true]]);
-  const voll = (await admin('/backup/komplett.tar.gz')).buf;
+  const voll = (await admin('/backup/komplett')).buf;
 
   // ---------- Rechte und Bestätigung ----------
   for (const c of [client(), P, L]) for (const [p, b] of [['/loeschen'], ['/loeschen/suche?q=pe'], ['/loeschen/faellig', { ids: [peach.id] }], [`/loeschen/konto/${peach.id}`, { bestaetigung: peach.username }], [`/loeschen/klasse/${T}`, { bestaetigung: 'TAI11' }]]) assert.ok([401, 403].includes((await c(p, b)).code), p);

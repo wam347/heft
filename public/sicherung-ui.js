@@ -39,7 +39,7 @@ export async function mitPasswort(h, send) {
 
 export function passwortBereich({ h, api, toast, seit, fmt, onDone }) {
   const festlegen = () => {
-    const a = h('input', { type: 'password', autocomplete: 'new-password', required: '', minlength: 12, maxlength: 200 });
+    const a = h('input', { type: 'password', autocomplete: 'new-password', required: '', minlength: 12, maxlength: 99 });
     const b = h('input', { type: 'password', autocomplete: 'new-password', required: '' });
     const ok = h('input', { type: 'checkbox', required: '' });
     const los = h('button', { class: 'primary' }, 'Festlegen und sichern');
@@ -62,7 +62,8 @@ export function passwortBereich({ h, api, toast, seit, fmt, onDone }) {
     h('h3', {}, seit ? '🔒 Passwort für Sicherungen ändern' : '🔒 Passwort für Sicherungen festlegen'),
     h('p', { class: 'small' }, h('b', {}, 'Ohne dieses Passwort lässt sich keine Sicherung mehr öffnen. '), 'Niemand kann es wiederherstellen. Schreib es in einen Passwort-Manager und leg es zusätzlich in einem verschlossenen Umschlag in den Schultresor.'),
     seit ? h('p', { class: 'small' }, 'Ältere Sicherungen öffnest du weiter mit dem bisherigen Passwort. Heb es noch auf.') : null,
-    h('label', {}, 'Passwort (mindestens 12 Zeichen)', a), h('label', {}, 'Passwort wiederholen', b), zeigen(h, a, b),
+    h('p', { class: 'small' }, 'Gut sind vier zufällige Wörter hintereinander.'),
+    h('label', {}, 'Passwort (mindestens 12 Zeichen, ohne Umlaute und ß)', a), h('label', {}, 'Passwort wiederholen', b), zeigen(h, a, b),
     h('label', { class: 'chk small wrap', style: 'margin-top:.6rem' }, ok, ' Ich habe das Passwort sicher aufgehoben.'), fehler,
     h('div', { class: 'row', style: 'margin-top:.9rem;justify-content:flex-end' }, h('button', { type: 'button', onclick: () => d.close() }, 'Abbrechen'), los)));
     a.focus();
@@ -72,9 +73,9 @@ export function passwortBereich({ h, api, toast, seit, fmt, onDone }) {
     h('div', { class: 'row', style: 'align-items:center;gap:.6rem' }, h('span', {}, `🔒 Neue Sicherungen sind verschlüsselt (Passwort vom ${fmt(seit.replace('T', ' ').slice(0, 19))}).`), h('button', { onclick: festlegen }, 'Passwort ändern …')),
     h('details', { class: 'small', style: 'margin:.5rem 0' }, h('summary', {}, 'Sicherung am Windows-PC ohne JBS öffnen'),
       h('ol', {}, [
-        'Installiere das kostenlose Programm Gpg4win (gpg4win.de). Kleopatra ist darin enthalten.',
-        'Öffne Kleopatra, klick auf „Entschlüsseln/Prüfen“ und wähle die Datei mit der Endung .gpg.',
-        'Gib das Passwort der Sicherung ein und speichere das Ergebnis.',
-        'Die fertige Datei endet auf .tar.gz oder .sqlite.gz. Entpacke sie zum Beispiel mit 7-Zip.',
+        'Lade die Sicherung herunter. Es ist eine normale ZIP-Datei mit Passwort.',
+        'Klick sie mit der rechten Maustaste an und wähle „7-Zip“ und dann „Öffnen“ oder „Hier entpacken“. WinRAR geht auch.',
+        'Gib das Passwort der Sicherung ein. Fertig.',
+        'Der Windows-Explorer allein öffnet diese sichere Art von ZIP-Dateien nicht. 7-Zip ist kostenlos (7-zip.org).',
       ].map((t) => h('li', {}, t)))));
 }

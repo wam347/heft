@@ -159,15 +159,15 @@ const alle = (dir) => fs.readdirSync(dir, { withFileTypes: true, recursive: true
   step('Aufstieg: alles bleibt lesbar, Zeitzuschlag kommt mit, Archiv nicht löschbar');
 
   // ---------- Verschlüsselte Sicherung ----------
-  const PW1 = 'Pilz-Königreich 2026', PW2 = 'Neues Passwort 99';
+  const PW1 = 'Pilz Wolke Rohr Stern 1', PW2 = 'Neues Passwort 99';
   await admin('/images', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('GEHEIMBILD')]), 'POST', 'image/png');
   assert.ok((await admin('/backup/run', {})).ok);
   assert.ok(alle(`${SICH}/dateien`).some((f) => fs.readFileSync(f).includes('GEHEIMBILD')));
   assert.equal((await L('/backup/passwort', { passwort: PW1, wiederholung: PW1, aufgehoben: true })).code, 403);
-  for (const b of [{ passwort: 'kurz', wiederholung: 'kurz', aufgehoben: true }, { passwort: PW1, wiederholung: 'x', aufgehoben: true }, { passwort: PW1, wiederholung: PW1 }]) assert.equal((await admin('/backup/passwort', b)).code, 400);
+  for (const b of [{ passwort: 'kurz', wiederholung: 'kurz', aufgehoben: true }, { passwort: 'Pilz-Königreich 2026', wiederholung: 'Pilz-Königreich 2026', aufgehoben: true }, { passwort: PW1, wiederholung: 'x', aufgehoben: true }, { passwort: PW1, wiederholung: PW1 }]) assert.equal((await admin('/backup/passwort', b)).code, 400);
   let r = await admin('/backup/passwort', { passwort: PW1, wiederholung: PW1, aufgehoben: true });
   assert.ok(r.ok && r.gesichert, JSON.stringify(r));
-  const lesbar = () => alle(`${SICH}/dateien`).filter((f) => !f.endsWith('.gpg') && !f.endsWith('geloescht.json'));
+  const lesbar = () => alle(`${SICH}/dateien`).filter((f) => !f.endsWith('.sicher.zip') && !f.endsWith('geloescht.json'));
   assert.deepEqual(lesbar(), []);
   assert.ok(!alle(SICH).some((f) => fs.readFileSync(f).includes('GEHEIMBILD')));
   assert.ok(!alle(SICH).some((f) => /passwort/.test(f)), 'Passwort liegt nicht bei der Sicherung');
@@ -176,20 +176,26 @@ const alle = (dir) => fs.readdirSync(dir, { withFileTypes: true, recursive: true
   let st = await admin('/backup');
   assert.ok(st.passwort && !st.buf.includes(PW1));
   const erste = st.list.find((f) => f.geheim).file;
-  assert.ok(erste.endsWith('.sqlite.gz.gpg') && st.list.some((f) => !f.geheim), 'alte Sicherungen bleiben');
+  assert.ok(/^heft-.*\.zip$/.test(erste) && st.list.some((f) => !f.geheim), 'alte Sicherungen bleiben');
   const kopfzeile = (...p) => ({ 'x-sicherung-passwort': Buffer.from(JSON.stringify(p)).toString('base64') });
-  const ganz = (await admin('/backup/komplett.tar.gz')).buf;
-  assert.equal(ganz[0], 0xc3);
-  if (spawnSync('gpg', ['--version']).status === 0) {
+  const ganz = (await admin('/backup/komplett')).buf;
+  assert.equal(ganz.toString('latin1', 0, 2), 'PK');
+  const sieben = ['7z', '7zz'].find((x) => !spawnSync(x, ['i']).error);
+  if (sieben) {
     const G = path.join(tmp, 'g');
-    fs.mkdirSync(G, { mode: 0o700 });
-    fs.writeFileSync(`${G}/x.tar.gz.gpg`, ganz);
-    const g = spawnSync('gpg', ['--homedir', G, '--batch', '--pinentry-mode', 'loopback', '--passphrase', PW1, '-d', `${G}/x.tar.gz.gpg`], { maxBuffer: 1e9 });
-    assert.equal(g.status, 0, String(g.stderr));
-    fs.writeFileSync(`${G}/x.tar.gz`, g.stdout);
-    const l = spawnSync('tar', ['-tzf', `${G}/x.tar.gz`]).stdout.toString();
-    assert.ok(/heft\.sqlite/.test(l) && !/passwort/.test(l), l);
-    step('Sicherung geht ohne Heft mit gpg auf und enthält das Passwort nicht');
+    fs.mkdirSync(G);
+    fs.writeFileSync(`${G}/x.zip`, ganz);
+    assert.notEqual(spawnSync(sieben, ['t', '-pfalsch', `${G}/x.zip`]).status, 0);
+    const z = spawnSync(sieben, ['x', `-p${PW1}`, `-o${G}/aus`, `${G}/x.zip`]);
+    assert.equal(z.status, 0, String(z.stdout));
+    const l = alle(`${G}/aus`);
+    assert.ok(fs.existsSync(`${G}/aus/heft.sqlite`) && l.some((f) => fs.readFileSync(f).includes('GEHEIMBILD')) && !l.some((f) => /passwort/.test(f)));
+    for (const f of [path.join(SICH, 'db', erste), alle(`${SICH}/dateien`).find((x) => x.endsWith('.sicher.zip'))]) assert.equal(spawnSync(sieben, ['t', `-p${PW1}`, f]).status, 0, f);
+    // Umgekehrt: mit 7-Zip neu gepackt lässt sie sich auch öffnen
+    spawnSync(sieben, ['a', '-tzip', '-mem=AES256', `-p${PW1}`, `${G}/neu.zip`, '.'], { cwd: `${G}/aus` });
+    const w = await admin('/backup/auswahl', fs.readFileSync(`${G}/neu.zip`), 'POST', 'application/octet-stream', kopfzeile(PW1));
+    assert.ok(w.code === 200 && w.mitDateien, w.error);
+    step('Sicherung geht mit 7-Zip auf und enthält das Passwort nicht');
   }
   step('Passwort festgelegt: alles im Sicherungsordner verschlüsselt');
 
