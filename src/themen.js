@@ -53,7 +53,7 @@ const countsSql = (s, k) => `(${s}.removed = 0 OR (${s}.removed = 2 AND ${worked
 const nfc = (s) => String(s).normalize('NFC');
 const norm = (s) => nfc(s).toLowerCase().replace(/\s+/g, '');
 const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
-const isTeacherPart = (p) => /^_?lehrer/i.test(p);
+const { isTeacherPart } = verweis;
 const lfNumber = (name) => /^(?:\d+[\s_.-]+)?LF\s*(\d+)/i.exec(nfc(name))?.[1] || null;
 const bad = (res, code, msg) => res.status(code).json({ error: msg });
 
@@ -74,20 +74,25 @@ const inUse = (cls) => !!cls && !staff.isStaffName(cls.name) && !cls.archived;
 
 // ---------- Themen im Material ----------
 let cached = null;
-// { topics: Map(src → { src, dir, lf, name, files }), root: [Dateien außerhalb der Tabelle] }
+// { topics: Map(src → { src, dir, lf, name, files }), root: [Dateien außerhalb der Tabelle],
+//   exams: [Prüfungen eines Fachs, <Bereich>/<Fach>/00_Prüfungen/…], dirs: oberste Ordner mit Dateien }
 function catalog(fresh = false) {
   if (cached && !fresh) return cached;
   const topics = new Map();
   const root = [];
-  let dirs = [];
+  const exams = [];
+  const used = new Set();
+  const isStaff = (d) => staff.isStaffName(d.name) || isTeacherPart(d.name);
+  let all = [];
   try {
-    dirs = verweis.listDir(cfg.MATERIAL_DIR).filter((d) => d.isDirectory() && !d.name.startsWith('_') && !staff.isStaffName(d.name));
+    all = verweis.listDir(cfg.MATERIAL_DIR).filter((d) => d.isDirectory() && !d.name.startsWith('_'));
   } catch {
     /* Material fehlt noch */
   }
   const { wantFile, isSheetFile } = require('./sync');
-  for (const d of dirs) {
+  for (const d of all.filter((x) => !isStaff(x))) {
     for (const f of verweis.ownFiles(cfg.MATERIAL_DIR, d.name, wantFile)) {
+      used.add(d.name);
       const parts = f.folder ? f.folder.split('/') : [];
       const file = { dir: d.name, folder: f.folder, file: f.file, full: f.full, src: nfc([d.name, f.folder, f.file].filter(Boolean).join('/')) };
       // Prüfungen, Lehrerbereich und lose Dateien der Klasse stehen nicht in der Tabelle
@@ -96,7 +101,11 @@ function catalog(fresh = false) {
         continue;
       }
       const [lf, second] = parts;
-      const loose = !second || isTeacherPart(second) || isExamFolder(second);
+      if (second && isExamFolder(second)) {
+        exams.push({ ...file, group: `${d.name}/${lf}`, rest: nfc(parts.slice(1).join('/')) });
+        continue;
+      }
+      const loose = !second || isTeacherPart(second);
       const src = nfc(`${d.name}/${lf}/${loose ? '.' : second}`);
       if (!topics.has(src)) topics.set(src, { src, dir: d.name, lf, name: loose ? '' : second, files: [] });
       file.rest = parts.slice(1).join('/');
@@ -107,8 +116,10 @@ function catalog(fresh = false) {
       topics.get(src).files.push(file);
     }
   }
-  const sources = new Set([...root, ...[...topics.values()].flatMap((t) => t.files)].map((f) => f.src));
-  cached = { topics, root, sources };
+  const sources = new Set([...root, ...exams, ...[...topics.values()].flatMap((t) => t.files)].map((f) => f.src));
+  // Blätter der Lehrerklasse: nicht in der Tabelle, können aber auch umziehen
+  for (const d of all.filter(isStaff)) for (const f of verweis.ownFiles(cfg.MATERIAL_DIR, d.name, wantFile)) sources.add(nfc([d.name, f.folder, f.file].filter(Boolean).join('/')));
+  cached = { topics, root, exams, sources, dirs: used };
   return cached;
 }
 
@@ -164,6 +175,19 @@ function plan(cls, cat = catalog(), picks = picksOf(cls.id)) {
       else if (cols.has(id)) add(f, [cols.get(id).folder, f.rest].filter(Boolean).join('/'));
       else off.add(f.src);
     }
+  }
+  // Prüfungen eines Fachs: für Klassen mit einem Kreuz im Fach, in der Spalte mit den meisten Themen daraus.
+  // Schüler sehen sie erst, wenn die Lehrkraft sie startet.
+  const spots = new Map(); // Fach → Spalte → Anzahl
+  for (const t of cat.topics.values()) {
+    const n = spots.get(`${t.dir}/${t.lf}`) || spots.set(`${t.dir}/${t.lf}`, new Map()).get(`${t.dir}/${t.lf}`);
+    for (const id of new Set(resolveTopic(t, picks).values())) if (cols.has(id)) n.set(id, (n.get(id) || 0) + 1);
+  }
+  for (const f of cat.exams) {
+    const id = [...(spots.get(f.group) || [])].sort((a, b) => b[1] - a[1] || cols.get(a[0]).sort - cols.get(b[0]).sort)[0]?.[0];
+    if (own.includes(f.dir)) add(f, f.folder);
+    else if (id) add(f, `${cols.get(id).folder}/${f.rest}`);
+    else off.add(f.src);
   }
   // Eigene Dateien zuerst: sie behalten bei gleichem Namen den Pfad
   entries.sort((a, b) => own.includes(b.src.split('/')[0]) - own.includes(a.src.split('/')[0]));

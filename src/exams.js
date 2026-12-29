@@ -54,7 +54,7 @@ const isHidden = (sheetId) => !!db.prepare('SELECT hidden FROM exams WHERE sheet
 const now = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
 
 function isExamFolder(folder) {
-  return folder.split('/').some((p) => /^(\d+[\s._-]*)?(prüfung|pruefung|prüfungen|pruefungen|klausur|klausuren|leistungsnachweis|leistungsnachweise)$/i.test(p.trim()));
+  return folder.split('/').some((p) => /^(\d+[\s._-]*)?(prüfung|pruefung|prüfungen|pruefungen|klausur|klausuren|leistungsnachweis|leistungsnachweise)$/i.test(p.normalize('NFC').trim()));
 }
 
 function examState(sheetId) {

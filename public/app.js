@@ -1281,7 +1281,7 @@ function examsView(nb, refresh) {
   };
   if (running.length) wrap.append(h('div', { class: 'section' }, h('h3', {}, 'Läuft gerade'), h('ul', { class: 'sheet-list' }, running.map((it) => examTeacherItem(it, cls, refresh)))));
   if (tree.children.size || tree.lists.length) wrap.append(h('div', { class: 'tree' }, tree.lists, [...tree.children.values()].map((n) => renderFolder(n, cls.id, true, 0, info))));
-  if (!running.length && !tree.children.size && !tree.lists.length) wrap.append(h('p', { class: 'muted' }, 'Noch keine Prüfungen. Lege sie im Material-Repo der Klasse in einen Ordner „Prüfungen“, gern mit Unterordnern je Lernfeld. Schüler sehen sie erst, wenn du sie startest.'));
+  if (!running.length && !tree.children.size && !tree.lists.length) wrap.append(h('p', { class: 'muted' }, 'Noch keine Prüfungen. Lege sie im Material-Repo in den Ordner „00_Prüfungen“ des Fachs. Schüler sehen sie erst, wenn du sie startest.'));
   return wrap;
 }
 
@@ -1679,14 +1679,15 @@ async function materialView(cls, topics, reload) {
     h('h2', {}, 'Informationen'),
     h('div', { class: 'card topics-info' },
       h('h3', { style: 'margin-top:0' }, 'So ist das Material geordnet'),
-      h('pre', { class: 'tree' }, `Unterricht/
+      h('pre', { class: 'tree' }, `00_Lehrer/                                 → Klasse „Lehrer“
+Informatik/                                → Bereich
+├── 00_Lehrer/                             → Klasse „Lehrer“, unter „Informatik“
 └── Netzwerktechnik/                       → Fach
+    ├── 00_Prüfungen/                      → Prüfungen, für Schüler erst nach dem Start sichtbar
     └── 3.4 Strukturen/                    → Thema (eine Zeile in der Tabelle)
         ├── 3.4.1 AB Topologie.pptx        → Blatt, wird zu PDF umgewandelt
         ├── _Zusatz/                       → Lernkarten, Wortspeicher, Aufträge
         └── _Lehrer/                       → Präsentationen, Lösungen (nur Lehrkräfte)
-TAI11/
-└── Prüfungen/                             → Klassenordner nur noch für Prüfungen
 _Umzug.txt                                 → Liste der umbenannten Ordner und Dateien`),
       h('ul', { class: 'small' },
         h('li', {}, h('b', {}, 'Neues Blatt in einem angekreuzten Thema: '), 'Die Klasse bekommt es beim nächsten Abgleich von selbst.'),

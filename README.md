@@ -144,7 +144,7 @@ angebundenen Dienste. Nötig sind `LLDAP_LDAP_URL` (Standard `ldap://lldap:3890`
 
 Eine Klasse mit dem Namen **Lehrer** (änderbar über `LEHRER_KLASSE`, `aus` schaltet es ab) ist der gemeinsame Bereich
 aller Lehrkräfte. Jedes Lehrerkonto (lokal oder LLDAP) wird dort automatisch Teilnehmender, beim Anlegen der Klasse,
-beim Anlegen eines Lehrerkontos und bei jeder Anmeldung. Lehrkräfte bekommen dort die Blätter aus dem Ordner `Lehrer`
+beim Anlegen eines Lehrerkontos und bei jeder Anmeldung. Lehrkräfte bekommen dort die Blätter aus dem Ordner `Lehrer` oder `00_Lehrer`
 im Material-Repo, spielen eingebundene Webapps, teilen Seiten und nutzen den Zusammenarbeitsbereich.
 Statusmatrix und Mitgliederverwaltung dieser Klasse hat der Admin. Schüler haben keinen Zugang.
 
@@ -191,14 +191,17 @@ TAI11/                            ← Ordnername = Klassenname im Heft
   - **Nächstes Schuljahr:** Eine neue Klasse startet mit den Kreuzen der letzten Klasse gleichen Namens, sonst mit denen einer
     Parallelklasse. „Kreuze übernehmen von …“ holt sie jederzeit aus einer anderen Klasse.
   - Prüfungen und die Lehrerklasse stehen nicht in der Tabelle, dort bleibt alles wie bisher.
-- **Nach Fächern ordnen:** Mit den Kreuzen braucht das Material keine Klassenordner mehr. Aufbau `Unterricht/<Fach>/<Thema>/…`,
-  zum Beispiel `Unterricht/Netzwerktechnik/3.4 Strukturen/3.4.1 AB Topologie.pptx`. Klassenordner bleiben für `Prüfungen`.
+- **Nach Fächern ordnen:** Mit den Kreuzen braucht das Material keine Klassenordner mehr. Aufbau `<Bereich>/<Fach>/<Thema>/…`,
+  zum Beispiel `Informatik/Netzwerktechnik/3.4 Strukturen/3.4.1 AB Topologie.pptx`.
+  - **`<Bereich>/<Fach>/00_Prüfungen`:** Jede Klasse mit mindestens einem Kreuz in diesem Fach bekommt die Prüfungen in den Reiter
+    *Prüfungen*. Schüler sehen sie erst nach dem Start. Klassenordner wie `TAI11/Prüfungen` gehen weiter.
+  - **`00_Lehrer`** ganz oben oder in einem Bereich: nur für die Lehrerklasse, erscheint nie in der Themen-Tabelle.
 - **`_Zusatz`** in einem Themenordner ist für Lernkarten, Wortspeicher und Aufträge. Die Dateien zählen, als lägen sie direkt im Thema.
 - **Umziehen und umbenennen ohne Verlust:** Ganz oben im Material liegt `_Umzug.txt`, eine Zeile je Ordner oder Datei:
 
   ```
   # alter Pfad -> neuer Pfad
-  IT10/LF3 IT-Systeme/3.4 Netzwerkstrukturen und -komponenten -> Unterricht/Netzwerktechnik/3.4 Strukturen
+  IT10/LF3 IT-Systeme/3.4 Netzwerkstrukturen und -komponenten -> Informatik/Netzwerktechnik/3.4 Strukturen
   ```
 
   - Zusammen mit dem Umzug hochladen. Kreuze, Abgaben, Punkte und eigene Vokabeln ziehen beim nächsten Abgleich mit, auch wenn die Zeile erst später dazukommt.
