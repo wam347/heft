@@ -82,11 +82,11 @@ export async function staffRoles({ h, api, toast }) {
     } }, h('option', { value: '' }, '+ Leitung hinzufügen …'), data.lehrkraefte.filter((u) => !ids.includes(u.id)).map((u) => h('option', { value: u.id }, u.name)));
     return h('div', { class: 'dep' },
       h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1' }, d.name),
-        h('button', { onclick: () => {
+        d.fest ? null : h('button', { onclick: () => {
           const name = prompt('Neuer Name des Fachbereichs:', d.name);
           if (name && name.trim() !== d.name) run(() => api(`/fachbereiche/${d.id}`, { method: 'PUT', body: { name } }), 'Gespeichert.');
         } }, 'Umbenennen'),
-        classes.length ? null : h('button', { class: 'danger', onclick: () => { if (confirm(`Fachbereich ${d.name} löschen?`)) run(() => api(`/fachbereiche/${d.id}`, { method: 'DELETE' }), 'Gelöscht.'); } }, 'Löschen')),
+        classes.length || d.fest ? null : h('button', { class: 'danger', onclick: () => { if (confirm(`Fachbereich ${d.name} löschen?`)) run(() => api(`/fachbereiche/${d.id}`, { method: 'DELETE' }), 'Gelöscht.'); } }, 'Löschen')),
       h('div', { class: 'picks' }, h('b', {}, 'Leitung:'), d.leitung.map((u) => h('span', { class: 'pick on' }, u.name,
         h('button', { class: 'x-mini', 'aria-label': `${u.name} ist nicht mehr Leitung von ${d.name}`, title: 'Nicht mehr Leitung', onclick: () => set(ids.filter((i) => i !== u.id), `${u.name} leitet den Fachbereich nicht mehr.`) }, '×'))), add),
       h('p', { class: 'small', style: 'margin:.5rem 0 0' }, h('b', {}, 'Klassen: '), classes.length ? classes.flatMap((c, i) => [i ? ', ' : '', link(c)]) : h('span', { class: 'muted' }, 'noch keine')));
@@ -94,7 +94,7 @@ export async function staffRoles({ h, api, toast }) {
 
   function render() {
     const open = data.klassen.filter((c) => !c.fachbereich);
-    const name = h('input', { placeholder: 'Neuer Fachbereich', maxlength: 60, required: true, 'aria-label': 'Name des neuen Fachbereichs' });
+    const name = h('input', { placeholder: 'Weiterer Fachbereich', maxlength: 60, required: true, 'aria-label': 'Name des neuen Fachbereichs' });
     const select = (c) => {
       const s = h('select', { 'aria-label': `Fachbereich von ${c.name}`, onchange: () => run(() => api(`/classes/${c.id}/fachbereich`, { method: 'PUT', body: { fachbereich: Number(s.value) || null } }), 'Gespeichert.') },
         h('option', { value: '' }, 'kein Fachbereich'), data.fachbereiche.map((d) => h('option', { value: d.id, selected: d.id === c.fachbereich }, d.name)));
@@ -103,7 +103,7 @@ export async function staffRoles({ h, api, toast }) {
     wrap.replaceChildren(
       h('section', { class: 'card' },
         h('h2', { style: 'margin-top:0' }, 'Fachbereiche'),
-        h('p', { class: 'muted small' }, 'Die Leitung sieht alle Klassen ihres Fachbereichs mit allen Fächern. Sie legt Klassenleitungen und Lehrkräfte fest und kann Klassen anlegen.'),
+        h('p', { class: 'muted small' }, 'Die Leitung sieht alle Klassen ihres Fachbereichs mit allen Fächern. Sie legt Klassenleitungen und Lehrkräfte fest und kann Klassen anlegen. Ein weiterer Fachbereich muss genauso heißen wie sein Ordner im Material.'),
         data.fachbereiche.map(department),
         open.length ? h('p', { class: 'small roles-open' }, h('b', {}, 'Klassen ohne Fachbereich: '), open.map((c) => c.name).join(', ')) : null,
         h('form', { class: 'row', style: 'margin-top:.8rem', onsubmit: (e) => { e.preventDefault(); run(() => api('/fachbereiche', { body: { name: name.value } }), 'Fachbereich angelegt.'); } }, name, h('button', {}, 'Anlegen')),
