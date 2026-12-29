@@ -626,7 +626,8 @@ wenn alle abgegeben haben.
   auf allen Schülergeräten, geantwortet wird anonym. Ergebnis live, auf Wunsch am Beamer und für die Schüler.
   Gespeichert wird nur, wie oft eine Antwort gewählt wurde. Wer schon abgestimmt hat, steht nur im Arbeitsspeicher, solange die
   Umfrage läuft. Deshalb lässt sich eine Stimme nicht ändern, und ein Neustart beendet offene Umfragen. Technik: `src/umfrage.js`.
-- **Live-Quiz:** Fragen aus Lernkarten und Wortspeichern der Klasse, vier Antworten, 5 bis 20 Fragen. Der Beamer zeigt Frage, Namen
+- **Live-Quiz:** Fragen aus Lernkarten und Wortspeichern der Klasse, vier Antworten, 5 bis 20 Fragen. Die Stapel stehen in
+  einem aufklappbaren Baum wie im Notizbuch, am Anfang geschlossen, mit Suche. Der Beamer zeigt Frage, Namen
   der Mitspieler und die ersten fünf mit Punkten, den eigenen Platz sieht jeder nur auf seinem Gerät. Mitspielen ist freiwillig.
   Alles steht nur im Arbeitsspeicher und ist nach dem Beenden, nach zwei Stunden Ruhe oder einem Neustart weg. Eine Prüfung
   beendet das Quiz. Technik: `src/quiz.js`.

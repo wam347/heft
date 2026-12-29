@@ -1,5 +1,7 @@
 // Live-Quiz: Mitspielen auf dem Schülergerät, Beamer-Ansicht und Karte im Reiter „Unterricht“ für die Lehrkraft.
 // Der Stand kommt über die Live-Verbindung (classroom-ui.js), jeder bekommt nur seinen eigenen.
+import { foldable, underSubjects } from './folds.js';
+
 const quizze = new Map(); // Klasse → letzter Stand
 const versteckt = new Set(); // „Nicht jetzt“: nur noch die kleine Leiste
 let ctx = null;
@@ -220,29 +222,57 @@ export async function quizCard(cls, c) {
     }
     if (!wahl.quellen.length) return card.replaceChildren(kopf(), h('p', { class: 'empty' }, 'Diese Klasse hat noch keine Lernkarten oder Vokabeln.'));
     const suche = h('input', { type: 'search', placeholder: 'Thema oder Nummer suchen, z. B. 3.4', 'aria-label': 'Stapel suchen' });
-    const liste = h('div', { class: 'qquellen' });
+    const liste = h('div', { class: 'qquellen tree' });
     const start = h('button', { class: 'primary' });
     const select = (werte, vor, label, text) => h('select', { 'aria-label': label }, werte.map((w) => h('option', { value: w, selected: w === vor }, text(w))));
     const anzahl = select(wahl.anzahl, 10, 'Anzahl der Fragen', (w) => `${w} Fragen`);
     const sekunden = select(wahl.sekunden, 30, 'Zeit je Frage', (w) => `${w} Sekunden je Frage`);
     const art = h('select', { 'aria-label': 'Frage bei Vokabeln' }, h('option', { value: 'begriff' }, 'Vokabeln: Bedeutung zeigen, Begriff raten'), h('option', { value: 'englisch' }, 'Vokabeln: Begriff zeigen, Englisch raten'));
+    let zaehler = []; // je Ordner: wie viele Stapel gewählt sind
     const stand = () => {
+      zaehler.forEach((f) => f());
       start.disabled = !an.size;
       start.textContent = an.size ? `Quiz starten (${an.size} Stapel)` : 'Erst Stapel auswählen';
       art.hidden = ![...an].some((k) => k.startsWith('v:'));
     };
+    const zeile = (s) => h('label', { class: 'chk' },
+      h('input', { type: 'checkbox', checked: an.has(s.key), onchange: (e) => { if (e.target.checked) an.add(s.key); else an.delete(s.key); stand(); } }),
+      h('span', {}, s.art === 'karten' ? '🃏 ' : '📚 ', s.titel), h('span', { class: 'muted small' }, ` ${s.n}`));
+    // Baum wie im Lernportfolio: Fach › Lernfeld › Thema, am Anfang geschlossen. Beim Suchen sind die Treffer offen.
     const zeigen = () => {
       const w = suche.value.trim().toLowerCase();
-      let ordner = null;
-      const zeilen = [];
+      const baum = { children: new Map(), stapel: [] };
       for (const s of wahl.quellen) {
         if (w && !`${s.ordner} ${s.titel}`.toLowerCase().includes(w)) continue;
-        const o = `${s.art === 'karten' ? '🃏 Lernkarten' : '📚 Vokabeln'}${s.ordner ? ` · ${s.ordner}` : ''}`;
-        if (o !== ordner) zeilen.push(h('div', { class: 'qordner' }, o));
-        ordner = o;
-        zeilen.push(h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: an.has(s.key), onchange: (e) => { if (e.target.checked) an.add(s.key); else an.delete(s.key); stand(); } }), h('span', {}, s.titel), h('span', { class: 'muted small' }, ` ${s.n}`)));
+        const namen = s.ordner.split(' › ');
+        let node = baum;
+        (s.pfad ? s.pfad.split('/') : []).forEach((p, k, alle) => {
+          if (!node.children.has(p)) node.children.set(p, { title: namen[k] || p, key: alle.slice(0, k + 1).join('/'), children: new Map(), stapel: [] });
+          node = node.children.get(p);
+        });
+        node.stapel.push(s);
       }
-      liste.replaceChildren(...(zeilen.length ? zeilen : [h('p', { class: 'empty' }, 'Nichts gefunden.')]));
+      zaehler = [];
+      const ordner = (node, tiefe) => {
+        const alle = [];
+        const sammeln = (n) => { alle.push(...n.stapel); n.children.forEach(sammeln); };
+        sammeln(node);
+        const info = h('span', { class: 'finfo' });
+        zaehler.push(() => {
+          const n = alle.filter((s) => an.has(s.key)).length;
+          info.textContent = n ? `${n} gewählt` : `${alle.length} Stapel`;
+          info.classList.toggle('todo', !!n);
+        });
+        const el = h('details', { class: `folder depth-${Math.min(tiefe, 3)}` },
+          h('summary', {}, h('span', { class: 'ftitle' }, node.title), info),
+          node.stapel.map(zeile), [...node.children.values()].map((c) => ordner(c, tiefe + 1)));
+        if (!w) return foldable(el, `quiz-ordner:${cls.id}:${node.key}`);
+        el.open = true;
+        return el;
+      };
+      const teile = [...underSubjects(h, cls, [...baum.children.values()], (n) => [n.title, n.key], (n) => ordner(n, 0)), ...baum.stapel.map(zeile)];
+      liste.replaceChildren(...(teile.length ? teile : [h('p', { class: 'empty' }, 'Nichts gefunden.')]));
+      stand();
     };
     suche.addEventListener('input', zeigen);
     start.addEventListener('click', async () => {
