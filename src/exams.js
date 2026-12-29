@@ -163,6 +163,7 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
     if (st !== 'bereit' && st !== 'laeuft') return res.status(409).json({ error: 'Die Prüfung wurde schon eingesammelt.' });
     db.prepare("UPDATE exams SET state = 'laeuft', started_at = COALESCE(started_at, ?), started_by = ? WHERE sheet_id = ?").run(now(), req.user.id, sheet.id);
     db.prepare('UPDATE classes SET exam_sheet_id = ? WHERE id = ?').run(sheet.id, sheet.class_id);
+    require('./quiz').beenden(sheet.class_id);
     const n = distributeSheet(sheet.id);
     res.json({ ok: true, state: 'laeuft', verteilt: n });
   });

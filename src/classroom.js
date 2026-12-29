@@ -81,6 +81,16 @@ function broadcast(classId) {
   }
 }
 
+// Eigene Meldung für jedes verbundene Gerät der Klasse (Live-Quiz: jeder sieht nur seinen Stand)
+function each(classId, build) {
+  for (const l of listeners) {
+    if (!l.classes.has(classId)) continue;
+    try {
+      l.res.write(`data: ${JSON.stringify(build(l.user))}\n\n`);
+    } catch {}
+  }
+}
+
 // Meldung an bestimmte Personen und die Lehrkräfte der Klasse
 function send(classId, msg, userIds) {
   const ids = new Set(userIds);
@@ -176,6 +186,8 @@ function register(api) {
     for (const c of l.classes) {
       const p = currentPoll(c), t = timerView(c, req.user), j = jobs.brief(c, req.user);
       if (p || t || j) res.write(`data: ${JSON.stringify({ type: 'class', classId: c, poll: pollView(p, req.user), timer: t, job: j })}\n\n`);
+      // immer, auch ohne Quiz: Nach einer unterbrochenen Verbindung verschwindet so ein beendetes Quiz vom Gerät
+      res.write(`data: ${JSON.stringify({ type: 'quiz', classId: c, quiz: require('./quiz').view(c, req.user) })}\n\n`);
     }
     const ping = setInterval(() => {
       try {
@@ -350,4 +362,4 @@ function register(api) {
   });
 }
 
-module.exports = { register, changed: (classId) => broadcast(classId), timerFor, setTimer, send };
+module.exports = { register, changed: (classId) => broadcast(classId), timerFor, setTimer, send, each };

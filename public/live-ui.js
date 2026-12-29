@@ -1,7 +1,7 @@
 // Live-Blick der Lehrkraft: alle Schülerblätter eines Arbeitsblatts als Miniaturen, live aktualisiert
 const SCALE = 0.32; // Miniatur: Punkte → Pixel
 let pdfjsP = null;
-const loadPdfjs = () => (pdfjsP ||= import('/vendor/pdfjs/pdf.min.mjs').then((m) => {
+export const loadPdfjs = () => (pdfjsP ||= import('/vendor/pdfjs/pdf.min.mjs').then((m) => {
   m.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
   return m;
 }));

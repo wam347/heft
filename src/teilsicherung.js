@@ -17,7 +17,7 @@ const ORDNER = ['bilder', 'audio', 'pdf', 'dateien'];
 const KENNUNG = {
   users: [[], 'username'], classes: [[], 'name'], sheets: [['class_id', 'owner_id'], 'title'], boards: [['class_id'], 'title'], decks: [[], 'title'],
   vocab: [['class_id', 'owner_id'], 'term'], todos: [['user_id'], 'text'], termine: [['class_id', 'user_id'], 'title'], links: [['class_id', 'user_id'], 'title'],
-  pins: [['class_id'], 'text'], polls: [['class_id'], 'question'], jobs: [['class_id'], 'title'], stickers: [['user_id'], 'name'],
+  pins: [['class_id'], 'text'], polls: [['class_id'], 'question'], jobs: [['class_id'], 'title'], stickers: [['user_id'], 'name'], textbausteine: [['user_id'], 'text'],
 };
 class Hinweis extends Error {}
 const nocase = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
@@ -336,6 +336,7 @@ class Teil {
     this.fehlende('todos', this.rows('todos', 'user_id = ?', id), (r) => ({ ...eigen(r), copy_id: this.map.copies?.get(r.copy_id) ?? null }));
     for (const t of ['termine', 'links']) this.fehlende(t, this.rows(t, 'user_id = ?', id), (r) => (r.class_id != null && !this.klasse(r.class_id) ? null : { ...eigen(r), class_id: this.klasse(r.class_id) }));
     this.fehlende('stickers', this.rows('stickers', 'user_id = ?', id), eigen);
+    this.fehlende('textbausteine', this.rows('textbausteine', 'user_id = ?', id), eigen);
     for (const t of ['time_extra', 'attendance']) this.zeilen(t, this.rows(t, 'user_id = ?', id), (r) => (this.klasse(r.class_id) ? { ...eigen(r), class_id: this.klasse(r.class_id) } : null));
     this.zeilen('exam_extra', this.rows('exam_extra', 'user_id = ?', id), (r) => (this.blatt(r.sheet_id) ? { ...eigen(r), sheet_id: this.blatt(r.sheet_id) } : null));
     this.zeilen('push_prefs', this.rows('push_prefs', 'user_id = ?', id), eigen);

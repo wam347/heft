@@ -973,3 +973,127 @@ table.topics tr.del th, table.topics tr.del td { background: var(--begonnen); }
 .roles .matrix-wrap { max-height: none; }
 .roles-open { background: var(--begonnen); padding: .5rem .8rem; border-radius: 6px; }
 .tick:disabled { cursor: not-allowed; opacity: .45; }
+
+/* ---------- Textbausteine in der Rückmeldung ---------- */
+.snippets { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.snip { max-width: 20rem; padding: .25rem .6rem; font-size: .88rem; background: var(--accent-soft); border-color: transparent; display: inline-flex; gap: .4rem; }
+.snip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snip.del { background: var(--danger-soft); color: #a80014; }
+.snippets .link { border: 0; background: none; color: var(--jbs-blau); font-size: .85rem; padding: .25rem .3rem; }
+
+/* ---------- Fehlerübersicht ---------- */
+.fehler { display: grid; grid-template-columns: minmax(300px, 5fr) 6fr; gap: 1.2rem; align-items: start; margin-top: 1rem; }
+.fgruppe { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: .6rem; }
+.fgruppe summary { cursor: pointer; padding: .7rem .9rem; display: grid; gap: .35rem; }
+.fbar { height: 10px; background: #eef0f3; border-radius: 99px; overflow: hidden; }
+.fbar i { display: block; height: 100%; }
+.fbar .rot { background: #c62828; } .fbar .gelb { background: #e0a100; } .fbar .gruen { background: #2e8b57; }
+.ffeld { display: grid; grid-template-columns: 8.2rem 1fr; gap: .6rem; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; padding: .5rem .9rem; align-items: start; }
+.ffeld:hover { background: var(--accent-soft); }
+.ffeld .muted { display: block; overflow-wrap: anywhere; }
+.fz { border-radius: 6px; padding: .1rem .4rem; font-size: .85rem; text-align: center; background: var(--offen); }
+.fz.rot { background: #f8c9cf; } .fz.gelb { background: #fff1c2; } .fz.gruen { background: #c9efd3; }
+.fblatt { position: relative; background: #fff; border: 1px solid var(--line); margin-bottom: 1rem; }
+.fblatt canvas { width: 100%; height: 100%; display: block; }
+.fmarke { position: absolute; border: 2px solid; border-radius: 3px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: .8rem; overflow: hidden; white-space: nowrap; color: #222; }
+.fmarke.rot { border-color: #c62828; background: rgba(248, 180, 190, .75); } .fmarke.gelb { border-color: #c98f00; background: rgba(255, 233, 160, .75); }
+.fmarke.gruen { border-color: #2e8b57; background: rgba(190, 236, 205, .7); } .fmarke.leer { border-color: #9c9e9f; border-style: dashed; }
+.fmarke.blink { animation: fblink .5s 3; }
+@keyframes fblink { 50% { box-shadow: 0 0 0 6px rgba(0, 68, 148, .55); } }
+@media (max-width: 800px) { .fehler { grid-template-columns: 1fr; } }
+
+/* ---------- Wochenrückblick ---------- */
+.woche .row { align-items: center; }
+.wtext { width: 100%; line-height: 1.5; margin-top: .4rem; }
+
+/* ---------- Live-Quiz ---------- */
+.qquellen { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: .3rem .7rem; margin-top: .5rem; }
+.quizbox input[type=search] { width: 100%; }
+.qquellen .chk { display: flex; gap: .45rem; align-items: baseline; color: var(--ink); margin: .3rem 0; }
+.qordner { font-size: .82rem; font-weight: 600; color: var(--jbs-blau); margin-top: .5rem; }
+#quiz-overlay { position: fixed; inset: 0; z-index: 72; background: #0d2a5c; overflow-y: auto; display: flex; padding: 1rem; }
+.qcard { margin: auto; background: #fff; border-radius: 16px; padding: 1.2rem 1.3rem; width: min(680px, 100%); display: flex; flex-direction: column; gap: .8rem; }
+.qcard h2, .qcard p { margin: 0; }
+.qcard .big { font-size: 1.25rem; padding: .8rem; }
+.qcard .x { border: 0; background: none; color: var(--jbs-blau); align-self: center; }
+#quiz-pill { position: fixed; left: 50%; transform: translateX(-50%); bottom: 1rem; z-index: 48; background: var(--jbs-blau); color: #fff; border-radius: 99px; padding: .6rem 1.2rem; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.qhead { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+.qsec { font-variant-numeric: tabular-nums; }
+.qtime { height: 8px; border-radius: 99px; background: #e3e8f0; overflow: hidden; }
+.qtime i { display: block; height: 100%; background: var(--jbs-blau); transition: width .2s linear; }
+.knapp .qtime i { background: var(--jbs-rot); }
+.qfrage { font-size: 1.35rem; font-weight: 700; overflow-wrap: anywhere; }
+.qpts { font-weight: 700; color: var(--jbs-blau); }
+.qerg { font-size: 1.2rem; font-weight: 700; padding: .5rem .8rem; border-radius: 10px; background: var(--offen); }
+.qerg.ok { background: #c9efd3; color: #14532d; } .qerg.nein { background: var(--danger-soft); color: #a80014; }
+.qopts { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.qopt { display: flex; align-items: center; gap: .7rem; text-align: left; color: #fff; border: 0; border-radius: 12px; padding: .9rem; font-size: 1.1rem; min-height: 4.4rem; }
+.qopt span { flex: 1; overflow-wrap: anywhere; }
+.qopt em { font-style: normal; font-weight: 700; }
+.qopt b { flex: none; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: rgba(255,255,255,.22); display: flex; align-items: center; justify-content: center; }
+.qopt.q0 { background: #004494; } .qopt.q1 { background: #b80016; } .qopt.q2 { background: #1b6e38; } .qopt.q3 { background: #8a4b00; }
+.qopt:disabled { opacity: 1; cursor: default; }
+.qopt.blass, .qopt.blass:disabled { opacity: .4; }
+.qopt.mein, .qopt.richtig { box-shadow: 0 0 0 3px #fff, 0 0 0 6px currentColor; }
+.qcard .qopt.mein, .qcard .qopt.richtig { box-shadow: 0 0 0 3px #fff, 0 0 0 6px #3E3D40; }
+@media (max-width: 560px) { .qopts { grid-template-columns: 1fr; } .qopt { min-height: 3.4rem; } }
+.beamer.quiz { flex-direction: column; align-items: stretch; gap: 2vh; }
+.qbuehne { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2vh; justify-content: center; }
+.beamer.quiz h1 { font-size: 7vh; margin: 0; text-align: center; }
+.beamer.quiz .qhead { font-size: 3vh; padding-right: 5rem; }
+.beamer.quiz .qsec { font-size: 7vh; line-height: 1; }
+.beamer.quiz.knapp .qsec { color: #ffd166; }
+.beamer.quiz .qtime { height: 1.6vh; background: rgba(255,255,255,.18); }
+.beamer.quiz .qtime i { background: #fff; }
+.beamer.quiz.knapp .qtime i { background: #ffd166; }
+.qmitte { flex: 1; min-height: 0; display: flex; gap: 3vw; align-items: center; }
+.qlinks { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4vh; }
+.beamer.quiz .qfrage { font-size: 5.4vh; line-height: 1.25; }
+.beamer.quiz .qfrage.lang { font-size: 3.8vh; }
+.beamer.quiz .qopts { gap: 2vh 1.5vw; }
+.beamer.quiz .qopt { font-size: 3.2vh; padding: 2vh 1.4vw; min-height: 13vh; }
+.beamer.quiz .qopt b { width: 5.4vh; height: 5.4vh; }
+.beamer.quiz .qopt.q0 { background: #2f74c9; }
+.beamer.quiz .qopt.q1 { background: #c8102e; } .beamer.quiz .qopt.q2 { background: #1f7a41; } .beamer.quiz .qopt.q3 { background: #a35a00; }
+.qrechts { flex: none; width: 27vw; background: rgba(255,255,255,.1); border-radius: 16px; padding: 2vh 1.5vw; }
+.qrechts h2 { margin: 0 0 1.5vh; font-size: 3vh; }
+.qtop { list-style: none; margin: 0; padding: 0; font-size: 2.8vh; }
+.qtop li { display: flex; gap: .6em; padding: .8vh 0; border-top: 1px solid rgba(255,255,255,.2); }
+.qtop span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.qtop em { font-style: normal; font-variant-numeric: tabular-nums; }
+.qinfo { font-size: 3vh; margin: 0; text-align: center; }
+.qnamen { display: flex; flex-wrap: wrap; gap: 1.4vh; justify-content: center; font-size: 3vh; max-height: 45vh; overflow: hidden; }
+.qnamen span { background: rgba(255,255,255,.14); border-radius: 99px; padding: .8vh 1.6vw; }
+.qnext { align-self: flex-end; font-size: 2.8vh; padding: 1.4vh 2vw; background: #fff; color: #0d2a5c; border: 0; font-weight: 600; }
+.qpodest { display: flex; justify-content: center; align-items: flex-end; gap: 1.5vw; }
+.qpodest > div { width: 24vw; text-align: center; font-size: 3.4vh; font-weight: 700; }
+.podest i { display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 1.5vh; font-style: normal; font-size: 7vh; background: rgba(255,255,255,.16); border-radius: 14px 14px 0 0; }
+.podest small { font-size: 2.8vh; font-weight: 400; }
+.podest.p0 i { height: 38vh; } .podest.p1 i { height: 28vh; } .podest.p2 i { height: 21vh; }
+
+/* Klassen-Pizza */
+.pizza-kachel { display: inline-flex; align-items: center; gap: .8rem; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); padding: .5rem 1rem .5rem .6rem; font-size: .95rem; }
+.pizza-kachel svg { flex: none; width: 74px; height: 74px; }
+.pizza-kachel > span { display: flex; flex-direction: column; gap: .1rem; }
+.pizza-reihe { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: auto; padding-top: .9rem; }
+.hero .pizza-kachel { background: rgba(255,255,255,.14); border-color: transparent; color: #fff; }
+.hero .pizza-kachel:hover { background: rgba(255,255,255,.24); }
+.modal.pizza-modal { width: min(460px, 100%); }
+.pizza-gross svg { display: block; width: min(270px, 80%); margin: 0 auto .6rem; }
+.pizza-gross h2 { margin: 0 0 .3rem; font-size: 1.2rem; }
+.pizza-gross p { margin: .35rem 0; }
+.pizza-noch { font-weight: 700; }
+.pizza-bar { height: 10px; border-radius: 99px; background: #e3e8f0; overflow: hidden; }
+.pizza-bar i { display: block; height: 100%; background: var(--jbs-rot); }
+.pizza-liste { list-style: none; display: flex; flex-wrap: wrap; gap: .35rem; margin: .7rem 0; padding: 0; }
+.pizza-liste li { border: 1px solid var(--line); border-radius: 8px; padding: .15rem .5rem; font-size: .88rem; color: var(--quiet); }
+.pizza-liste li.da { background: #c9efd3; border-color: #c9efd3; color: #14532d; }
+.beamer .pizza-gross { display: flex; align-items: center; gap: 5vw; font-size: 3vh; }
+.beamer .pizza-gross svg { width: 70vh; max-width: 42vw; margin: 0; flex: none; }
+.beamer .pizza-gross h2 { font-size: 5vh; }
+.beamer .pizza-noch { font-size: 4.2vh; }
+.beamer .pizza-bar { height: 2vh; background: rgba(255,255,255,.2); }
+.beamer .pizza-bar i { background: #ffd166; }
+.beamer .pizza-liste { gap: 1vh; margin: 2.5vh 0; }
+.beamer .pizza-liste li { font-size: 2.6vh; padding: .6vh 1vw; color: #fff; border-color: rgba(255,255,255,.35); }
+.beamer .pizza-liste li.da { color: #14532d; }
