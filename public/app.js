@@ -1744,6 +1744,7 @@ _Umzug.txt                                 → Liste der umbenannten Ordner und 
         h('li', {}, h('b', {}, 'Neues Thema: '), 'Es wartet auf dein Kreuz und ist in der Tabelle mit „neu“ markiert.'),
         h('li', {}, h('b', {}, 'Geändertes Blatt: '), 'Wer noch nicht angefangen hat, bekommt die neue Version automatisch. Alle anderen sehen einen Hinweis.'),
         h('li', {}, h('b', {}, 'Kapitelnummer im Namen: '), 'Lernkarten, Wortspeicher, Auftrag und Präsentation gehören zum Blatt mit derselben Nummer, zum Beispiel 3.4.1.'),
+        h('li', {}, h('b', {}, 'Andere Nummer in dieser Klasse: '), 'Trag sie in der Tabelle vor dem Thema oder Blatt ein. Die Dateien im Material behalten ihren Namen. Schreib deshalb auf Blätter und Präsentationen kein Lernfeld und keine Nummer.'),
         h('li', {}, h('b', {}, 'Umbenennen oder verschieben: '), 'Schreibe unten in ', code('_Umzug.txt'), ' eine Zeile ', code('alter Pfad -> neuer Pfad'), '. So bleiben Kreuze, Abgaben und Punkte erhalten. Alte Zeilen bleiben stehen.'),
         h('li', {}, h('b', {}, 'Nur zum Herunterladen: '), 'Andere Dateitypen (zum Beispiel ', code('.pkt'), ' oder ', code('.zip'), ') und alles in einem Ordner ', code('Downloads'), '.'),
         h('li', {}, h('b', {}, 'Name beginnt mit „_“: '), 'Das Heft zeigt die Datei oder den Ordner nicht in der Übersicht. Lernkarten, Wortspeicher und Aufträge erscheinen trotzdem in ihren Reitern.'),

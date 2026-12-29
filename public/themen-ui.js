@@ -1,6 +1,7 @@
 // Reiter „Themen“: Tabelle Thema × Fach/Lernfeld zum Ankreuzen, mit Vorschau vor dem Speichern.
 // Noch nicht gespeicherte Kreuze bleiben erhalten, solange die App läuft (z. B. beim Wechsel in einen anderen Reiter).
 const drafts = new Map(); // Klasse → Map(src → Spalten-id | null | 'erben')
+const numDrafts = new Map(); // Klasse → Map(src → Nummer, '' = wie im Material)
 const opened = new Set(); // beim Start der App ist alles zugeklappt, Geöffnetes bleibt offen (wie in folds.js)
 const lf = (s) => /^(?:\d+[\s_.-]+)?LF\s*(\d+)/i.exec(s)?.[1];
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -9,6 +10,8 @@ export async function themenView(cls, { h, api, toast }, reload) {
   let data = await api(`/classes/${cls.id}/themen`);
   if (!drafts.has(cls.id)) drafts.set(cls.id, new Map());
   const draft = drafts.get(cls.id);
+  if (!numDrafts.has(cls.id)) numDrafts.set(cls.id, new Map());
+  const nums = numDrafts.get(cls.id);
   const table = h('table', { class: 'topics' });
   const bar = h('div', { class: 'card topics-save', hidden: true, 'aria-live': 'polite' });
   const form = h('div');
@@ -23,6 +26,20 @@ export async function themenView(cls, { h, api, toast }, reload) {
     for (const f of t.files) set(f, f.pick, 'erben');
   };
   const setFile = (t, f, value) => set(f, f.pick, value === topicPick(t) ? 'erben' : value);
+  // Eigene Nummer der Klasse; leer = beim Blatt wie das Thema, sonst wie im Material
+  const numOf = (x) => (nums.has(x.src) ? nums.get(x.src) : x.nummer || '');
+  const setNum = (x, value) => (value === (x.nummer || '') ? nums.delete(x.src) : nums.set(x.src, value));
+  const inherited = (t, f) => {
+    const [own, from, no] = [numOf(t), t.no, f.no || ''];
+    return own && from && no.startsWith(from) && /^(\.|[a-z]?$)/.test(no.slice(from.length)) ? own + no.slice(from.length) : no;
+  };
+  const numInput = (x, title, placeholder, locked) => h('input', {
+    class: 'num', value: numOf(x), placeholder: placeholder || 'Nr.', maxlength: 12, 'data-key': `nr|${x.src}`, disabled: data.readOnly || !!locked,
+    'aria-label': `Nummer in dieser Klasse: ${title}`, title: 'Nummer in dieser Klasse. Leer: es gilt die graue Nummer.',
+    onchange: (e) => { setNum(x, e.target.value.replace(/\s+/g, '').toLowerCase()); changedNow(); },
+    onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
+  });
+  const plain = (x) => (x.no ? x.title.replace(new RegExp(`^${x.no.replace(/\./g, '\\.')}\\s+`, 'i'), '') : x.title);
   // an | teil | '' für eine Spalte
   const state = (t, col) => {
     if (!t.files.length) return topicPick(t) === col ? 'an' : '';
@@ -31,7 +48,7 @@ export async function themenView(cls, { h, api, toast }, reload) {
   };
   // Einträge, die es im Material nicht mehr gibt, nicht mitschleppen
   const valid = new Set(topics().flatMap((t) => [t.src, ...t.files.map((f) => f.src)]));
-  for (const k of [...draft.keys()]) if (!valid.has(k)) draft.delete(k);
+  for (const m of [draft, nums]) for (const k of [...m.keys()]) if (!valid.has(k)) m.delete(k);
 
   const box = (key, st, label, onclick, locked) =>
     h('td', {}, h('button', { class: `tick ${st}`, role: 'checkbox', 'data-key': key, 'aria-checked': st === 'an' ? 'true' : st === 'teil' ? 'mixed' : 'false', 'aria-label': label, disabled: data.readOnly || !!locked, title: locked ? `Schon angekreuzt in „${locked.title}“` : null, onclick },
@@ -76,10 +93,12 @@ export async function themenView(cls, { h, api, toast }, reload) {
         const sheets = t.files.filter((f) => !f.download).length;
         const taken = is.map(other).find(Boolean);
         const info = [sheets ? plural(sheets, 'Blatt', 'Blätter') : null, t.files.length > sheets ? plural(t.files.length - sheets, 'Datei', 'Dateien') : null].filter(Boolean).join(', ');
-        const name = h('span', {}, t.title, h('small', {}, info), t.neu ? h('span', { class: 'badge neu' }, 'neu') : null, taken ? h('small', {}, `in „${taken.title}“`) : null);
-        rows.push(h('tr', { class: cl }, h('th', { scope: 'row' }, t.files.length ? arrow(tOpen, name, () => { tOpen ? opened.delete(tKey) : opened.add(tKey); render(); }) : h('span', { class: 'arrow' }, name)),
+        const on = is.some((x) => x !== null);
+        const name = h('span', {}, on ? plain(t) : t.title, h('small', {}, info), t.neu ? h('span', { class: 'badge neu' }, 'neu') : null, taken ? h('small', {}, `in „${taken.title}“`) : null);
+        rows.push(h('tr', { class: cl }, h('th', { scope: 'row' }, h('div', { class: 'withnum' }, on && t.sort !== '' ? numInput(t, t.title, t.no, taken) : null,
+          t.files.length ? arrow(tOpen, name, () => { tOpen ? opened.delete(tKey) : opened.add(tKey); render(); }) : h('span', { class: 'arrow' }, name))),
           cols.map((c) => { const st = state(t, c.id); return box(`${t.src}|${c.id}`, st, `${t.title}: ${c.title}`, () => { setTopic(t, st === 'an' ? null : c.id); changedNow(); }, taken); })));
-        if (tOpen) for (const f of t.files) rows.push(h('tr', { class: 'file' }, h('th', { scope: 'row' }, f.title, f.download ? h('small', {}, 'Download') : null),
+        if (tOpen) for (const f of t.files) rows.push(h('tr', { class: 'file' }, h('th', { scope: 'row' }, h('div', { class: 'withnum' }, fileCol(t, f) !== null ? numInput(f, f.title, inherited(t, f), other(fileCol(t, f))) : null, h('span', {}, fileCol(t, f) !== null ? plain(f) : f.title, f.download ? h('small', {}, 'Download') : null))),
           cols.map((c) => { const on = fileCol(t, f) === c.id; return box(`${f.src}|${c.id}`, on ? 'an' : '', `${f.title}: ${c.title}`, () => { setFile(t, f, on ? null : c.id); changedNow(); }, other(fileCol(t, f))); })));
       }
     }
@@ -100,14 +119,15 @@ export async function themenView(cls, { h, api, toast }, reload) {
   const changes = () => Object.fromEntries(draft);
   async function preview() {
     const no = ++asked;
-    if (!draft.size) { bar.hidden = true; return; }
+    if (!draft.size && !nums.size) { bar.hidden = true; return; }
     let p;
-    try { p = await api(`/classes/${cls.id}/themen/vorschau`, { body: { changes: changes() } }); }
+    try { p = await api(`/classes/${cls.id}/themen/vorschau`, { body: { changes: changes(), nummern: Object.fromEntries(nums) } }); }
     catch (x) { toast(x.message, true); return; }
     if (no !== asked) return;
     const line = (a) => {
       const n = a.blaetter ? plural(a.blaetter, 'Blatt', 'Blätter') : 'nur Zusatzdateien';
       const who = plural(a.bearbeitet, 'Schüler hat', 'Schüler haben');
+      if (a.art === 'nummer') return [h('b', {}, `${a.thema}: `), a.nach ? `Nummer ${a.nach}${a.von ? ` statt ${a.von}` : ''}.` : 'ohne Nummer.'];
       if (a.art === 'dazu') return [h('b', {}, `${a.thema} kommt dazu: `), `${n} für ${plural(p.students, 'Schüler', 'Schüler')} in „${a.nach}“.`];
       if (a.art === 'wechsel') return [h('b', {}, `${a.thema} wechselt: `), `${n} nach „${a.nach}“. Abgaben und Punkte wandern mit.`];
       return [h('b', {}, `${a.thema} fällt weg: `), `${n}. `, a.bearbeitet ? `${who} schon daran gearbeitet und ${a.bearbeitet === 1 ? 'behält' : 'behalten'} die bearbeiteten Blätter und Punkte.` : 'Noch niemand hat daran gearbeitet.'];
@@ -116,8 +136,9 @@ export async function themenView(cls, { h, api, toast }, reload) {
       save.disabled = drop.disabled = true;
       save.textContent = 'Speichere …';
       try {
-        const r = await api(`/classes/${cls.id}/themen`, { method: 'PUT', body: { changes: changes() } });
+        const r = await api(`/classes/${cls.id}/themen`, { method: 'PUT', body: { changes: changes(), nummern: Object.fromEntries(nums) } });
         draft.clear();
+        nums.clear();
         toast(!r.fertig ? 'Gespeichert. Die Blätter werden noch verteilt.' : r.fehler ? 'Gespeichert. Beim Abgleich gab es Fehler, siehe Protokoll unten.' : 'Gespeichert und verteilt.', !!r.fehler);
         reload();
       } catch (x) {
@@ -126,8 +147,8 @@ export async function themenView(cls, { h, api, toast }, reload) {
         save.textContent = 'Speichern';
       }
     } }, 'Speichern');
-    const drop = h('button', { onclick: () => { draft.clear(); bar.hidden = true; asked++; render(); } }, 'Verwerfen');
-    bar.replaceChildren(h('div', {}, h('b', {}, `Noch nicht gespeichert: ${plural(p.aenderungen.length, 'Änderung', 'Änderungen')}`), h('ul', {}, p.aenderungen.map((a) => h('li', {}, line(a))))), h('div', { class: 'row' }, drop, save));
+    const drop = h('button', { onclick: () => { draft.clear(); nums.clear(); bar.hidden = true; asked++; render(); } }, 'Verwerfen');
+    bar.replaceChildren(h('div', {}, h('b', {}, `Noch nicht gespeichert: ${plural(p.aenderungen.length, 'Änderung', 'Änderungen')}`), h('ul', {}, p.aenderungen.map((a) => h('li', {}, line(a))), (p.doppelt || []).map((d) => h('li', {}, h('b', {}, `Achtung, ${d.nummer} gibt es doppelt: `), `${d.themen.join(' und ')}.`)))), h('div', { class: 'row' }, drop, save));
     bar.hidden = false;
   }
 
@@ -145,8 +166,7 @@ export async function themenView(cls, { h, api, toast }, reload) {
     } },
     h('div', { class: 'row', style: 'align-items:flex-end' }, field('Fach oder Lernfeld', title), field('Überschrift darüber (kann leer bleiben)', fach),
       h('button', { class: 'primary' }, 'Speichern'), h('button', { type: 'button', onclick: close }, 'Abbrechen'),
-      col?.custom && !col.used ? h('button', { type: 'button', class: 'danger', onclick: () => act(() => api(`/classes/${cls.id}/themen/spalten/${col.id}`, { method: 'DELETE' }), 'Spalte gelöscht.') }, 'Löschen') : null),
-    col && !col.custom ? h('p', { class: 'muted small', style: 'margin-bottom:0' }, `Im Lernportfolio heißt der Ordner weiter „${col.folder}“, wie im Material.`) : null));
+      col?.custom && !col.used ? h('button', { type: 'button', class: 'danger', onclick: () => act(() => api(`/classes/${cls.id}/themen/spalten/${col.id}`, { method: 'DELETE' }), 'Spalte gelöscht.') }, 'Löschen') : null)));
     title.focus();
   }
 
@@ -169,10 +189,15 @@ export async function themenView(cls, { h, api, toast }, reload) {
       const o = other.get(t.src);
       if (!o) continue;
       set(t, t.pick, conv(o.pick));
-      for (const f of t.files) set(f, f.pick, conv(o.files.find((x) => x.src === f.src)?.pick ?? null));
+      setNum(t, o.nummer || '');
+      for (const f of t.files) {
+        const from = o.files.find((x) => x.src === f.src);
+        set(f, f.pick, conv(from?.pick ?? null));
+        setNum(f, from?.nummer || '');
+      }
     }
     changedNow();
-    if (!draft.size) toast('Die Kreuze sind schon gleich.');
+    if (!draft.size && !nums.size) toast('Kreuze und Nummern sind schon gleich.');
   }
   const pick = h('select', { 'aria-label': 'Kreuze übernehmen von einer anderen Klasse', onchange: async () => {
     const id = pick.value;
@@ -182,10 +207,10 @@ export async function themenView(cls, { h, api, toast }, reload) {
 
   const waiting = data.groups.filter((g) => g.own).flatMap((g) => g.topics).filter((t) => t.neu).length;
   render();
-  if (draft.size) preview();
+  if (draft.size || nums.size) preview();
   return h('div', {},
     h('div', { class: 'row', style: 'margin-bottom:.75rem' },
-      h('p', { class: 'muted', style: 'flex:1;min-width:16rem;margin:0' }, 'Ein Kreuz gibt der Klasse das Thema mit Blättern, Lernkarten, Vokabeln und Aufträgen. Themen ohne Kreuz bekommt sie nicht. Über den Pfeil lassen sich einzelne Blätter weglassen.'),
+      h('p', { class: 'muted', style: 'flex:1;min-width:16rem;margin:0' }, 'Ein Kreuz gibt der Klasse das Thema mit Blättern, Lernkarten, Vokabeln und Aufträgen. Themen ohne Kreuz bekommt sie nicht. Über den Pfeil lassen sich einzelne Blätter weglassen. Im Feld vor dem Namen steht die Nummer für diese Klasse, grau ist die aus dem Material.'),
       data.others.length && !data.readOnly ? pick : null,
       data.readOnly || !data.leitung ? null : h('button', { onclick: () => columnForm() }, '+ Fach oder Lernfeld')),
     waiting && !data.readOnly ? h('div', { class: 'banner info', style: 'margin-bottom:.75rem;border-radius:6px' }, `${plural(waiting, 'neues Thema wartet', 'neue Themen warten')} auf dein Kreuz. `,

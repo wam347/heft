@@ -175,11 +175,11 @@ function decksFor(user, classId) {
   const out = [];
   const teacher = auth.teachesClass(user, classId);
   // Stapel aus dem Material: mit Ordner (für den Baum wie im Lernportfolio), sortiert nach Ordner und Dateiname
-  const SEL = "SELECT s.id, s.sort, sec.folder, sec.title AS section, sec.area FROM sheets s JOIN sections sec ON sec.id = s.section_id";
+  const SEL = "SELECT s.id, s.sort, sec.folder, sec.sort AS secSort, sec.title AS section, sec.area FROM sheets s JOIN sections sec ON sec.id = s.section_id";
   const sheets = (teacher
     ? db.prepare(`${SEL} WHERE s.class_id = ? AND s.kind = 'karten' AND s.removed = 0`).all(classId)
     : db.prepare(`${SEL} JOIN copies c ON c.sheet_id = s.id AND c.student_id = ? WHERE s.class_id = ? AND s.kind = 'karten' AND s.removed = 0 AND sec.area <> 'lehrer'`).all(user.id, classId))
-    .sort((a, b) => (a.area === 'lehrer') - (b.area === 'lehrer') || natural(a.folder, b.folder) || natural(a.sort.replace(/^_+/, ''), b.sort.replace(/^_+/, '')));
+    .sort((a, b) => (a.area === 'lehrer') - (b.area === 'lehrer') || natural(a.secSort, b.secSort) || natural(a.sort.replace(/^_+/, ''), b.sort.replace(/^_+/, '')));
   for (const s of sheets) {
     const d = loadDeck(user, `s${s.id}`);
     if (d) out.push({ key: d.key, title: d.title, kind: d.kind, folder: s.folder || '', section: s.section || '', ...stats(user.id, d) });

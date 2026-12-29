@@ -164,15 +164,19 @@ function parseJob(text) {
 }
 
 // Aufruf aus dem Abgleich mit dem Material-Repo
-function importTemplate(cls, folder, relPath, name, buf) {
+// renumber: Titel mit der Nummer dieser Klasse (Reiter „Themen“)
+function importTemplate(cls, folder, relPath, name, buf, renumber = (s) => s) {
   const hash = crypto.createHash('sha256').update(buf).digest('hex');
-  const old = db.prepare('SELECT id, hash, removed FROM job_templates WHERE path = ?').get(relPath);
+  const old = db.prepare('SELECT id, hash, removed, title, def FROM job_templates WHERE path = ?').get(relPath);
+  const titleOf = (def) => renumber(def.titel || name.replace(/^_Auftrag\s*/i, '').replace(/\.txt$/i, '') || 'Auftrag');
   if (old && old.hash === hash) {
+    const now = titleOf(JSON.parse(old.def));
+    if (now !== old.title) db.prepare('UPDATE job_templates SET title = ? WHERE id = ?').run(now, old.id);
     if (old.removed) db.prepare('UPDATE job_templates SET removed = 0 WHERE id = ?').run(old.id);
     return { changed: false, warnings: [] };
   }
   const { def, warnings } = parseJob(buf.toString('utf8'));
-  const title = def.titel || name.replace(/^_Auftrag\s*/i, '').replace(/\.txt$/i, '') || 'Auftrag';
+  const title = titleOf(def);
   db.prepare(
     `INSERT INTO job_templates (class_id, path, folder, title, hash, def) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (path) DO UPDATE SET folder = excluded.folder, title = excluded.title, hash = excluded.hash, def = excluded.def, removed = 0`
