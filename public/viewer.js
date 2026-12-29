@@ -180,8 +180,21 @@ async function prepareImage(blob) {
 
 const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 
+// Blattkopf (Name, Datum, Klasse): trägt der Server beim ersten Öffnen ein. Ohne Verbindung merkt sich das Gerät den Tag.
+async function firstOpenOffline(data, waiting) {
+  if (data.role !== 'student' || !data.kopf?.neu) return;
+  const now = new Date();
+  let datum = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (waiting) datum = waiting.body.datum || datum;
+  else await offline.queueAction({ path: `/copies/${data.id}/kopf`, body: data.kopf.fest ? {} : { datum } });
+  if (!data.kopf.fest) for (const t of data.kopf.items) if (t.k === 'datum') t.t = datum.split('-').reverse().join('.');
+}
+
 export async function openViewer(root, copyId, ctx) {
-  const data = await ctx.api(`/copies/${copyId}`);
+  // Vorher schon ohne Verbindung geöffnet? Dann zählt dieser Tag
+  const waiting = (await offline.pendingActions()).find((a) => a.path === `/copies/${copyId}/kopf`);
+  const data = await ctx.api(`/copies/${copyId}`, { headers: { 'X-Heft-Oeffnen': waiting?.body.datum || '1' } });
+  await firstOpenOffline(data, waiting).catch(() => {});
   if (data.sheet.kind === 'webapp') return openWebapp(root, data, ctx);
   if (data.sheet.kind === 'file') {
     // Datei zum Herunterladen: kein Blatt zum Beschreiben
@@ -232,6 +245,14 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     teacher: normalizeLayer(data.layers.teacher.data, data.pages.length),
   };
   let pages = data.pages.slice();
+  const headOn = (i) => (data.kopf?.items || []).filter((t) => t.page === i);
+  const drawHead = (ctx, i, sc) => {
+    for (const t of headOn(i)) {
+      ctx.fillStyle = '#1f5fd1';
+      ctx.font = `${t.s * sc}px Calibri, Arial, sans-serif`;
+      ctx.fillText(t.t, t.x * sc, t.y * sc);
+    }
+  };
   if (isBlank) {
     const n = Math.max(pages.length, layers.student.pages.length);
     while (pages.length < n) pages.push({ w: 595.28, h: 841.89 });
@@ -1259,6 +1280,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       if (x2 > x1) ctx.drawImage(pdfC, x1 * f, Math.max(0, b.y1) * f, (x2 - x1) * f, (b.y2 - Math.max(0, b.y1)) * f, (x1 - b.x1) * k, (Math.max(0, b.y1) - b.y1) * k, (x2 - x1) * k, (b.y2 - Math.max(0, b.y1)) * k);
     }
     ctx.translate(-b.x1 * k, -b.y1 * k);
+    drawHead(ctx, page, k);
     const imgEls = [...(pageEls[page]?.imgs.querySelectorAll('img') || [])];
     let n = 0;
     for (const kind of ['student', 'teacher']) {
@@ -1408,6 +1430,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     }
     const ink = h('canvas', {});
     const ctx = sizeCanvas(ink, W, H);
+    drawHead(ctx, i, sc);
     for (const kind of ['student', 'teacher']) {
       const p = layers[kind].pages[i];
       for (const st of p.strokes) drawStroke(ctx, st, sc);
@@ -1550,6 +1573,8 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       const notes = h('div', { class: 'notes', title: 'Notizfläche' });
       const notesLabel = h('span', { class: 'notes-label' }, 'Notizen');
       const imgs = h('div', { class: 'imgs' });
+      // Grundlinie: Zeilenhöhe 1, Schrift sitzt etwa 0,82 darüber
+      const head = h('div', { class: 'kopf' }, headOn(i).map((t) => h('span', { style: `left:${t.x * scale}px;top:${(t.y - t.s * 0.82) * scale}px;font-size:${t.s * scale}px` }, t.t)));
       const ink = h('canvas', { class: 'ink' });
       const live = h('canvas', { class: 'ink', style: 'pointer-events:none' });
       const texts = h('div', { class: 'texts' });
@@ -1558,7 +1583,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       const instrSvg = document.createElementNS(SVGNS, 'svg');
       instrSvg.setAttribute('class', 'instr');
       const tapeBox = h('div', { class: 'tapes' });
-      wrap.append(notes, notesLabel, imgs, linkBox, ink, live, texts, fieldBox, tapeBox, instrSvg);
+      wrap.append(notes, notesLabel, head, imgs, linkBox, ink, live, texts, fieldBox, tapeBox, instrSvg);
       pageEls[i] = { wrap, notes, notesLabel, imgs, ink, live, texts, fieldBox, linkBox, instrSvg, tapeBox };
       attachPointer(i, ink);
       ink.style.touchAction = touchActionValue();

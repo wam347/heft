@@ -92,7 +92,7 @@ function register(api) {
     if (!sheet || !auth.teachesSheet(req.user, sheet.id)) return bad(res, 404, 'Nicht gefunden.');
     const rows = db
       .prepare(
-        `SELECT c.id copyId, c.status, c.version_id versionId, c.score, c.max_score maxScore, u.display_name name, l.rev, l.updated_at updatedAt
+        `SELECT c.id copyId, c.status, c.version_id versionId, c.score, c.max_score maxScore, c.kopf_json IS NOT NULL kopf, u.display_name name, l.rev, l.updated_at updatedAt
          FROM copies c JOIN users u ON u.id = c.student_id LEFT JOIN layers l ON l.copy_id = c.id AND l.kind = 'student'
          WHERE c.sheet_id = ? ORDER BY u.display_name COLLATE NOCASE`
       )

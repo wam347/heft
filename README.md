@@ -23,6 +23,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Übersicht | Statusmatrix Schüler × Blätter |
 | Rollen | Admin, Fachbereichsleitung, Klassenleitung, Lehrkraft je Fach; auch mehrere Lehrkräfte in einem Fach |
 | Selbstkontrolle | Lösungen als rote Textfelder (#FF0000) oder Textfelder namens „Lösung …“ in PowerPoint werden zu Eingabefeldern; Schüler kontrollieren selbst, jeder Durchgang wird mit Punkten gespeichert, Lösung danach aufdeckbar, Punkte in der Statusmatrix |
+| Blattkopf | Name, Datum und Klasse stehen ab dem ersten Öffnen durch den Schüler im Kopf des Blatts |
 | Webapps | Eigene Apps als Seite im Notizbuch mit automatischer Anmeldung (signiertes Token); Ergebnisse kommen signiert zurück, das beste zählt – siehe [WEBAPPS.md](WEBAPPS.md) |
 | Rückmeldung | Stempel („Super!“, „Bitte verbessern“ …), Kommentar und Sprachnachricht der Lehrkraft am Blatt; Schüler sehen sie oben am Blatt und als 💬 im Heft |
 | Suche | Über Titel und Text aller Blätter, eigene Eintragungen, Seiten, Notizblock, ToDos, Termine, Links und Pinnwand |
@@ -330,6 +331,19 @@ So stellst du die Farbe ein: Text markieren → Schriftfarbe → *Weitere Farben
 eigenen Textfeld; steht sie zusammen mit anderem Text in einem Feld, bleibt der andere Text erhalten.
 Findet der Abgleich keine Lösungsfelder, steht im Protokoll (Reiter *Themen*, ganz unten), welche Textfarben in der Datei
 vorkommen. Eine andere Lösungsfarbe lässt sich mit `LOESUNGSFARBE` festlegen. Ein Beispiel liegt in `beispiel-material/TAI11/01_LF2 Betriebssysteme/`.
+
+### Name, Datum und Klasse im Blattkopf
+
+Stehen oben auf einer Seite die drei Beschriftungen `Name:`, `Datum:` und `Klasse:` (wie in der Blattvorlage), trägt das
+Heft die Werte ein, sobald der Schüler das Blatt zum ersten Mal öffnet. An der Datei ist nichts zu ändern, auch
+vorhandene Blätter und Prüfungen gehen sofort. Regeln:
+
+- Datum und Klasse gelten ab dem ersten Öffnen und bleiben dann stehen, auch nach dem Hochstufen der Klasse. Ohne
+  Verbindung geöffnet zählt der Tag auf dem Gerät. Der Name kommt aus dem Konto, eine Korrektur dort wirkt sofort.
+- Schon angefangene Blätter bekommen beim nächsten Öffnen das Datum, an dem sie begonnen wurden. Was der Schüler selbst in
+  ein Kästchen geschrieben hat, bleibt; dieses Kästchen füllt das Heft nicht. Abgegebene Blätter bleiben unverändert.
+- Die Einträge zählen nicht als Lösungsfeld und nicht als „begonnen“. Sie stehen auch im PDF.
+- Lange Namen werden kleiner oder zweizeilig. Gemeinsame Seiten und HTML-Blätter bekommen keine Einträge.
 
 ### Offline arbeiten
 
@@ -659,6 +673,7 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/auftrag.js` | Aufträge: Ticketdatei, Anwesenheit, Gruppen, Phasen, Doku |
 | `src/chat.js` | Gruppen-Chat der Aufträge: Rechte, Löschen, Löschfrist |
 | `src/export.js` | PDF-Export von Blatt und Heft |
+| `src/kopf.js` | Name, Datum, Klasse im Blattkopf: Lage im PDF, Eintrag beim ersten Öffnen |
 | `src/pptx.js` | Lösungsfelder aus PowerPoint lesen, Auswertung |
 | `src/webapp.js` | Token und Ergebnis-Schnittstelle für eigene Webapps |
 | `integration/heft-connect.js` | Zum Kopieren in eigene Webapps |
