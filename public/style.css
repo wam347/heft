@@ -882,3 +882,37 @@ details.runs .menu p { margin: .3rem .7rem; }
 /* Sprachen: so viel Platz, dass Wörter nicht mitten im Wort umbrechen; 🔊 erscheint beim Überfahren über dem Rand */
 table.vocabtable textarea { padding-right: .4rem; font-size: .95rem; }
 table.vocabtable .say { background: #fff; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.2); right: 3px; top: -6px; z-index: 2; }
+
+/* ---------- Themen je Klasse ankreuzen ---------- */
+/* breiter als die übrigen Seiten: viele Spalten */
+.topics-page { width: min(1560px, 100vw - 3rem); position: relative; left: 50%; transform: translateX(-50%); }
+.topics-wrap { max-height: calc(100vh - 290px); min-height: 16rem; }
+table.topics { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .95rem; }
+table.topics th, table.topics td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0; }
+table.topics thead { position: sticky; top: 0; z-index: 3; }
+table.topics thead th { background: var(--jbs-blau); color: #fff; border-color: #c9cbcc; padding: .4rem .5rem; min-width: 84px; max-width: 150px; font-size: .86rem; line-height: 1.2; hyphens: auto; overflow-wrap: break-word; }
+table.topics thead th.sub { background: var(--accent-soft); color: var(--jbs-blau); }
+table.topics thead th.first { text-align: left; position: sticky; left: 0; z-index: 4; font-size: .95rem; }
+table.topics thead button { all: unset; cursor: pointer; }
+table.topics thead button:hover { text-decoration: underline; }
+table.topics thead button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+table.topics tbody th { position: sticky; left: 0; z-index: 1; background: var(--card); text-align: left; font-weight: 400; min-width: 260px; }
+table.topics small { color: var(--quiet); font-weight: 400; margin-left: .5rem; white-space: nowrap; }
+table.topics .badge { margin-left: .5rem; }
+table.topics .arrow { display: flex; gap: .4rem; align-items: baseline; width: 100%; padding: .45rem .6rem; border: 0; border-radius: 0; background: none; text-align: left; font: inherit; color: inherit; }
+table.topics span.arrow { padding-left: 1.8rem; }
+table.topics .grp th { background: var(--bg); font-weight: 700; }
+table.topics .file th { padding: .35rem .6rem .35rem 2.6rem; color: var(--quiet); }
+table.topics tr.add th, table.topics tr.add td { background: #e2f5e7; }
+table.topics tr.del th, table.topics tr.del td { background: var(--begonnen); }
+.tick { display: flex; width: 100%; min-height: 2.3rem; padding: 0; align-items: center; justify-content: center; border: 0; border-radius: 0; background: none; }
+.tick i { display: inline-flex; width: 22px; height: 22px; align-items: center; justify-content: center; border: 1.5px solid #a9abad; border-radius: 5px; background: #fff; color: #fff; font-style: normal; font-weight: 700; line-height: 1; }
+.tick:hover i { border-color: var(--accent); }
+.tick:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.tick.an i { background: var(--accent); border-color: var(--accent); }
+.tick.teil i { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.topics-form input { width: 100%; }
+.topics-save { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin-top: 1rem; position: sticky; bottom: .5rem; z-index: 5; box-shadow: 0 2px 12px rgb(0 0 0 / .12); }
+.topics-save[hidden] { display: none; }
+.topics-save > div:first-child { flex: 1; min-width: 16rem; }
+.topics-save ul { margin: .3rem 0 0; padding-left: 1.1rem; line-height: 1.5; max-height: 9rem; overflow: auto; }

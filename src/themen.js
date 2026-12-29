@@ -1,0 +1,501 @@
+// Themen je Klasse ankreuzen: Welches Thema aus dem Material bekommt die Klasse, und in welchem Fach oder Lernfeld?
+//
+// Thema   = Ordner <Klasse>/<Lernfeld>/<Thema> im Material, egal aus welchem Klassenordner. Blätter direkt im
+//           Lernfeld-Ordner bilden ein Thema „Ohne Kapitel“ (src endet auf „/.“).
+// Spalte  = Fach oder Lernfeld der Klasse; „folder“ ist der oberste Ordner im Lernportfolio der Klasse.
+// Kreuz   = topic_picks: src (Thema oder einzelnes Blatt) → Spalte; NULL = ausdrücklich weggelassen.
+//           Ein Eintrag beim Blatt geht vor dem Eintrag beim Thema.
+// Ein Blatt hängt an seiner Quelle (sheets.src). Wechselt es das Lernfeld, wandern Abgaben und Punkte mit.
+// Abgewählte Blätter haben sheets.removed = 2: „Endgültig löschen“ (nur removed = 1) fasst sie nie an.
+const path = require('path');
+const db = require('./db');
+const cfg = require('./config');
+const auth = require('./auth');
+const staff = require('./staff');
+const verweis = require('./verweis');
+const { isExamFolder } = require('./exams');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS topic_columns (
+  id INTEGER PRIMARY KEY,
+  class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  fach TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  folder TEXT NOT NULL,
+  custom INTEGER NOT NULL DEFAULT 0,           -- 1 = in Heft angelegt, 0 = Ordner im Material
+  sort INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (class_id, folder)
+);
+CREATE TABLE IF NOT EXISTS topic_picks (
+  class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  src TEXT NOT NULL,
+  column_id INTEGER REFERENCES topic_columns(id) ON DELETE CASCADE,
+  PRIMARY KEY (class_id, src)
+);
+CREATE TABLE IF NOT EXISTS topic_known (       -- schon gesehene Themen; alles andere ist „neu“
+  class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  src TEXT NOT NULL,
+  PRIMARY KEY (class_id, src)
+);
+`);
+db.addColumn('classes', 'themen', 'INTEGER NOT NULL DEFAULT 0'); // 1 = die Kreuze gelten
+db.addColumn('sheets', 'src', 'TEXT'); // Datei im Material (Pfad ab der obersten Ebene)
+db.exec('CREATE INDEX IF NOT EXISTS sheets_src ON sheets (class_id, src)');
+
+// Hat jemand an der Kopie gearbeitet? (k = copies)
+const workedSql = (k) => `(${k}.status != 'offen' OR ${k}.score IS NOT NULL
+  OR EXISTS (SELECT 1 FROM layers l WHERE l.copy_id = ${k}.id AND length(l.data) > 60)
+  OR EXISTS (SELECT 1 FROM checks ch WHERE ch.copy_id = ${k}.id))`;
+// Zählt das Blatt (s) mit dieser Kopie (k) noch? Abgewählte Blätter nur, wenn daran gearbeitet wurde.
+const countsSql = (s, k) => `(${s}.removed = 0 OR (${s}.removed = 2 AND ${workedSql(k)}))`;
+
+const nfc = (s) => String(s).normalize('NFC');
+const norm = (s) => nfc(s).toLowerCase().replace(/\s+/g, '');
+const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+const isTeacherPart = (p) => /^_?lehrer/i.test(p);
+const lfNumber = (name) => /^(?:\d+[\s_.-]+)?LF\s*(\d+)/i.exec(nfc(name))?.[1] || null;
+const bad = (res, code, msg) => res.status(code).json({ error: msg });
+
+// Spalten der TAI11, wie die Schule sie führt. Ordner im Material mit derselben Lernfeld-Nummer gehören dazu.
+const STANDARD = [
+  { klasse: /^TAI11[a-z]?$/i, spalten: [
+    ['Betriebssysteme', 'LF1 Betriebssysteme und Hardware'],
+    ['Betriebssysteme', 'LF2 Lokale Administration von Betriebssystemen'],
+    ['Netzwerktechnik', 'LF3 Netzwerke planen und realisieren'],
+    ['Computersysteme', 'LF4 Computersysteme bereitstellen'],
+    ['Anwendungsentwicklung', 'LF5 Entwicklung von Anwendungen'],
+    ['Anwendungsentwicklung', 'LF6 Datenbankanwendungen'],
+    ['', 'Mathematik'], ['', 'Deutsch'], ['', 'Englisch'], ['', 'Religion/Ethik'], ['', 'Politik und Gesellschaft'],
+  ] },
+];
+
+const inUse = (cls) => !!cls && !staff.isStaffName(cls.name) && !cls.archived;
+
+// ---------- Themen im Material ----------
+let cached = null;
+// { topics: Map(src → { src, dir, lf, name, files }), root: [Dateien außerhalb der Tabelle] }
+function catalog(fresh = false) {
+  if (cached && !fresh) return cached;
+  const topics = new Map();
+  const root = [];
+  let dirs = [];
+  try {
+    dirs = verweis.listDir(cfg.MATERIAL_DIR).filter((d) => d.isDirectory() && !d.name.startsWith('_') && !staff.isStaffName(d.name));
+  } catch {
+    /* Material fehlt noch */
+  }
+  const { wantFile, isSheetFile } = require('./sync');
+  for (const d of dirs) {
+    for (const f of verweis.ownFiles(cfg.MATERIAL_DIR, d.name, wantFile)) {
+      const parts = f.folder ? f.folder.split('/') : [];
+      const file = { dir: d.name, folder: f.folder, file: f.file, full: f.full, src: nfc([d.name, f.folder, f.file].filter(Boolean).join('/')) };
+      // Prüfungen, Lehrerbereich und lose Dateien der Klasse stehen nicht in der Tabelle
+      if (!parts.length || isTeacherPart(parts[0]) || isExamFolder(parts[0])) {
+        root.push(file);
+        continue;
+      }
+      const [lf, second] = parts;
+      const loose = !second || isTeacherPart(second) || isExamFolder(second);
+      const src = nfc(`${d.name}/${lf}/${loose ? '.' : second}`);
+      if (!topics.has(src)) topics.set(src, { src, dir: d.name, lf, name: loose ? '' : second, files: [] });
+      file.rest = parts.slice(1).join('/');
+      file.topic = src;
+      file.exam = isExamFolder(f.folder);
+      file.sheet = !file.exam && !f.folder.split('/').some(isTeacherPart) && isSheetFile(f.file);
+      file.number = verweis.numberOf(f.file);
+      topics.get(src).files.push(file);
+    }
+  }
+  const sources = new Set([...root, ...[...topics.values()].flatMap((t) => t.files)].map((f) => f.src));
+  cached = { topics, root, sources };
+  return cached;
+}
+
+// Klassenordner, die zur Klasse gehören: „IT10“ gilt auch für IT10A, IT10B … (ein Buchstabe dahinter)
+const fits = (dir, className) => norm(className) === norm(dir) || (norm(className).startsWith(norm(dir)) && /^[a-z]$/.test(norm(className).slice(norm(dir).length)));
+function ownDirs(cls) {
+  let names = [];
+  try {
+    names = verweis.listDir(cfg.MATERIAL_DIR).filter((d) => d.isDirectory() && !d.name.startsWith('_')).map((d) => d.name);
+  } catch {
+    /* Material fehlt noch */
+  }
+  return names.filter((d) => fits(d, cls.name)).sort((a, b) => (norm(b) === norm(cls.name)) - (norm(a) === norm(cls.name)));
+}
+
+// ---------- Kreuze ----------
+const columnsOf = (classId) => db.prepare('SELECT * FROM topic_columns WHERE class_id = ? ORDER BY sort, id').all(classId);
+const picksOf = (classId) => new Map(db.prepare('SELECT src, column_id FROM topic_picks WHERE class_id = ?').all(classId).map((r) => [r.src, r.column_id]));
+
+// Spalte (id) oder null je Datei eines Themas
+function resolveTopic(topic, picks) {
+  const base = picks.get(topic.src) ?? null;
+  const out = new Map();
+  const byNumber = new Map();
+  const sheets = topic.files.filter((f) => f.sheet);
+  for (const f of sheets) {
+    const col = picks.has(f.src) ? picks.get(f.src) : base;
+    out.set(f, col);
+    if (f.number) byNumber.set(f.number, byNumber.get(f.number) ?? col);
+  }
+  // Lernkarten, Vokabeln, Aufträge und Präsentationen gehen mit dem Blatt gleicher Nummer, sonst mit dem Thema
+  for (const f of topic.files) if (!f.sheet) out.set(f, f.number && byNumber.has(f.number) ? byNumber.get(f.number) : base);
+  return out;
+}
+
+// Alles, was die Klasse nach den Kreuzen bekommt; off: Quellen, die da sind, aber nicht angekreuzt
+function plan(cls, cat = catalog(), picks = picksOf(cls.id)) {
+  const own = ownDirs(cls);
+  const cols = new Map(columnsOf(cls.id).map((c) => [c.id, c]));
+  const main = own[0] || cls.name.replace(/\//g, '-');
+  const entries = [];
+  const off = new Set();
+  const add = (f, folder) => {
+    const dir = own.includes(f.dir) ? f.dir : main;
+    const suffix = norm(dir) === norm(cls.name.replace(/\//g, '-')) ? '' : ` → ${cls.name}`;
+    entries.push({ folder, file: f.file, full: f.full, src: f.src, relPath: [dir, folder, f.file].filter(Boolean).join('/') + suffix });
+  };
+  for (const f of cat.root) if (own.includes(f.dir)) add(f, f.folder);
+  for (const t of cat.topics.values()) {
+    for (const [f, id] of resolveTopic(t, picks)) {
+      // Prüfungen der eigenen Klasse kommen immer; die Lehrkraft startet sie selbst
+      if (f.exam && own.includes(f.dir)) add(f, f.folder);
+      else if (cols.has(id)) add(f, [cols.get(id).folder, f.rest].filter(Boolean).join('/'));
+      else off.add(f.src);
+    }
+  }
+  // Eigene Dateien zuerst: sie behalten bei gleichem Namen den Pfad
+  entries.sort((a, b) => own.includes(b.src.split('/')[0]) - own.includes(a.src.split('/')[0]));
+  return { entries, off };
+}
+
+// ---------- Spalten ----------
+function addColumn(classId, { fach = '', title, folder, custom = 0 }) {
+  const sort = db.prepare('SELECT COALESCE(MAX(sort), 0) + 1 n FROM topic_columns WHERE class_id = ?').get(classId).n;
+  const id = db.prepare('INSERT INTO topic_columns (class_id, fach, title, folder, custom, sort) VALUES (?, ?, ?, ?, ?, ?)').run(classId, fach, title, folder, custom, sort).lastInsertRowid;
+  return db.prepare('SELECT * FROM topic_columns WHERE id = ?').get(id);
+}
+const folderFor = (title) => title.replace(/[/\\]+/g, '-').replace(/\s+/g, ' ').trim();
+
+// Spalten anlegen, die es noch nicht gibt: Standard der Klasse und eigene Lernfeld-Ordner im Material
+function ensureColumns(cls, folders) {
+  if (!columnsOf(cls.id).length) {
+    for (const [fach, title] of STANDARD.find((s) => s.klasse.test(cls.name.trim()))?.spalten || []) addColumn(cls.id, { fach, title, folder: folderFor(title), custom: 1 });
+  }
+  const { displayTitle } = require('./sync');
+  const present = new Set(folders.map(nfc));
+  for (const folder of [...new Set(folders)].sort(collator.compare)) {
+    const cols = columnsOf(cls.id);
+    if (cols.some((c) => nfc(c.folder) === nfc(folder))) continue;
+    // Gleiche Lernfeld-Nummer (Standardspalte oder umbenannter Ordner): dieselbe Spalte
+    const lf = lfNumber(folder);
+    const same = lf && cols.find((c) => lfNumber(c.folder) === lf && !present.has(nfc(c.folder)));
+    if (same) db.prepare('UPDATE topic_columns SET folder = ?, custom = 0 WHERE id = ?').run(folder, same.id);
+    else addColumn(cls.id, { title: displayTitle(folder), folder });
+  }
+}
+const ownLfFolders = (cls, cat) => {
+  const own = ownDirs(cls);
+  return [...cat.topics.values()].filter((t) => own.includes(t.dir)).map((t) => t.lf);
+};
+
+const markKnown = (classId, cat) => {
+  const ins = db.prepare('INSERT OR IGNORE INTO topic_known (class_id, src) VALUES (?, ?)');
+  for (const src of cat.topics.keys()) ins.run(classId, src);
+};
+
+// ---------- Erster Stand ----------
+// Vorhandene Klasse: genau das, was sie heute hat (eigener Ordner und Verweis-Dateien), wird zu Kreuzen.
+function fromLegacy(cls, cat, legacy) {
+  ensureColumns(cls, legacy.map((e) => e.folder.split('/')[0]).filter((p) => p && !isTeacherPart(p) && !isExamFolder(p)));
+  const cols = new Map(columnsOf(cls.id).map((c) => [nfc(c.folder), c.id]));
+  const at = new Map(legacy.map((e) => [e.src, cols.get(nfc(e.folder.split('/')[0])) ?? null]));
+  const ins = db.prepare('INSERT OR REPLACE INTO topic_picks (class_id, src, column_id) VALUES (?, ?, ?)');
+  for (const t of cat.topics.values()) {
+    const sheets = t.files.filter((f) => f.sheet);
+    const list = sheets.length ? sheets : t.files.filter((f) => !f.exam);
+    const count = new Map();
+    for (const f of list) count.set(at.get(f.src) ?? null, (count.get(at.get(f.src) ?? null) || 0) + 1);
+    const base = [...count].sort((a, b) => b[1] - a[1] || (a[0] === null) - (b[0] === null))[0]?.[0] ?? null;
+    if (base) ins.run(cls.id, t.src, base);
+    for (const f of sheets) if ((at.get(f.src) ?? null) !== base) ins.run(cls.id, f.src, at.get(f.src) ?? null);
+  }
+  const bind = db.prepare('UPDATE sheets SET src = ? WHERE path = ? AND class_id = ? AND src IS NULL');
+  for (const e of legacy) bind.run(e.src, e.relPath, cls.id);
+}
+
+// Kreuze einer anderen Klasse übernehmen (Vorjahr oder Parallelklasse)
+function copyFrom(cls, from) {
+  db.prepare('DELETE FROM topic_picks WHERE class_id = ?').run(cls.id);
+  db.prepare('DELETE FROM topic_columns WHERE class_id = ?').run(cls.id);
+  const map = new Map(columnsOf(from.id).map((c) => [c.id, addColumn(cls.id, c).id]));
+  const ins = db.prepare('INSERT INTO topic_picks (class_id, src, column_id) VALUES (?, ?, ?)');
+  for (const [src, col] of picksOf(from.id)) ins.run(cls.id, src, col === null ? null : map.get(col));
+  db.prepare('INSERT OR IGNORE INTO topic_known (class_id, src) SELECT ?, src FROM topic_known WHERE class_id = ?').run(cls.id, from.id);
+}
+
+// Standard für eine neue Klasse: letzte Klasse gleichen Namens, sonst eine Parallelklasse
+function standardFor(cls) {
+  const all = db.prepare('SELECT * FROM classes WHERE themen = 1 AND id != ? ORDER BY archived, COALESCE(archived_at, created_at) DESC, id DESC').all(cls.id);
+  const name = (c) => norm(c.archived_name || c.name);
+  const stem = (n) => /^(.*\d)[a-z]?$/.exec(n)?.[1] || n;
+  return all.find((c) => c.archived && name(c) === norm(cls.name)) || all.find((c) => stem(name(c)) === stem(norm(cls.name))) || null;
+}
+
+// Vor jedem Abgleich: Klasse einrichten bzw. umbenannte Ordner nachziehen. false = noch kein Stand, Kreuze gelten nicht.
+function prepare(cls, cat, legacyFor, log) {
+  if (!cls.themen) {
+    const fresh = !db.prepare("SELECT 1 FROM sheets WHERE class_id = ? AND kind != 'blank'").get(cls.id);
+    const std = fresh ? standardFor(cls) : null;
+    const legacy = std ? null : legacyFor(cls);
+    if (!std && (legacy.missing.length || !legacy.entries.length)) return false;
+    db.transaction(() => {
+      if (std) copyFrom(cls, std);
+      else {
+        fromLegacy(cls, cat, legacy.entries);
+        markKnown(cls.id, cat);
+      }
+      db.prepare('UPDATE classes SET themen = 1 WHERE id = ?').run(cls.id);
+    })();
+    cls.themen = 1;
+    for (const w of legacy?.warnings || []) log('warn', w);
+    log('info', std ? `Themen für ${cls.name}: Kreuze von ${std.name} übernommen.` : `Themen für ${cls.name}: bisheriger Stand als Kreuze übernommen.`);
+  }
+  db.transaction(() => {
+    followRenames(cls, cat, log);
+    ensureColumns(cls, ownLfFolders(cls, cat));
+  })();
+  return true;
+}
+
+// Ordner im Material umbenannt: Kreuz und Blätter mitnehmen, wenn genau ein neues Thema passt
+function followRenames(cls, cat, log) {
+  const picks = picksOf(cls.id);
+  const known = new Set(db.prepare('SELECT src FROM topic_known WHERE class_id = ?').all(cls.id).map((r) => r.src));
+  const gone = [...known].filter((src) => !cat.topics.has(src));
+  const fresh = [...cat.topics.values()].filter((t) => !known.has(t.src) && !picks.has(t.src) && t.name);
+  const taken = new Set();
+  for (const src of gone) {
+    const [dir, lf, name] = src.split('/');
+    if (name === '.') continue;
+    const no = verweis.numberOf(name);
+    const hits = fresh.filter((t) => !taken.has(t.src) && nfc(t.dir) === dir && (nfc(t.name) === name || (nfc(t.lf) === lf && no && verweis.numberOf(t.name) === no)));
+    if (hits.length !== 1) continue;
+    const to = hits[0].src;
+    taken.add(to);
+    for (const table of ['topic_picks', 'topic_known', 'sheets'])
+      db.prepare(`UPDATE ${table} SET src = ? || substr(src, ?) WHERE class_id = ? AND (src = ? OR substr(src, 1, ?) = ?)`).run(to, src.length + 1, cls.id, src, src.length + 1, `${src}/`);
+    log('info', `Themen für ${cls.name}: „${src}“ heißt jetzt „${to}“.`);
+  }
+}
+
+// Blatt zur Quelle finden und seinen Pfad anpassen (anderes Lernfeld). Ergebnis: der gültige Pfad.
+function bindPath(cls, src, relPath) {
+  const byPath = db.prepare('SELECT id, class_id, src, removed FROM sheets WHERE path = ?');
+  const mine = db.prepare('SELECT id, path FROM sheets WHERE class_id = ? AND src = ? ORDER BY removed = 1, id').get(cls.id, src);
+  const holder = byPath.get(relPath);
+  if (!mine) {
+    if (!holder) return relPath;
+    // Blatt von früher (ohne Quelle), oder seine Datei gibt es nicht mehr und diese tritt an ihre Stelle
+    if (holder.class_id === cls.id && (!holder.src || !catalog().sources.has(holder.src))) {
+      db.prepare('UPDATE sheets SET src = ? WHERE id = ?').run(src, holder.id);
+      return relPath;
+    }
+  } else {
+    if (mine.path === relPath) return relPath;
+    if (holder && mine.path.startsWith(`${relPath} → `)) return mine.path;
+  }
+  let target = relPath;
+  for (let i = 2; byPath.get(target); i++) target = `${relPath} → ${i}`;
+  if (mine) db.prepare('UPDATE sheets SET path = ? WHERE id = ?').run(target, mine.id);
+  return target;
+}
+
+// ---------- Änderungen ----------
+// changes: { src: Spalten-id | null (weglassen) | 'erben' (wie das Thema) }
+function withChanges(cls, cat, changes) {
+  const picks = picksOf(cls.id);
+  const cols = new Set(columnsOf(cls.id).map((c) => c.id));
+  const files = new Set([...cat.topics.values()].flatMap((t) => t.files.filter((f) => f.sheet).map((f) => f.src)));
+  for (const [raw, v] of Object.entries(changes && typeof changes === 'object' ? changes : {})) {
+    const src = nfc(raw);
+    if (!cat.topics.has(src) && !files.has(src)) throw new Error('Das Material hat sich geändert. Bitte die Seite neu laden.');
+    if (v === 'erben') picks.delete(src);
+    else if (v === null) picks.set(src, null);
+    else if (cols.has(v)) picks.set(src, v);
+    else throw new Error('Diese Spalte gibt es nicht mehr. Bitte die Seite neu laden.');
+  }
+  return picks;
+}
+
+function diff(cls, cat, picks) {
+  const before = picksOf(cls.id);
+  const students = db.prepare("SELECT COUNT(*) n FROM memberships WHERE class_id = ? AND role = 'student'").get(cls.id).n;
+  const worked = db.prepare(`SELECT DISTINCT c.student_id id FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.class_id = ? AND s.src = ? AND ${workedSql('c')}`);
+  const { displayTitle } = require('./sync');
+  const titles = new Map(columnsOf(cls.id).map((c) => [c.id, c.title]));
+  const out = [];
+  for (const t of cat.topics.values()) {
+    const a = resolveTopic(t, before);
+    const b = resolveTopic(t, picks);
+    const hit = { dazu: [], weg: [], wechsel: [] };
+    for (const f of t.files) {
+      const x = a.get(f) ?? null;
+      const y = b.get(f) ?? null;
+      if (x !== y) hit[x === null ? 'dazu' : y === null ? 'weg' : 'wechsel'].push([f, y]);
+    }
+    for (const [art, list] of Object.entries(hit)) {
+      if (!list.length) continue;
+      const ids = new Set(list.flatMap(([f]) => worked.all(cls.id, f.src).map((r) => r.id)));
+      out.push({ art, thema: t.name ? displayTitle(t.name) : `${displayTitle(t.lf)}, ohne Kapitel`, blaetter: list.filter(([f]) => f.sheet).length, nach: art === 'weg' ? null : titles.get(list[0][1]), bearbeitet: ids.size });
+    }
+  }
+  return { students, aenderungen: out };
+}
+
+// Eigene neue Themen der Klasse, die noch auf ein Kreuz warten
+function waiting(cls) {
+  if (!inUse(cls) || !cls.themen) return 0;
+  const own = ownDirs(cls);
+  const known = new Set(db.prepare('SELECT src FROM topic_known WHERE class_id = ?').all(cls.id).map((r) => r.src));
+  return [...catalog().topics.values()].filter((t) => own.includes(t.dir) && !known.has(t.src)).length;
+}
+
+function view(cls) {
+  const cat = catalog();
+  if (!cls.archived) db.transaction(() => ensureColumns(cls, ownLfFolders(cls, cat)))();
+  const { displayTitle, isDownload } = require('./sync');
+  const own = ownDirs(cls);
+  const picks = picksOf(cls.id);
+  const known = new Set(db.prepare('SELECT src FROM topic_known WHERE class_id = ?').all(cls.id).map((r) => r.src));
+  const groups = new Map();
+  for (const t of cat.topics.values()) {
+    const key = `${t.dir}/${t.lf}`;
+    if (!groups.has(key)) groups.set(key, { key, dir: t.dir, own: own.includes(t.dir), title: displayTitle(t.lf), sort: t.lf, topics: [] });
+    groups.get(key).topics.push({
+      src: t.src,
+      title: t.name ? displayTitle(t.name) : 'Ohne Kapitel',
+      sort: t.name,
+      neu: !!cls.themen && !known.has(t.src),
+      pick: picks.get(t.src) ?? null,
+      files: t.files
+        .filter((f) => f.sheet)
+        .sort((a, b) => collator.compare(a.file, b.file))
+        .map((f) => ({ src: f.src, title: displayTitle(f.file.replace(/\.[^.]+$/, '')), download: isDownload(f.folder, f.file), pick: picks.has(f.src) ? picks.get(f.src) : 'erben' })),
+    });
+  }
+  const list = [...groups.values()].sort((a, b) => b.own - a.own || collator.compare(a.dir, b.dir) || collator.compare(a.sort, b.sort));
+  for (const g of list) g.topics.sort((a, b) => collator.compare(a.sort, b.sort));
+  const used = new Set([...picks.values()]);
+  const cols0 = columnsOf(cls.id);
+  const cols = [...cols0];
+  const group = (c) => (c.fach ? `f:${c.fach}` : `i:${c.id}`);
+  return {
+    // Lernfelder mit gleicher Überschrift stehen nebeneinander
+    columns: cols.sort((a, b) => cols0.findIndex((c) => group(c) === group(a)) - cols0.findIndex((c) => group(c) === group(b)) || a.sort - b.sort).map((c) => ({ id: c.id, fach: c.fach, title: c.title, folder: c.folder, custom: !!c.custom, used: used.has(c.id) })),
+    groups: list,
+  };
+}
+
+function register(api) {
+  const load = (req, res, { write = true } = {}) => {
+    const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(Number(req.params.id));
+    if (!cls || !auth.teachesClass(req.user, cls.id)) return void bad(res, 404, 'Klasse nicht gefunden.');
+    if (staff.isStaffName(cls.name)) return void bad(res, 400, 'Die Lehrerklasse hat keine Themen-Tabelle.');
+    if (write && cls.archived) return void bad(res, 409, 'Die Klasse ist im Archiv – nur lesen.');
+    return cls;
+  };
+  const columnInput = (req, cls, self = null) => {
+    const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const title = clean(req.body?.title);
+    const folder = folderFor(title);
+    if (!title) throw new Error('Bitte einen Namen angeben.');
+    if (/^[._]/.test(folder) || isTeacherPart(folder) || isExamFolder(folder) || /^(downloads?|dateien)$/i.test(folder)) throw new Error('Dieser Name ist im Material schon anders belegt. Bitte einen anderen wählen.');
+    if (columnsOf(cls.id).some((c) => c.id !== self && (norm(c.folder) === norm(folder) || norm(c.title) === norm(title)))) throw new Error('Diese Spalte gibt es schon.');
+    return { title, folder, fach: clean(req.body?.fach) };
+  };
+
+  api.get('/classes/:id/themen', auth.requireTeacher, (req, res) => {
+    const cls = load(req, res, { write: false });
+    if (!cls) return;
+    const others = db
+      .prepare('SELECT * FROM classes WHERE themen = 1 AND id != ? ORDER BY archived, name COLLATE NOCASE')
+      .all(cls.id)
+      .filter((c) => auth.teachesClass(req.user, c.id))
+      .map((c) => ({ id: c.id, name: c.name }));
+    res.json({ ...view(cls), others, readOnly: !!cls.archived });
+  });
+
+  api.post('/classes/:id/themen/vorschau', auth.requireTeacher, (req, res) => {
+    const cls = load(req, res);
+    if (!cls) return;
+    try {
+      res.json(diff(cls, catalog(), withChanges(cls, catalog(), req.body?.changes)));
+    } catch (e) {
+      bad(res, 409, e.message);
+    }
+  });
+
+  api.put('/classes/:id/themen', auth.requireTeacher, async (req, res) => {
+    const cls = load(req, res);
+    if (!cls) return;
+    try {
+      const picks = withChanges(cls, catalog(), req.body?.changes);
+      db.transaction(() => {
+        db.prepare('DELETE FROM topic_picks WHERE class_id = ?').run(cls.id);
+        const ins = db.prepare('INSERT INTO topic_picks (class_id, src, column_id) VALUES (?, ?, ?)');
+        for (const [src, col] of picks) ins.run(cls.id, src, col);
+        markKnown(cls.id, catalog());
+        db.prepare('UPDATE classes SET themen = 1 WHERE id = ?').run(cls.id);
+      })();
+    } catch (e) {
+      return bad(res, 409, e.message);
+    }
+    // Verteilen kann dauern (neue PowerPoint-Dateien werden umgewandelt): nach 20 s antworten, der Abgleich läuft weiter
+    const run = require('./sync').syncAgain().then((r) => ({ fertig: true, fehler: r.fehler }), () => ({ fertig: true, fehler: 1 }));
+    let timer;
+    const r = await Promise.race([run, new Promise((ok) => (timer = setTimeout(ok, 20e3, { fertig: false, fehler: 0 })))]);
+    clearTimeout(timer);
+    res.json({ ok: true, ...r });
+  });
+
+  api.post('/classes/:id/themen/spalten', auth.requireTeacher, (req, res) => {
+    const cls = load(req, res);
+    if (!cls) return;
+    try {
+      ensureColumns(cls, ownLfFolders(cls, catalog()));
+      res.json({ id: addColumn(cls.id, { ...columnInput(req, cls), custom: 1 }).id });
+    } catch (e) {
+      bad(res, 400, e.message);
+    }
+  });
+
+  api.put('/classes/:id/themen/spalten/:col', auth.requireTeacher, (req, res) => {
+    const cls = load(req, res);
+    if (!cls) return;
+    const col = db.prepare('SELECT * FROM topic_columns WHERE id = ? AND class_id = ?').get(Number(req.params.col), cls.id);
+    if (!col) return bad(res, 404, 'Spalte nicht gefunden.');
+    try {
+      const v = columnInput(req, cls, col.id);
+      // Spalten aus dem Material behalten ihren Ordner, sonst stimmt er nicht mehr mit dem Repo überein
+      db.prepare('UPDATE topic_columns SET title = ?, fach = ?, folder = ? WHERE id = ?').run(v.title, v.fach, col.custom ? v.folder : col.folder, col.id);
+      if (col.custom && v.folder !== col.folder) require('./sync').syncAgain().catch(() => {});
+      res.json({ ok: true });
+    } catch (e) {
+      bad(res, 400, e.message);
+    }
+  });
+
+  api.delete('/classes/:id/themen/spalten/:col', auth.requireTeacher, (req, res) => {
+    const cls = load(req, res);
+    if (!cls) return;
+    const col = db.prepare('SELECT * FROM topic_columns WHERE id = ? AND class_id = ?').get(Number(req.params.col), cls.id);
+    if (!col) return bad(res, 404, 'Spalte nicht gefunden.');
+    if (!col.custom) return bad(res, 409, 'Diese Spalte kommt aus einem Ordner im Material.');
+    if (db.prepare('SELECT 1 FROM topic_picks WHERE column_id = ?').get(col.id)) return bad(res, 409, 'In dieser Spalte sind noch Themen angekreuzt.');
+    db.prepare('DELETE FROM topic_columns WHERE id = ?').run(col.id);
+    res.json({ ok: true });
+  });
+}
+
+module.exports = { register, catalog, plan, prepare, bindPath, inUse, waiting, fits, workedSql, countsSql };

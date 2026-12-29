@@ -69,6 +69,15 @@ async function waitForServer() {
   throw new Error('Server startet nicht:\n' + serverLog);
 }
 
+// Neue Themen im eigenen Klassenordner ankreuzen (Reiter „Themen“), jeweils im Lernfeld ihres Ordners
+async function kreuze(teacher, classId) {
+  const v = await teacher(`/api/classes/${classId}/themen`);
+  const changes = {};
+  for (const g of v.groups) for (const t of g.topics) if (g.own && t.neu) changes[t.src] = v.columns.find((c) => c.folder === g.key.split('/')[1]).id;
+  assert.ok(Object.keys(changes).length, 'neue Themen warten auf ein Kreuz');
+  assert.equal((await teacher(`/api/classes/${classId}/themen`, { method: 'PUT', body: { changes } })).fertig, true);
+}
+
 const step = (t) => console.log('✓', t);
 
 (async () => {
@@ -232,6 +241,7 @@ const step = (t) => console.log('✓', t);
     kws.addRow(['Router', 'verbindet Netze']);
     await kwb.xlsx.writeFile(path.join(kdir, 'Lernkarten Geräte.xlsx'));
     await teacher('/api/sync', { body: {} });
+      await kreuze(teacher, cls.id);
     const knb = (await olena(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).filter((i) => i.kind === 'karten');
     assert.deepEqual(knb.map((i) => i.title).sort(), ['Lernkarten Fachbegriffe', 'Lernkarten Geräte']);
     const fk = knb.find((i) => i.title === 'Lernkarten Fachbegriffe');
@@ -396,6 +406,7 @@ const step = (t) => console.log('✓', t);
         fs.writeFileSync(path.join(kap, '2.4.4 Vokabeln Arbeitsspeicher.csv'), 'Begriff;Bedeutung;Englisch;Ukrainisch;Türkisch;Sonstiges\nder Arbeitsspeicher;speichert Daten, solange der PC an ist;RAM;оперативна пам’ять;bellek;DDR5\ndie Taktfrequenz;Takte pro Sekunde;clock rate;тактова частота;saat hızı;MHz\n');
         fs.writeFileSync(path.join(material, 'TAI11', '01_LF2 Betriebssysteme', 'Wortspeicher Dateisysteme.xlsx'), Buffer.alloc(0));
         const syn = await teacher('/api/sync', { body: {} });
+      await kreuze(teacher, cls.id);
         assert.ok(syn);
         const lv = await olena(`/api/vokabeln?classId=${cls.id}&scope=lehrkraft`);
         assert.equal(lv.readOnly, true);
@@ -1009,6 +1020,7 @@ const step = (t) => console.log('✓', t);
   fs.mkdirSync(deep, { recursive: true });
   fs.copyFileSync(path.join(material, 'TAI11', '01_LF2 Betriebssysteme', '01_Dateisysteme.pdf'), path.join(deep, '05_Mehr Dateisysteme.pdf'));
   await teacher('/api/sync', { body: {} });
+      await kreuze(teacher, cls.id);
   const nbDeep = await olena(`/api/classes/${cls.id}/notebook`);
   const secDeep = nbDeep.sections.find((x) => x.title === 'LF2 Betriebssysteme › Vertiefung › Extra');
   assert.ok(secDeep && secDeep.items.length === 1, 'Unterordner wird eigener Abschnitt');
@@ -1021,6 +1033,7 @@ const step = (t) => console.log('✓', t);
   fs.copyFileSync(path.join(material, 'TAI11', '01_LF2 Betriebssysteme', '02_Partitionierung.pdf'), path.join(dl, 'Vorlage.pdf'));
   fs.writeFileSync(path.join(dl, 'README.md'), '# ignoriert');
   await teacher('/api/sync', { body: {} });
+      await kreuze(teacher, cls.id);
   const nbDl = await olena(`/api/classes/${cls.id}/notebook`);
   const files = nbDl.sections.flatMap((x) => x.items).filter((i) => i.kind === 'file');
   assert.deepEqual(files.map((f) => f.title).sort(), ['Vorlage', 'Übung VLAN']);
@@ -1103,6 +1116,7 @@ const step = (t) => console.log('✓', t);
       <script type="application/json" id="inkdata"></script></body></html>`);
     fs.copyFileSync(path.join(tmp, 'blatt.pdf'), path.join(hdir, '01_Druck_Lösung.pdf'));
     await teacher('/api/sync', { body: {} });
+      await kreuze(teacher, cls.id);
     const nbH = await olena(`/api/classes/${cls.id}/notebook`);
     const hItem = nbH.sections.flatMap((x) => x.items).find((i) => i.title === 'Druck Arbeitsblatt');
     assert.ok(hItem, 'HTML-Blatt im Heft');
@@ -1163,6 +1177,7 @@ const step = (t) => console.log('✓', t);
     fs.mkdirSync(ldir, { recursive: true });
     fs.copyFileSync(path.join(__dirname, 'links-test.pdf'), path.join(ldir, 'Linkliste.pdf'));
     await teacher('/api/sync', { body: {} });
+      await kreuze(teacher, cls.id);
     const it = (await olena(`/api/classes/${cls.id}/notebook`)).sections.flatMap((x) => x.items).find((i) => i.title === 'Linkliste');
     assert.ok(it, 'Linkliste im Heft');
     const ex = await olena(`/api/copies/${it.copyId}/export.pdf`, { raw: true });

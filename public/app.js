@@ -6,6 +6,7 @@ import { decksView, viewCards, editDeck } from './cards-ui.js';
 import { vocabView, stopVocab } from './vocab-ui.js';
 import { viewLive } from './live-ui.js';
 import { weatherBox, webSearch } from './weather.js';
+import { themenView } from './themen-ui.js';
 import { foldable } from './folds.js';
 import { jobsView, viewJob } from './auftrag-ui.js';
 import { watchClassroom, stopClassroom, refreshPill, toolsView, progressView, schoolYearView } from './classroom-ui.js';
@@ -979,6 +980,7 @@ function classTabs(cls, active, teacher) {
   if (teacher) tabs.splice(2, 0, ['praesentationen', 'Präsentationen'], ['pruefungen', 'Prüfungen']);
   if (teacher && !cls.archived) tabs.splice(4, 0, ['unterricht', 'Unterricht']);
   if (teacher) tabs.push(['status', 'Statusmatrix'], ['mitglieder', 'Mitglieder'], ['material', 'Material']);
+  if (teacher && cls.themen && !cls.archived) tabs.splice(-1, 0, ['themen', cls.neueThemen ? `Themen (${cls.neueThemen} neu)` : 'Themen']);
   return h('nav', { class: 'tabs' }, tabs.map(([k, l]) => h('a', { href: `#/klasse/${cls.id}/${k}`, class: k === active ? 'active' : '' }, l)));
 }
 
@@ -1021,6 +1023,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
   if (cls.archived) head.push(h('div', { class: 'banner info', style: 'margin-bottom:1rem;border-radius:6px' }, '📦 Archiv – dieses Lernportfolio ist aus einem früheren Schuljahr und nur noch zum Lesen.'));
 
   if (tab === 'status' && nb.teacher) return $app.replaceChildren(...head, await matrixView(cls, sub));
+  if (tab === 'themen' && nb.teacher && cls.themen && !cls.archived) return $app.replaceChildren(...head, await themenView(cls, { h, api, toast }, () => viewClass(id, tab)));
   if (tab === 'praesentationen' && nb.teacher) return $app.replaceChildren(...head, slidesView(nb));
   if (tab === 'pruefungen' && nb.teacher) return $app.replaceChildren(...head, examsView(nb, () => viewClass(id, tab)));
   if (tab === 'unterricht' && nb.teacher) return $app.replaceChildren(...head, await toolsView(cls, { h, api, toast }));
