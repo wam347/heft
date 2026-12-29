@@ -1,0 +1,139 @@
+// Material umziehen: _Umzug.txt (alter Pfad -> neuer Pfad) und Ordner „_Zusatz“.
+// Kreuze, Abgaben, Punkte, Aufträge und eigene Vokabeln müssen mitkommen, auch im Archiv und im nächsten Schuljahr.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const assert = require('assert');
+const { PDFDocument } = require('pdf-lib');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'umzug-test-'));
+const M = path.join(tmp, 'material');
+process.env.DATA_DIR = path.join(tmp, 'data');
+process.env.MATERIAL_DIR = M;
+process.env.MATERIAL_REPO_URL = '';
+const write = (rel, data) => {
+  fs.mkdirSync(path.dirname(path.join(M, rel)), { recursive: true });
+  fs.writeFileSync(path.join(M, rel), data);
+};
+const mv = (a, b) => {
+  fs.mkdirSync(path.dirname(path.join(M, b)), { recursive: true });
+  fs.renameSync(path.join(M, a), path.join(M, b));
+};
+const step = (t) => console.log('✓', t);
+
+(async () => {
+  const d = await PDFDocument.create();
+  d.addPage([595, 842]);
+  const pdf = Buffer.from(await d.save());
+  const fill = (dir, no) => {
+    for (const i of [1, 2]) {
+      write(`${dir}/${no}.${i} AB Blatt.pdf`, pdf);
+      write(`${dir}/_Lernkarten ${no}.${i}.csv`, 'Vorderseite;Rückseite;Hinweis\nLAN;Netz;\n');
+      write(`${dir}/_${no}.${i} Wortspeicher.txt`, 'LAN;Netz;LAN;;;\n');
+      write(`${dir}/_Auftrag ${no}.${i} Netz.txt`, 'titel: Netz\n[Ticket A]\nbetreff: Hilfe\n');
+      write(`${dir}/_Lehrer/${no}.${i} PR Blatt.pdf`, pdf);
+    }
+  };
+  // Dieselbe Nummer 2.4 in zwei Fächern, wie im echten Material
+  const [NET, TEC, BS] = ['IT10/LF3 IT-Systeme/3.1 Einführung in das Netzwerk', 'IT10/LF2 IT-Technik/2.4 Komponenten', 'TAI11/LF2 Betriebssysteme/2.4 Bootprozess anpassen'];
+  fill(NET, '3.1');
+  fill(TEC, '2.4');
+  fill(BS, '2.4');
+  write('TAI11/LF3 Netzwerktechnik/_Verweis.txt', 'quelle: IT10/LF3 IT-Systeme\n');
+  write('TAI11/Prüfungen/Kurzarbeit.pdf', pdf);
+
+  const db = require('../src/db');
+  require('../src/selfcheck');
+  const { syncAll } = require('../src/sync');
+  const themen = require('../src/themen');
+  const jobsMod = require('../src/auftrag');
+  require('../src/vocab');
+  assert.ok(jobsMod);
+  const mkUser = (n) => db.prepare("INSERT INTO users (username, display_name, role, pw_hash) VALUES (?, ?, 'student', 'x')").run(n, n).lastInsertRowid;
+  const mario = mkUser('mario');
+  const mkClass = (name) => {
+    const id = db.prepare("INSERT INTO classes (name, school_year) VALUES (?, '2026/27')").run(name).lastInsertRowid;
+    db.prepare("INSERT INTO memberships (class_id, user_id, role) VALUES (?, ?, 'student')").run(id, mario);
+    return id;
+  };
+  const row = (id) => db.prepare('SELECT * FROM classes WHERE id = ?').get(id);
+  const ok = async () => assert.equal((await syncAll()).fehler, 0);
+  const state = (c) => ({
+    blaetter: db.prepare('SELECT s.id, s.title, k.status, k.score FROM sheets s LEFT JOIN copies k ON k.sheet_id = s.id WHERE s.class_id = ? AND s.removed = 0 ORDER BY s.id').all(c),
+    auftraege: db.prepare('SELECT COUNT(*) n FROM job_templates WHERE class_id = ? AND removed = 0').get(c).n,
+    kreuze: db.prepare('SELECT COUNT(*) n FROM topic_picks WHERE class_id = ? AND column_id IS NOT NULL').get(c).n,
+    abschnitte: db.prepare('SELECT COUNT(*) n FROM sections WHERE class_id = ?').get(c).n,
+  });
+  const T = mkClass('TAI11');
+  const I = mkClass('IT10A');
+  const OLD = mkClass('IT10');
+  await ok();
+  db.prepare("UPDATE copies SET status = 'abgegeben', score = 7, max_score = 10").run();
+  const old = db.prepare('SELECT s.id, s.src FROM sheets s WHERE s.class_id = ? AND s.src = ?').get(OLD, `${NET}/3.1.1 AB Blatt.pdf`);
+  db.prepare("UPDATE classes SET archived = 1, archived_name = 'IT10', name = 'IT10 (2025/26)' WHERE id = ?").run(OLD);
+  db.prepare("UPDATE sheets SET path = path || ' [Archiv]' WHERE class_id = ?").run(OLD);
+  // Ein Blatt weggelassen, eine eigene Vokabel und ein alter Auftrag im Kapitel
+  db.prepare('INSERT INTO topic_picks (class_id, src, column_id) VALUES (?, ?, NULL)').run(I, `${TEC}/2.4.2 AB Blatt.pdf`);
+  db.prepare('INSERT INTO vocab (class_id, owner_id, term, folder) VALUES (?, ?, ?, ?)').run(T, mario, 'Kernel', 'LF2 Betriebssysteme/2.4 Bootprozess anpassen/#2.4.1');
+  db.prepare("INSERT INTO jobs (class_id, title, def, folder, day) VALUES (?, 'Alt', '{}', 'LF2 Betriebssysteme/2.4 Bootprozess anpassen', '2026-12-01')").run(T);
+  await ok();
+  const before = [T, I].map(state);
+  assert.ok(before[0].blaetter.length === 17 && before[0].auftraege === 4, JSON.stringify(before[0]));
+
+  // Umzug: neue Ordner, kürzere Namen, Zusatzdateien in „_Zusatz“, ein Blatt umbenannt
+  const [NET2, TEC2, BS2] = ['Unterricht/Netzwerktechnik/3.1 Einführung', 'Unterricht/IT-Technik/2.4 Computer', 'Unterricht/Betriebssysteme/2.4 Bootprozess'];
+  mv(NET, NET2);
+  mv(TEC, TEC2);
+  mv(BS, BS2);
+  for (const dir of [NET2, TEC2, BS2]) for (const f of fs.readdirSync(path.join(M, dir))) if (f.startsWith('_') && f !== '_Lehrer') mv(`${dir}/${f}`, `${dir}/_Zusatz/${f}`);
+  mv(`${NET2}/3.1.2 AB Blatt.pdf`, `${NET2}/3.1.2 AB Neuer Name.pdf`);
+  for (const x of ['IT10', 'TAI11/LF2 Betriebssysteme', 'TAI11/LF3 Netzwerktechnik']) fs.rmSync(path.join(M, x), { recursive: true });
+
+  // Ohne Umzugsliste (oder Material zu früh zusammengeführt) fehlen die Blätter …
+  await ok();
+  assert.equal(state(T).blaetter.length, 1);
+  assert.equal(state(I).blaetter.length, 0);
+  // … mit der Liste ist alles wieder da
+  write('_Umzug.txt', `# alt -> neu\r\n${NET} -> ${NET2}\r\n${TEC}/ -> ${TEC2}\r\n${BS} -> Unterricht/Betriebssysteme/2.4 Zwischenstand\r\nUnterricht/Betriebssysteme/2.4 Zwischenstand -> ${BS2}\r\n${NET2}/3.1.2 AB Blatt.pdf -> ${NET2}/3.1.2 AB Neuer Name.pdf\r\n`);
+  await ok();
+  await ok();
+  const after = [T, I].map(state);
+  for (const s of [before, after].flat()) s.blaetter.forEach((b) => delete b.title);
+  assert.deepEqual(after, before);
+  const folders = db.prepare('SELECT DISTINCT sec.folder FROM sheets s JOIN sections sec ON sec.id = s.section_id WHERE s.class_id = ? AND s.removed = 0 ORDER BY 1').all(T).map((r) => r.folder);
+  assert.deepEqual(folders, ['LF2 Betriebssysteme/2.4 Bootprozess', 'LF2 Betriebssysteme/2.4 Bootprozess/_Lehrer', 'LF3 Netzwerktechnik/3.1 Einführung', 'LF3 Netzwerktechnik/3.1 Einführung/_Lehrer', 'Prüfungen']);
+  assert.ok(!db.prepare("SELECT 1 FROM sheets WHERE class_id = ? AND removed = 0 AND src LIKE '%2.4.2 AB%'").get(I), 'weggelassenes Blatt bleibt weg');
+  step('Umzug: dieselben Blätter, Abgaben, Punkte, Aufträge und Kreuze, „_Zusatz“ zählt zum Kapitel');
+
+  assert.equal(db.prepare('SELECT folder FROM vocab').get().folder, 'LF2 Betriebssysteme/2.4 Bootprozess/#2.4.1');
+  assert.equal(db.prepare('SELECT folder FROM jobs').get().folder, 'LF2 Betriebssysteme/2.4 Bootprozess');
+  step('Eigene Vokabeln und alte Aufträge behalten ihr Kapitel');
+
+  assert.equal(db.prepare('SELECT src FROM sheets WHERE id = ?').get(old.id).src, `${NET2}/3.1.1 AB Blatt.pdf`);
+  const N = mkClass('IT10');
+  await ok();
+  assert.equal(state(N).kreuze, 2);
+  assert.equal(state(N).blaetter.length, 16);
+  step('Archiv und neue Klasse mit den Kreuzen vom Vorjahr');
+
+  // Neues Thema in einem Fach, aus dem die Klasse schon etwas hat
+  assert.equal(themen.waiting(row(T)), 0);
+  fill('Unterricht/Betriebssysteme/2.5 Neu', '2.5');
+  await ok();
+  assert.deepEqual([themen.waiting(row(T)), themen.waiting(row(I))], [1, 0]);
+  step('Hinweis auf neue Themen nur in den Fächern der Klasse');
+
+  // Am alten Ort liegt später wieder etwas: Die Liste greift dort nicht ein
+  fill(TEC, '2.4');
+  const n = state(I).blaetter.length;
+  await ok();
+  assert.equal(state(I).blaetter.length, n);
+  assert.ok(themen.catalog().topics.has(TEC) && themen.catalog().topics.has(TEC2));
+  step('Alter Ordner neu belegt: nichts springt zurück');
+
+  fs.rmSync(tmp, { recursive: true, force: true });
+  process.exit(0);
+})().catch((e) => {
+  console.error('✗', e);
+  process.exit(1);
+});

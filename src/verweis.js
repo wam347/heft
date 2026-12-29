@@ -53,6 +53,10 @@ function matches(pattern, rel) {
   return parts.includes(p);
 }
 
+// „_Zusatz“ (Lernkarten, Vokabeln, Aufträge) ist nur Ordnung im Material: Die Dateien zählen, als lägen sie im Ordner darüber.
+const isExtraDir = (name) => /^_zusatz$/i.test(name);
+const withoutExtra = (rel) => rel.split('/').filter((p) => !isExtraDir(p)).join('/');
+
 function listDir(dir) {
   return fs
     .readdirSync(dir, { withFileTypes: true })
@@ -93,7 +97,8 @@ function collect(root, base, want) {
       else if (d.isFile()) add(rel, d.name, path.join(start, at));
     }
   };
-  const put = (folder, file, full) => {
+  const put = (dir, file, full) => {
+    const folder = withoutExtra(dir);
     const key = nfc(folder ? `${folder}/${file}` : file);
     if (!files.has(key)) files.set(key, { folder, file, full });
   };
@@ -135,17 +140,21 @@ function collect(root, base, want) {
 
 // Nur die Dateien, die wirklich in root/base liegen (ohne Verweise)
 function ownFiles(root, base, want) {
-  const out = [];
+  const out = new Map(); // gleicher Name im Ordner und in „_Zusatz“: der Ordner geht vor
   const walk = (rel, depth) => {
     for (const d of listDir(path.join(root, base, rel))) {
       const at = rel ? `${rel}/${d.name}` : d.name;
       if (isVerweisFile(d.name) || !want(d)) continue;
       if (d.isDirectory() && depth < MAX_DEPTH) walk(at, depth + 1);
-      else if (d.isFile()) out.push({ folder: rel, file: d.name, full: path.join(root, base, at) });
+      else if (d.isFile()) {
+        const folder = withoutExtra(rel);
+        const key = nfc(`${folder}/${d.name}`);
+        if (!out.has(key) || rel === folder) out.set(key, { folder, file: d.name, full: path.join(root, base, at) });
+      }
     }
   };
   walk('', 0);
-  return out;
+  return [...out.values()];
 }
 
-module.exports = { ownFiles, numberOf, findDir, collect, parseVerweis, matches, isVerweisFile, listDir };
+module.exports = { ownFiles, isExtraDir, withoutExtra, numberOf, findDir, collect, parseVerweis, matches, isVerweisFile, listDir };
