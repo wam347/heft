@@ -5,7 +5,7 @@ const VERSION = 'v38';
 const SHELL = `heft-shell-${VERSION}`;
 const DATA = 'heft-data-v1';
 // Klein halten, damit der Service Worker schnell aktiv ist (wichtig auf dem iPad)
-const SHELL_FILES = ['/', '/index.html', '/app.js', '/viewer.js', '/merge.js', '/offline.js', '/push.js', '/feedback-ui.js', '/shapes.js', '/stickers.js', '/cards-ui.js', '/live-ui.js', '/scan.js', '/weather.js', '/classroom-ui.js', '/auftrag-ui.js', '/chat-ui.js', '/folds.js', '/vocab-ui.js', '/themen-ui.js', '/rollen-ui.js', '/loeschen-ui.js', '/style.css', '/manifest.webmanifest', '/icons/jbs-mm.svg', '/icons/jbs-mm-kopf.svg'];
+const SHELL_FILES = ['/', '/index.html', '/app.js', '/viewer.js', '/merge.js', '/offline.js', '/push.js', '/feedback-ui.js', '/shapes.js', '/stickers.js', '/cards-ui.js', '/live-ui.js', '/scan.js', '/weather.js', '/classroom-ui.js', '/auftrag-ui.js', '/chat-ui.js', '/folds.js', '/vocab-ui.js', '/themen-ui.js', '/rollen-ui.js', '/loeschen-ui.js', '/teil-ui.js', '/style.css', '/manifest.webmanifest', '/icons/jbs-mm.svg', '/icons/jbs-mm-kopf.svg'];
 // Groß: PDF-Anzeige – wird nach dem Aktivieren nachgeladen
 const LATER_FILES = ['/vendor/pdfjs/pdf.min.mjs', '/vendor/pdfjs/pdf.worker.min.mjs', '/icons/icon-192.png', '/icons/apple-touch-icon.png', '/icons/favicon-64.png'];
 // Diese Daten dürfen auf dem Gerät bleiben

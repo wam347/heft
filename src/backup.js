@@ -253,7 +253,59 @@ async function restoreFrom(file, filesDir, zurueck) {
   return { users, files };
 }
 
+// Hochgeladene Sicherung ablegen und auspacken: komplett (.tar.gz), Datenbank (.sqlite.gz oder .sqlite)
+async function auspacken(stream, tmp) {
+  const kopf = (file) => {
+    const head = Buffer.alloc(512);
+    const fd = fs.openSync(file, 'r');
+    try { fs.readSync(fd, head, 0, 512, 0); } finally { fs.closeSync(fd); }
+    return head;
+  };
+  const up = path.join(tmp, 'upload');
+  await pipeline(stream, fs.createWriteStream(up));
+  const head = kopf(up);
+  if (head[0] !== 0x1f || head[1] !== 0x8b) return { dbFile: up, filesDir: null };
+  const plain = path.join(tmp, 'plain');
+  await pipeline(fs.createReadStream(up), zlib.createGunzip(), fs.createWriteStream(plain));
+  fs.rmSync(up);
+  if (kopf(plain).toString('latin1', 257, 262) !== 'ustar') return { dbFile: plain, filesDir: null };
+  const out = path.join(tmp, 'x');
+  fs.mkdirSync(out);
+  await tarRun(['-xf', plain, '-C', out, '--no-same-owner', '--no-same-permissions']);
+  fs.rmSync(plain);
+  const dbFile = path.join(out, 'heft.sqlite');
+  if (!fs.existsSync(dbFile)) throw new Error('In der Datei fehlt heft.sqlite.');
+  return { dbFile, filesDir: out };
+}
+
+// Zum Auswählen geöffnete Sicherung (Konto oder Klasse einzeln): höchstens eine, nach 30 Minuten wieder weg
+const OFFEN = path.join(require('os').tmpdir(), `heft-auswahl-${cfg.PORT}`);
+let offen = null;
+function schliessen() {
+  clearTimeout(offen?.timer);
+  offen = null;
+  fs.rmSync(OFFEN, { recursive: true, force: true });
+}
+async function oeffnen(stream, name, filesDir = null) {
+  schliessen();
+  const tmp = path.join(OFFEN, require('crypto').randomBytes(12).toString('hex'));
+  fs.mkdirSync(tmp, { recursive: true, mode: 0o700 });
+  try {
+    const x = await auspacken(stream, tmp);
+    checkDb(x.dbFile);
+    const teil = require('./teilsicherung');
+    teil.vorbereiten(x.dbFile);
+    const inhalt = teil.inhalt(x.dbFile);
+    offen = { token: path.basename(tmp), file: x.dbFile, filesDir: x.filesDir || filesDir, timer: setTimeout(schliessen, 30 * 60e3).unref() };
+    return { token: offen.token, name, mitDateien: !!offen.filesDir, ...inhalt };
+  } catch (e) {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    throw e;
+  }
+}
+
 function register(api, auth) {
+  schliessen(); // Reste nach einem Neustart
   const bad = (res, code, msg) => res.status(code).json({ error: msg });
 
   // Komplette Sicherung jetzt herunterladen: Datenbank + alle Dateien als .tar.gz
@@ -284,31 +336,7 @@ function register(api, auth) {
   api.post('/backup/einspielen', auth.requireAdmin, async (req, res) => {
     const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'heft-einspielen-'));
     try {
-      const up = path.join(tmp, 'upload');
-      await pipeline(req, fs.createWriteStream(up));
-      const head = Buffer.alloc(512);
-      const fd = fs.openSync(up, 'r');
-      fs.readSync(fd, head, 0, 512, 0);
-      fs.closeSync(fd);
-      let dbFile;
-      let filesDir = null;
-      if (head[0] === 0x1f && head[1] === 0x8b) {
-        // gzip: entweder tar (komplette Sicherung) oder eine gepackte Datenbank
-        const plain = path.join(tmp, 'plain');
-        await pipeline(fs.createReadStream(up), zlib.createGunzip(), fs.createWriteStream(plain));
-        const h2 = Buffer.alloc(512);
-        const fd2 = fs.openSync(plain, 'r');
-        fs.readSync(fd2, h2, 0, 512, 0);
-        fs.closeSync(fd2);
-        if (h2.toString('latin1', 257, 262) === 'ustar') {
-          const out = path.join(tmp, 'x');
-          fs.mkdirSync(out);
-          await tarRun(['-xf', plain, '-C', out, '--no-same-owner', '--no-same-permissions']);
-          dbFile = path.join(out, 'heft.sqlite');
-          filesDir = out;
-          if (!fs.existsSync(dbFile)) throw new Error('In der Datei fehlt heft.sqlite.');
-        } else dbFile = plain;
-      } else dbFile = up;
+      const { dbFile, filesDir } = await auspacken(req, tmp);
       const r = await restoreFrom(dbFile, filesDir, req.query.geloeschte === 'zurueck');
       res.json({ ok: true, ...r, restart: true });
       restartSoon();
@@ -335,6 +363,40 @@ function register(api, auth) {
       bad(res, 400, e.message);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // Ein Konto oder eine Klasse einzeln: Sicherung öffnen (Liste oder hochgeladen), auswählen, zurückholen
+  api.post('/backup/auswahl', auth.requireAdmin, async (req, res) => {
+    try { res.json(await oeffnen(req, 'Hochgeladene Sicherung')); } catch (e) { bad(res, 400, e.message); }
+  });
+  api.post('/backup/auswahl/:file', auth.requireAdmin, async (req, res) => {
+    const f = String(req.params.file);
+    const p = path.join(DIR, 'db', f);
+    if (!NAME.test(f) || !fs.existsSync(p)) return bad(res, 404, 'Nicht gefunden.');
+    try { res.json(await oeffnen(fs.createReadStream(p), f, path.join(DIR, 'dateien'))); } catch (e) { bad(res, 400, e.message); }
+  });
+  api.delete('/backup/auswahl', auth.requireAdmin, (_req, res) => {
+    schliessen();
+    res.json({ ok: true });
+  });
+  api.post('/backup/teil', auth.requireAdmin, async (req, res) => {
+    const { token, art, id, konten } = req.body || {};
+    if (!offen || token !== offen.token) return bad(res, 409, 'Die Sicherung ist nicht mehr geöffnet. Bitte noch einmal auswählen.');
+    if (!['konto', 'klasse'].includes(art) || !Number.isInteger(id)) return bad(res, 400, 'Bitte ein Konto oder eine Klasse auswählen.');
+    const { file, filesDir } = offen;
+    const vorher = await run('vor dem Einspielen');
+    if (!vorher.ok) return bad(res, 500, `Der jetzige Stand ließ sich nicht sichern, deshalb wurde nichts geändert: ${vorher.error}`);
+    if (!fs.existsSync(file)) return bad(res, 409, 'Die Sicherung ist nicht mehr geöffnet. Bitte noch einmal auswählen.');
+    const { zurueckholen, inhalt, Hinweis } = require('./teilsicherung');
+    try {
+      const r = zurueckholen({ file, filesDir, art, id, konten: konten === true, admin: req.user.id });
+      log(`einzeln zurückgeholt: ${art}, ${r.blaetter} Blätter, ${r.dateien} Dateien`);
+      if (art === 'klasse') require('./sync').syncAll().catch(() => {});
+      res.json({ ok: true, ...r, inhalt: inhalt(file) });
+    } catch (e) {
+      if (!(e instanceof Hinweis)) console.error('[sicherung]', e);
+      bad(res, e instanceof Hinweis ? 409 : 500, e instanceof Hinweis ? e.message : `Zurückholen fehlgeschlagen, es wurde nichts geändert: ${e.message}`);
     }
   });
 
