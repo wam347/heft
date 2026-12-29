@@ -642,6 +642,7 @@ wenn alle abgegeben haben.
   oder ziehen. Ohne Namen, wenn du es nicht anders einstellst. Neue Karten lassen sich am Beamer verdecken, bis sie einsortiert sind.
   Das Ergebnis kannst du als Text kopieren.
 - **Zielscheibe:** Rückmeldung zu zwei bis acht Aussagen in 3 bis 10 Stufen, anonym, als Punkte auf der Scheibe mit Durchschnitt.
+  Vorgegeben sind die vier Standardfragen von Oncoo. Eigene merkt sich das Gerät, „↺ Standardfragen“ holt die Vorgabe zurück.
 - **Lerntempoduett:** Wer eine Aufgabe fertig hat, bekommt automatisch die nächste Person zum Vergleichen, die auch fertig ist. Kommt niemand
   mehr nach, geht es zu dritt oder ohne Partner weiter. Am Beamer steht nur die Zahl derer, die noch allein arbeiten.
 - **Helfersystem:** Wer fertig ist, wird Helfer für diese Aufgabe. Wer Hilfe braucht, sehen nur mögliche Helfer und die Lehrkraft.

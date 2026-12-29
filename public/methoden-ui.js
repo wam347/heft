@@ -308,8 +308,9 @@ const kartenText = (m) => [m.titel, ...[...m.spalten, { id: 0, name: m.spalten.l
   return k.length ? ['', `${s.name}:`, ...k.map((x) => `- ${x.text}${x.name ? ` (${x.name})` : ''}`)] : [];
 })].join('\n');
 const zielText = (m) => [m.titel, `${m.stimmen} Rückmeldungen, ${m.stufen} = stimmt genau`, ...m.aussagen.map((a, i) => { const w = mittel(m.punkte[i]); return `- ${a}: ${w == null ? 'keine' : `Durchschnitt ${komma(w)}`}`; })].join('\n');
-const AUSSAGEN = ['Ich habe das Thema verstanden.', 'Das Tempo war gut.', 'Ich konnte gut mitarbeiten.', 'Die Zusammenarbeit war gut.'];
-const MERK = 'heft-zielscheibe-aussagen';
+// Vorgabe wie bei Oncoo (Wunsch von Marcus). Gemerkt wird auf dem Gerät nur, was davon abweicht.
+const AUSSAGEN = ['Ich erkenne den Vorteil des heute erarbeiteten Vorgehens.', 'Ich kann das Gelernte sicher anwenden.', 'Ich habe heute gut mitgemacht.', 'Ich erkenne die berufliche Bedeutung der Inhalte.'];
+const MERK = 'heft-zielscheibe-eigene';
 
 const LEHRKRAFT = {
   karten: {
@@ -336,13 +337,17 @@ const LEHRKRAFT = {
       let vor = AUSSAGEN;
       try { vor = JSON.parse(localStorage.getItem(MERK)) || AUSSAGEN; } catch {}
       const titel = h('input', { value: 'Wie war es heute?', maxlength: 120, 'aria-label': 'Titel' });
-      const aussagen = h('textarea', { rows: 5, 'aria-label': 'Aussagen, eine je Zeile' });
+      const aussagen = h('textarea', { rows: 7, 'aria-label': 'Aussagen, eine je Zeile' });
       aussagen.value = vor.join('\n');
+      const zurueck = h('button', { type: 'button', onclick: () => { aussagen.value = AUSSAGEN.join('\n'); } }, '↺ Standardfragen');
       const stufen = h('select', { 'aria-label': 'Stufen' }, [3, 4, 5, 6, 10].map((n) => h('option', { value: n, selected: n === 5 }, `${n} Stufen`)));
-      return { felder: [titel, aussagen, h('div', { class: 'muted small' }, 'Zwei bis acht Aussagen, eine je Zeile.'), h('div', {}, stufen)],
+      return { felder: [titel, aussagen, h('div', { class: 'muted small' }, 'Zwei bis acht Aussagen, eine je Zeile.'), h('div', { class: 'row' }, stufen, zurueck)],
         werte: () => {
           const list = aussagen.value.split('\n').map((x) => x.trim()).filter(Boolean);
-          try { localStorage.setItem(MERK, JSON.stringify(list.length ? list : AUSSAGEN)); } catch {}
+          try {
+            if (!list.length || list.join('\n') === AUSSAGEN.join('\n')) localStorage.removeItem(MERK);
+            else localStorage.setItem(MERK, JSON.stringify(list));
+          } catch {}
           return { titel: titel.value, aussagen: list, stufen: Number(stufen.value) };
         } };
     },
