@@ -496,4 +496,4 @@ function createDeck(userId, classId, title, cards) {
   return db.prepare('INSERT INTO decks (user_id, class_id, title, cards) VALUES (?, ?, ?, ?)').run(userId, classId, title, JSON.stringify(cleanCards(cards) || [])).lastInsertRowid;
 }
 
-module.exports = { register, readDeckFile, isCardFile, decksFor, dueFor, createDeck, printDeck, parseCsv, parseXlsx };
+module.exports = { register, readDeckFile, isCardFile, decksFor, loadDeck, dueFor, createDeck, printDeck, parseCsv, parseXlsx };

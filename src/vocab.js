@@ -407,4 +407,19 @@ function register(api) {
   });
 }
 
-module.exports = { register, parseRows, readVocabFile, isVocabFile, FIELDS, LABELS };
+// Fürs Live-Quiz: Vokabeln der Lehrkraft und der Klasse, je Kapitel eine Gruppe
+function quizGroups(user, classId) {
+  const folders = foldersOf(classId);
+  const title = new Map(folders.map((f) => [f.folder, f.title]));
+  const groups = new Map();
+  for (const e of [...teacherList(classId, user), ...listOf(classId, null)]) {
+    const f = e.folder || '';
+    if (!groups.has(f)) groups.set(f, []);
+    groups.get(f).push(e);
+  }
+  const order = new Map(folders.map((f, i) => [f.folder, i]));
+  const up = (f) => f.split('/').slice(0, -1).map((_, k, a) => title.get(a.slice(0, k + 1).join('/')) || a[k]).join(' › ');
+  return [...groups].sort(([a], [b]) => (order.get(a) ?? 1e6) - (order.get(b) ?? 1e6)).map(([folder, entries]) => ({ folder, title: title.get(folder) || (folder ? folder.split('/').pop() : 'Vokabeln ohne Kapitel'), section: up(folder), entries }));
+}
+
+module.exports = { register, quizGroups, parseRows, readVocabFile, isVocabFile, FIELDS, LABELS };

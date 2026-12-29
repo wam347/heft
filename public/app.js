@@ -15,6 +15,8 @@ import { themenView } from './themen-ui.js';
 import { teachersCard, staffRoles } from './rollen-ui.js';
 import { foldable, underSubjects } from './folds.js';
 import { jobsView, viewJob } from './auftrag-ui.js';
+import { errorsView } from './fehler-ui.js';
+import { weekView } from './woche-ui.js';
 import { watchClassroom, stopClassroom, refreshPill, toolsView, progressView, schoolYearView } from './classroom-ui.js';
 import { openScanner, uploadScan, fitOnPage } from './scan.js';
 
@@ -1105,6 +1107,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
     body.push(
       h('div', { class: 'row', style: 'margin-bottom:1rem' },
         h('a', { class: 'btn', href: `/api/classes/${cls.id}/heft.pdf`, target: '_blank', rel: 'noopener' }, '⤓ Ganzes Lernportfolio als PDF'),
+        cls.archived ? null : h('a', { class: 'btn', href: '#/woche', title: 'Was habe ich diese Woche gemacht? Zum Kopieren, z. B. für das Berichtsheft' }, '🗓 Wochenrückblick'),
         h('button', { onclick: () => newBoard(cls.id, false) }, '+ Neue Seite'),
         h('button', { title: 'Papier abfotografieren: Rand wird erkannt, gerade gerückt, Text erkannt – als eigene Seite(n) im Lernportfolio', onclick: () => scanToBoard(cls.id) }, '📷 Seiten scannen')
       )
@@ -1160,6 +1163,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
           sec.area === 'bibliothek' ? h('span', { class: 'muted small' }, `${it.checked ? `${it.checked} kontrolliert · ` : ''}${it.submitted} abgegeben · ${it.corrected} korrigiert · ${it.copies} Schüler`) : h('span', { class: 'badge' }, 'nur Lehrkräfte'),
           it.kind === 'pdf' && sec.area === 'bibliothek' && !cls.archived ? submitRules(it, it.fieldCount) : null,
           it.kind === 'pdf' && sec.area === 'bibliothek' ? h('a', { class: 'btn', href: `#/live/${it.id}`, title: 'Live-Blick: alle Schülerblätter auf einen Blick, mit Fragen' }, '👁 Live') : null,
+          it.kind === 'pdf' && sec.area === 'bibliothek' && it.fieldCount ? h('a', { class: 'btn', href: `#/fehler/${it.id}`, title: 'Fehlerübersicht: Welche Aufgaben waren oft falsch? Ohne Namen.' }, '📊 Fehler') : null,
           it.kind === 'pdf' ? h('button', { title: 'Als gemeinsame Seite in den Zusammenarbeitsbereich stellen', onclick: () => toBoard(cls, it) }, '👥 Gruppenarbeit') : null
         );
       }
@@ -1880,6 +1884,7 @@ async function viewPreview(sheetId) {
     h('div', { class: 'row', style: 'margin-bottom:1rem' },
       s.pdfUrl ? h('a', { class: 'btn', href: s.pdfUrl, target: '_blank' }, 'Original-PDF öffnen') : null,
       s.pdfUrl && s.fields?.length ? h('a', { class: 'btn', href: `${s.pdfUrl}?felder=1`, title: 'Original mit Feldern zum Eintippen und Ankreuzen – lässt sich in jedem PDF-Programm ausfüllen (ohne Lösungen)' }, '⌨ Original zum Ausfüllen (PDF)') : null,
+      s.kind === 'pdf' && s.fields?.length && s.copies.length ? h('a', { class: 'btn', href: `#/fehler/${s.id}` }, '📊 Fehlerübersicht') : null,
       s.solutionUrl ? h('a', { class: 'btn', href: s.solutionUrl, target: '_blank', title: 'Blatt mit allen Lösungen in Rot, zum Drucken' }, 'Mit Lösung öffnen (PDF)') : null,
       ...(s.kind === 'pdf' && !s.exam && isSlides(s, { folder: s.path.split('/').slice(0, -1).join('/') }) ? presentButtons(s, s.classId) : []),
       s.kind === 'pdf' && !s.exam && !isSlides(s, { folder: s.path.split('/').slice(0, -1).join('/') }) ? h('button', { title: 'Das Blatt der Klasse zeigen und darauf schreiben – die Schüler folgen live', onclick: () => startPresent({ classId: s.classId, sheetId: s.id }) }, '▶ Präsentieren') : null,
@@ -2162,6 +2167,8 @@ async function route() {
       cleanup = await openViewer($app, Number(parts[1]), { me, api, h, toast, crumbs, fmt, startPage: Number(parts[2]) || 0 });
       return;
     }
+    if (parts[0] === 'fehler') return await errorsView(Number(parts[1]), { api, h, crumbs, $app });
+    if (parts[0] === 'woche') return await weekView(parts[1], { api, h, toast, crumbs, $app });
     if (parts[0] === 'vorschau') return await viewPreview(Number(parts[1]));
     if (parts[0] === 'live') {
       document.querySelector('main').className = 'wide';

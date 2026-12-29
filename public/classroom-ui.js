@@ -1,6 +1,7 @@
 // Unterricht: Timer (Beamer), Blitzumfrage, Zufall und Gruppen; Lernstand; Schuljahreswechsel
 import { subjectGroups, underSubjects } from './folds.js';
 import { renderJobPill } from './auftrag-ui.js';
+import { quizMessage, quizCard, stopQuiz } from './quiz-ui.js';
 
 const state = new Map(); // classId -> { poll, timer, offset }
 let source = null;
@@ -18,6 +19,7 @@ export function watchClassroom(ctx) {
         if (msg.neu && j?.groupId === msg.groupId && msg.by !== ctx.me.id) { j.chat = (j.chat || 0) + 1; refreshPill(ctx); }
         return window.dispatchEvent(new CustomEvent('heft-chat', { detail: msg }));
       }
+      if (msg.type === 'quiz') return quizMessage(ctx, msg.classId, msg.quiz);
       if (msg.type !== 'class') return;
       const offset = msg.timer ? msg.timer.now - Date.now() : 0;
       state.set(msg.classId, { poll: msg.poll, timer: msg.timer, job: msg.job, offset });
@@ -27,6 +29,7 @@ export function watchClassroom(ctx) {
   } catch {}
 }
 export function stopClassroom() {
+  stopQuiz();
   source?.close();
   source = null;
   state.clear();
@@ -343,7 +346,7 @@ export async function toolsView(cls, ctx) {
     if (!s().timer || !timerCard.querySelector('.row button.danger')) renderTimer();
   };
   window.addEventListener('heft-classroom', onUpd);
-  wrap.append(h('div', { class: 'toolgrid' }, timerCard, pollCard, randCard, groupCard));
+  wrap.append(h('div', { class: 'toolgrid' }, timerCard, pollCard, await quizCard(cls, ctx), randCard, groupCard));
   return wrap;
 }
 

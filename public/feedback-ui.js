@@ -5,6 +5,9 @@ export function feedbackPanel({ copyId, role, api, h, toast, fmt }) {
   let items = [];
   let stamps = [];
   let open = false;
+  let snippets = null; // eigene Textbausteine, beim ersten Öffnen geladen
+  let editSnippets = false;
+  let draft = ''; // angefangener Kommentar bleibt beim Neuzeichnen stehen
   const teacher = role === 'teacher';
 
   const fmtSec = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
@@ -24,7 +27,7 @@ export function feedbackPanel({ copyId, role, api, h, toast, fmt }) {
       : null;
     const head = h('header', {},
       h('h3', {}, '💬 Rückmeldung', items.length ? h('span', { class: 'count' }, items.length) : null),
-      teacher ? h('button', { onclick: () => { open = !open; render(); } }, open ? 'Schließen' : '+ Rückmeldung geben') : null);
+      teacher ? h('button', { onclick: () => { open = !open; render(); if (open && !snippets) loadSnippets(); } }, open ? 'Schließen' : '+ Rückmeldung geben') : null);
     const tools = teacher && open ? editor() : null;
     el.replaceChildren(head, list || (teacher && !open ? h('p', { class: 'muted small', style: 'margin:.2rem 0 0' }, 'Noch keine Rückmeldung. Stempel, Kommentar oder Sprachnachricht – der Schüler sieht sie oben am Blatt.') : ''), tools || '');
   }
@@ -32,18 +35,54 @@ export function feedbackPanel({ copyId, role, api, h, toast, fmt }) {
   async function post(body) {
     try {
       items = (await api(`/copies/${copyId}/feedback`, { body })).items;
+      if (body.kind === 'text') draft = '';
       render();
     } catch (x) {
       toast(x.offline ? 'Rückmeldungen gehen nur mit Verbindung.' : x.message, true);
     }
   }
 
+  async function loadSnippets() {
+    try { snippets = (await api('/textbausteine')).items; render(); } catch (x) { if (!x.offline) toast(x.message, true); }
+  }
+  // Eigene Textbausteine: Antippen setzt den Text in den Kommentar, abgeschickt wird erst mit „Senden“
+  function snippetBar(ta) {
+    if (!snippets) return null;
+    const save = async () => {
+      if (!ta.value.trim()) { toast('Schreib zuerst einen Kommentar. Dann kannst du ihn als Textbaustein merken.', true); return ta.focus(); }
+      try {
+        snippets = (await api('/textbausteine', { body: { text: ta.value } })).items;
+        render();
+        toast('Als Textbaustein gemerkt.');
+      } catch (x) { toast(x.message, true); }
+    };
+    const remove = async (s) => {
+      try {
+        snippets = (await api(`/textbausteine/${s.id}`, { method: 'DELETE' })).items;
+        if (!snippets.length) editSnippets = false;
+        render();
+      } catch (x) { toast(x.message, true); }
+    };
+    return h('div', { class: 'snippets' },
+      h('span', { class: 'muted small' }, 'Meine Textbausteine:'),
+      snippets.length ? snippets.map((s) => (editSnippets
+        ? h('button', { class: 'snip del', title: 'Diesen Textbaustein löschen', 'aria-label': `Textbaustein löschen: ${s.text}`, onclick: () => remove(s) }, h('span', {}, s.text), '×')
+        : h('button', { class: 'snip', title: s.text, onclick: () => {
+          ta.value = draft = (ta.value.trim() ? `${ta.value.trimEnd()} ` : '') + s.text;
+          ta.focus();
+        } }, h('span', {}, s.text)))) : h('span', { class: 'muted small' }, 'noch keine.'),
+      h('button', { class: 'link', onclick: save }, '+ Kommentar als Textbaustein merken'),
+      snippets.length ? h('button', { class: 'link', onclick: () => { editSnippets = !editSnippets; render(); } }, editSnippets ? 'Fertig' : 'Löschen …') : null);
+  }
+
   function editor() {
-    const ta = h('textarea', { rows: 2, placeholder: 'Kommentar an den Schüler …', maxlength: 2000 });
+    const ta = h('textarea', { rows: 2, placeholder: 'Kommentar an den Schüler …', maxlength: 2000, oninput: (e) => { draft = e.target.value; } });
+    ta.value = draft;
     const rec = recorder();
     return h('div', { class: 'fb-edit' },
       h('div', { class: 'stamps' }, stamps.map((s) => h('button', { class: 'stamp-btn' + (/verbesser|vervollst|rücksprache/i.test(s) ? ' warn' : ''), onclick: () => post({ kind: 'stamp', text: s }) }, s))),
       h('div', { class: 'row' }, ta, h('button', { class: 'primary', onclick: () => ta.value.trim() && post({ kind: 'text', text: ta.value }) }, 'Senden')),
+      snippetBar(ta),
       rec);
   }
 
