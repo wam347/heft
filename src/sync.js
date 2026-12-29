@@ -6,7 +6,7 @@
 //   <Klasse>/<Abschnitt>/_Zusatz/       Lernkarten, Vokabeln, Aufträge; zählt wie <Klasse>/<Abschnitt>
 //   <Bereich>/<Fach>/<Thema>/<Datei>   gleich aufgebaut, für alle Klassen (Kreuze, siehe themen.js); _Umzug.txt: verschobene Ordner
 //   <Bereich>/<Fach>/00_Prüfungen/     Prüfungen des Fachs, für Klassen mit einem Kreuz im Fach
-//   00_Lehrer/, <Bereich>/00_Lehrer/   Lehrerklasse
+//   00_Lehrer/, <Bereich>/00_Lehrer/, <Bereich>/<Fach>/00_Lehrer/   Lehrerklasse
 //   <Klasse>/<Abschnitt>/_Verweis.txt  holt die Dateien eines anderen Ordners dazu (siehe verweis.js)
 // Führende Nummern ("01_", "03 - ") bestimmen die Reihenfolge und werden im Titel ausgeblendet.
 const fs = require('fs');
@@ -466,10 +466,10 @@ async function syncAll() {
       const out = { entries: [], missing: [], warnings: [] };
       const staffClass = require('./staff').isStaffName(cls.name);
       const dirs = classDirs.filter((x) => themen.fits(x.name, cls.name) || (staffClass && verweis.isStaffDir(x.name))).map((d) => ({ name: d.name, at: '' }));
-      // Lehrerklasse: dazu „00_Lehrer“ in jedem Bereich, im Heft unter dem Namen des Bereichs
+      // Lehrerklasse: dazu „00_Lehrer“ in jedem Bereich und Fach, im Heft unter dessen Namen
       if (staffClass)
-        for (const d of classDirs.filter((x) => !verweis.isTeacherPart(x.name)))
-          for (const s of listDir(path.join(cfg.MATERIAL_DIR, d.name))) if (s.isDirectory() && verweis.isStaffDir(s.name)) dirs.push({ name: `${d.name}/${s.name}`, at: d.name });
+        for (const at of classDirs.filter((x) => !verweis.isTeacherPart(x.name)).map((d) => d.name).concat([...cat.subjects.keys()]))
+          for (const s of listDir(path.join(cfg.MATERIAL_DIR, at))) if (s.isDirectory() && verweis.isStaffDir(s.name)) dirs.push({ name: `${at}/${s.name}`, at });
       for (const d of dirs) {
         const exact = staffClass || d.name.toLowerCase().replace(/\s+/g, '') === cls.name.toLowerCase().replace(/\s+/g, '');
         const { files, warnings, missing } = verweis.collect(cfg.MATERIAL_DIR, d.name, wantFile);

@@ -216,7 +216,12 @@ TAI11/                            ← Ordnername = Klassenname im Heft
   zum Beispiel `Informatik/Netzwerktechnik/3.4 Strukturen/3.4.1 AB Topologie.pptx`.
   - **`<Bereich>/<Fach>/00_Prüfungen`:** Jede Klasse mit mindestens einem Kreuz in diesem Fach bekommt die Prüfungen in den Reiter
     *Prüfungen*. Schüler sehen sie erst nach dem Start. Klassenordner wie `TAI11/Prüfungen` gehen weiter.
-  - **`00_Lehrer`** ganz oben oder in einem Bereich: nur für die Lehrerklasse, erscheint nie in der Themen-Tabelle.
+  - **`00_Lehrer`** ganz oben, in einem Bereich oder in einem Fach: nur für die Lehrerklasse, erscheint nie in der Themen-Tabelle.
+  - **Welche Fächer stehen in der Tabelle?** Die des Fachbereichs der Klasse (gleicher Name wie der Bereich im Material) und die im
+    Bereich `Allgemeinbildende Fächer`. Schon Angekreuztes aus einem anderen Bereich bleibt sichtbar, bis es abgewählt ist. Hat die
+    Klasse keinen Fachbereich, oder heißt kein Bereich im Material so, steht alles da.
+  - **`Allgemeinbildende Fächer/<Fach>`:** Jede Klasse bekommt dafür einmal eine Spalte. Nicht gebrauchte kann die Klassenleitung
+    löschen. Prüfungen daraus kommen auch ohne Kreuz in den Reiter *Prüfungen*, solange die Klasse die Spalte hat.
 - **`_Zusatz`** in einem Themenordner ist für Lernkarten, Wortspeicher und Aufträge. Die Dateien zählen, als lägen sie direkt im Thema.
 - **Umziehen und umbenennen ohne Verlust:** Ganz oben im Material liegt `_Umzug.txt`, eine Zeile je Ordner oder Datei:
 

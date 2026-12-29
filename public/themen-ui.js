@@ -61,7 +61,7 @@ export async function themenView(cls, { h, api, toast }, reload) {
       const fresh = g.topics.filter((t) => t.neu).length;
       const key = `${cls.id}:${g.key}`;
       const open = opened.has(key);
-      rows.push(h('tr', { class: 'grp' }, h('th', { colspan: cols.length + 1 }, arrow(open, h('span', {}, g.title, h('small', {}, `liegt in ${g.dir} · ${chosen.length} von ${plural(g.topics.length, 'Thema', 'Themen')} angekreuzt`), fresh ? h('span', { class: 'badge neu' }, `${fresh} neu`) : null), () => {
+      rows.push(h('tr', { class: 'grp' }, h('th', { colspan: cols.length + 1 }, arrow(open, h('span', {}, g.title, h('small', {}, `liegt in ${g.dir} · ${g.topics.length ? `${chosen.length} von ${plural(g.topics.length, 'Thema', 'Themen')} angekreuzt` : 'noch keine Themen'}`), fresh ? h('span', { class: 'badge neu' }, `${fresh} neu`) : null), () => {
         open ? opened.delete(key) : opened.add(key);
         render();
       }))));
