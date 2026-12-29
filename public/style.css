@@ -1010,7 +1010,9 @@ table.topics tr.del th, table.topics tr.del td { background: var(--begonnen); }
 .qquellen { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: .3rem .7rem; margin-top: .5rem; }
 .quizbox input[type=search] { width: 100%; }
 .qquellen .chk { display: flex; gap: .45rem; align-items: baseline; color: var(--ink); margin: .3rem 0; }
-.qordner { font-size: .82rem; font-weight: 600; color: var(--jbs-blau); margin-top: .5rem; }
+.qquellen .folder .chk { padding-left: .3rem; white-space: normal; }
+.qquellen .chk span { min-width: 0; overflow-wrap: anywhere; }
+.qquellen .chk .muted { flex: none; }
 #quiz-overlay { position: fixed; inset: 0; z-index: 72; background: #0d2a5c; overflow-y: auto; display: flex; padding: 1rem; }
 .qcard { margin: auto; background: #fff; border-radius: 16px; padding: 1.2rem 1.3rem; width: min(680px, 100%); display: flex; flex-direction: column; gap: .8rem; }
 .qcard h2, .qcard p { margin: 0; }

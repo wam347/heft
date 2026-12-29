@@ -127,6 +127,7 @@ const login = async (u) => { const c = client(); assert.equal((await c('/login',
   for (const c of [olena, amir]) assert.equal((await c(`${Q}/quellen`)).code, 403);
   const src = await peach(`${Q}/quellen`);
   assert.deepEqual(src.quellen.map((x) => [x.art, x.n]).sort(), [['karten', 6], ['vokabeln', 4]]);
+  assert.ok(src.quellen.every((x) => /LF3.*\/3\.1 Kapitel$/.test(x.pfad) && x.ordner.split(' › ').length === 2), 'Lernkarten und Wortspeicher im selben Ordner');
   assert.equal((await olena(Q, { quellen: src.quellen.map((x) => x.key) })).code, 403);
   assert.equal((await peach(Q, { quellen: [] })).code, 400);
   let q = (await peach(Q, { quellen: src.quellen.map((x) => x.key), anzahl: 5, sekunden: 15 })).quiz;

@@ -422,4 +422,4 @@ function quizGroups(user, classId) {
   return [...groups].sort(([a], [b]) => (order.get(a) ?? 1e6) - (order.get(b) ?? 1e6)).map(([folder, entries]) => ({ folder, title: title.get(folder) || (folder ? folder.split('/').pop() : 'Vokabeln ohne Kapitel'), section: up(folder), entries }));
 }
 
-module.exports = { register, quizGroups, parseRows, readVocabFile, isVocabFile, FIELDS, LABELS };
+module.exports = { register, quizGroups, foldersOf, parseRows, readVocabFile, isVocabFile, FIELDS, LABELS };

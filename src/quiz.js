@@ -66,13 +66,18 @@ function quellen(user, classId) {
   const out = [];
   for (const d of cards.decksFor(user, classId)) {
     const n = ausKarten(cards.loadDeck(user, d.key)?.cards || []).length;
-    if (n) out.push({ key: d.key, art: 'karten', titel: d.title, ordner: d.section || (d.kind === 'sheet' ? '' : 'Eigene und geteilte Stapel'), n });
+    if (n) out.push({ key: d.key, art: 'karten', titel: d.title, pfad: d.kind === 'sheet' ? d.folder : 'eigene', ordner: d.kind === 'sheet' ? d.section : 'Eigene und geteilte Stapel', n });
   }
   for (const g of vocab.quizGroups(user, classId)) {
     const n = ausVokabeln(g.entries, 'begriff').length;
-    if (n) out.push({ key: `v:${g.folder}`, art: 'vokabeln', titel: g.title, ordner: g.section, n, englisch: ausVokabeln(g.entries, 'englisch').length });
+    // Unterkapitel („…/#3.5.1“) ist im Baum kein eigener Ordner: Der Wortspeicher liegt neben den Lernkarten
+    const unter = g.folder.includes('/#');
+    if (n) out.push({ key: `v:${g.folder}`, art: 'vokabeln', titel: g.title, pfad: unter ? g.folder.slice(0, g.folder.indexOf('/#')) : g.folder, ordner: unter || !g.folder ? g.section : [g.section, g.title].filter(Boolean).join(' › '), n, englisch: ausVokabeln(g.entries, 'englisch').length });
   }
-  return out;
+  // Ordner in der Reihenfolge des Lernportfolios, Eigenes am Ende
+  const order = new Map(vocab.foldersOf(classId).map((f, i) => [f.folder, i]));
+  const rang = (q) => order.get(q.pfad) ?? (q.pfad && q.pfad !== 'eigene' ? 1e6 : 1e7);
+  return out.sort((a, b) => rang(a) - rang(b));
 }
 function stapelLesen(user, classId, keys, vokabelArt) {
   const groups = keys.some((k) => k.startsWith('v:')) ? require('./vocab').quizGroups(user, classId) : [];
