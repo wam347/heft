@@ -1565,13 +1565,13 @@ const step = (t) => console.log('✓', t);
 
   // ---------- Sicherung herunterladen und einspielen (Admin, wie bei Mainboard 3D) ----------
   {
-    assert.equal((await teacher('/api/backup/komplett.tar.gz', { raw: true })).status, 403, 'nur Admin');
+    assert.equal((await teacher('/api/backup/komplett', { raw: true })).status, 403, 'nur Admin');
     // Nachtsicherung von heute: darf weder durch „Jetzt sichern“ noch durch das Einspielen überschrieben werden
     const heute = new Date();
     const nacht = path.join(tmp, 'sicherung', 'db', `heft-${heute.getFullYear()}-${String(heute.getMonth() + 1).padStart(2, '0')}-${String(heute.getDate()).padStart(2, '0')}.sqlite.gz`);
     fs.writeFileSync(nacht, 'Stand der Nacht');
     assert.ok((await admin('/api/backup/run', { body: {} })).ok);
-    const full = await admin('/api/backup/komplett.tar.gz', { raw: true });
+    const full = await admin('/api/backup/komplett', { raw: true });
     assert.equal(full.status, 200);
     const tarFile = path.join(tmp, 'komplett.tar.gz');
     fs.writeFileSync(tarFile, full.buf);

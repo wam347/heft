@@ -1,5 +1,6 @@
 // Automatische Sicherung in einen Ordner (BACKUP_DIR), täglich zur eingestellten Uhrzeit.
-// Ist ein Passwort festgelegt (krypto.js), ist alles mit AES-256 verschlüsselt und endet zusätzlich auf .gpg.
+// Ist ein Passwort festgelegt (krypto.js), sind es ZIP-Dateien mit Passwort (AES-256):
+//   db/heft-….zip statt .sqlite.gz, dateien/NAME.sicher.zip statt dateien/NAME.
 //   db/heft-JJJJ-MM-TT.sqlite.gz   Datenbank (Aufbewahrung: 7 täglich, 4 wöchentlich, 6 monatlich)
 //   db/heft-JJJJ-MM-TT_HHMMSS-von-hand.sqlite.gz bzw. …-vor-einspielen.sqlite.gz: eigene Dateien, damit die
 //                                  Nachtsicherung vom selben Tag bleibt (je die 5 neuesten, höchstens 30 Tage)
@@ -17,7 +18,7 @@ const protokoll = require('./protokoll');
 const krypto = require('./krypto');
 
 const DIR = cfg.BACKUP_DIR;
-const NAME = /^heft-(\d{4})-(\d{2})-(\d{2})(?:_\d{6}-(von-hand|vor-einspielen))?\.sqlite\.gz(?:\.gpg)?$/;
+const NAME = /^heft-(\d{4})-(\d{2})-(\d{2})(?:_\d{6}-(von-hand|vor-einspielen))?\.(?:sqlite\.gz|zip)$/;
 const ZUSATZ = { 'von Hand': 'von-hand', 'vor dem Einspielen': 'vor-einspielen' };
 const ZUSATZ_ANZAHL = 5;
 const ZUSATZ_TAGE = 30;
@@ -52,10 +53,10 @@ async function mirror(src, dst, stats, e) {
       const st = fs.statSync(s, { throwIfNoEntry: false });
       if (!st) continue; // inzwischen gelöscht
       const geheim = e && ent.name !== 'geloescht.json';
-      const ziel = geheim ? `${d}.gpg` : d;
+      const ziel = geheim ? d + krypto.ENDUNG : d;
       const dt = fs.statSync(ziel, { throwIfNoEntry: false });
-      if (!dt || (!geheim && dt.size !== st.size) || dt.mtimeMs + 1000 < st.mtimeMs) {
-        if (geheim) krypto.dateiVerschluesseln(s, ziel, e);
+      if (!dt || (!geheim && dt.size !== st.size) || dt.mtimeMs + 1000 < st.mtimeMs || (geheim && e.neu && !(await krypto.passt(ziel, [e.passwort])))) {
+        if (geheim) await krypto.dateiVerschluesseln(s, ziel, e.passwort);
         else {
           fs.copyFileSync(s, d);
           fs.utimesSync(d, st.atime, st.mtime);
@@ -76,18 +77,17 @@ async function umstellen(dir, e) {
     if (ent.isDirectory()) { await umstellen(p, e); continue; }
     if (!ent.isFile() || ent.name === 'geloescht.json') continue;
     if (ent.name.endsWith('.part')) { fs.rmSync(p, { force: true }); continue; }
-    if (!ent.name.endsWith('.gpg')) {
-      krypto.dateiVerschluesseln(p, `${p}.gpg`, e);
+    if (!ent.name.endsWith(krypto.ENDUNG)) {
+      await krypto.dateiVerschluesseln(p, p + krypto.ENDUNG, e.passwort);
       fs.rmSync(p);
-      await atmen();
-    } else if (!krypto.saltVon(p)?.equals(e.salt)) {
+    } else if (e.neu && !(await krypto.passt(p, [e.passwort]))) {
+      const klar = `${cfg.DB_FILE}.sicherung`; // nie lesbar in den Sicherungsordner
       const st = fs.statSync(p);
-      let klar;
-      try { klar = krypto.dateiLesen(p); } catch { log('nicht umgestellt, anderes Passwort:', ent.name); continue; }
-      fs.writeFileSync(`${p}.part`, krypto.ganz(new krypto.Verschluesseln(e), klar));
-      fs.renameSync(`${p}.part`, p);
-      fs.utimesSync(p, st.atime, st.mtime);
-      await atmen();
+      try {
+        fs.writeFileSync(klar, krypto.dateiLesen(p), { mode: 0o600 });
+        fs.utimesSync(klar, st.atime, st.mtime);
+        await krypto.dateiVerschluesseln(klar, p, e.passwort);
+      } catch (x) { log('nicht umgestellt:', ent.name, x.message); } finally { fs.rmSync(klar, { force: true }); }
     }
   }
 }
@@ -95,7 +95,7 @@ async function umstellen(dir, e) {
 // Welche Datenbank-Sicherungen bleiben? 7 täglich, 4 wöchentlich (Sonntag), 6 monatlich (Monatserster bzw. erste im Monat)
 function keepSet(files, now = new Date()) {
   const dated = files
-    .map((f) => ({ f, m: /^heft-(\d{4})-(\d{2})-(\d{2})\.sqlite\.gz(?:\.gpg)?$/.exec(f) }))
+    .map((f) => ({ f, m: /^heft-(\d{4})-(\d{2})-(\d{2})\.(?:sqlite\.gz|zip)$/.exec(f) }))
     .filter((x) => x.m)
     .map((x) => ({ f: x.f, d: new Date(`${x.m[1]}-${x.m[2]}-${x.m[3]}T12:00:00`) }))
     .sort((a, b) => b.d - a.d);
@@ -145,9 +145,9 @@ async function run(reason = 'zeitgesteuert') {
       // Verschlüsselt: der lesbare Zwischenstand kommt nie in den Sicherungsordner
       const tmp = e ? `${cfg.DB_FILE}.sicherung` : path.join(dbDir, `.${name}`);
       await snapshot(tmp); // konsistenter Schnappschuss, auch während das Heft läuft
-      const target = path.join(dbDir, `${name}.gz${e ? '.gpg' : ''}`);
+      const target = path.join(dbDir, e ? name.replace(/\.sqlite$/, '.zip') : `${name}.gz`);
       try {
-        await pipeline(fs.createReadStream(tmp), zlib.createGzip({ level: 6 }), ...(e ? [krypto.verschluesseln(e)] : []), fs.createWriteStream(`${target}.part`));
+        await pipeline(...(e ? [krypto.zip([{ name: 'heft.sqlite', datei: tmp }], e.passwort)] : [fs.createReadStream(tmp), zlib.createGzip({ level: 6 })]), fs.createWriteStream(`${target}.part`));
       } finally {
         fs.rmSync(tmp, { force: true });
       }
@@ -156,7 +156,7 @@ async function run(reason = 'zeitgesteuert') {
       await mirror(cfg.DATA_DIR, path.join(DIR, 'dateien'), stats, e);
       if (e) {
         await umstellen(path.join(DIR, 'dateien'), e);
-        krypto.frueherVergessen();
+        krypto.umgestellt();
       }
       const files = fs.readdirSync(dbDir);
       const keep = keepSet(files);
@@ -207,7 +207,7 @@ function status() {
       .filter((f) => NAME.test(f))
       .sort()
       .reverse()
-      .map((f) => ({ file: f, bytes: fs.statSync(path.join(DIR, 'db', f)).size, art: NAME.exec(f)?.[4] || null, geheim: f.endsWith('.gpg') }));
+      .map((f) => ({ file: f, bytes: fs.statSync(path.join(DIR, 'db', f)).size, art: NAME.exec(f)?.[4] || null, geheim: f.endsWith('.zip') }));
   } catch {}
   return { dir: DIR, time: cfg.BACKUP_TIME, last: lastRun, running: !!running, list, passwort: krypto.einstellung()?.seit || null };
 }
@@ -220,7 +220,7 @@ function schedule() {
     const now = new Date();
     const due = now.getHours() > hh || (now.getHours() === hh && now.getMinutes() >= mm);
     // Sicherungen von Hand zählen nicht: die tägliche kommt trotzdem
-    if (due && !['', '.gpg'].some((x) => fs.existsSync(path.join(DIR, 'db', `heft-${dayStr(now)}.sqlite.gz${x}`)))) run().catch(() => {});
+    if (due && !['sqlite.gz', 'zip'].some((x) => fs.existsSync(path.join(DIR, 'db', `heft-${dayStr(now)}.${x}`)))) run().catch(() => {});
   };
   setTimeout(tick, 60e3);
   setInterval(tick, 5 * 60e3).unref();
@@ -255,33 +255,28 @@ function checkDb(file) {
 }
 
 // Dateien (PDFs, Bilder, Downloads, Sprachnachrichten) aus einem Ordner zurückkopieren; vorhandene bleiben stehen
-function copyBack(src, dst, passwoerter) {
+async function copyBack(src, dst, passwoerter) {
   if (!fs.existsSync(src)) return 0;
   let n = 0;
   fs.mkdirSync(dst, { recursive: true });
   for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
     if (SKIP.has(ent.name) || ent.name.startsWith('heft.sqlite') || ent.name.endsWith('.part') || ent.name === 'geloescht.json') continue; // Merkliste: siehe loeschen.js
-    if (ent.isDirectory()) n += copyBack(path.join(src, ent.name), path.join(dst, ent.name), passwoerter);
+    if (ent.isDirectory()) n += await copyBack(path.join(src, ent.name), path.join(dst, ent.name), passwoerter);
     else if (ent.isFile()) {
-      const name = ent.name.replace(/\.gpg$/, '');
+      const name = ent.name.endsWith(krypto.ENDUNG) ? ent.name.slice(0, -krypto.ENDUNG.length) : ent.name;
       if (krypto.holen(path.join(src, name), path.join(dst, name), passwoerter)) n++;
+      await atmen();
     }
   }
   return n;
 }
-// Passen die Passwörter auch zu den Dateien im Sicherungsordner? Vor jeder Änderung prüfen, je Passwort eine Datei
-function dateienPruefen(dir, passwoerter, gesehen = new Set()) {
+// Passen die Passwörter auch zu den Dateien im Sicherungsordner? Vor jeder Änderung prüfen
+async function dateienPruefen(dir, passwoerter) {
   for (const ent of dir && fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : []) {
     const p = path.join(dir, ent.name);
-    if (ent.isDirectory()) dateienPruefen(p, passwoerter, gesehen);
-    else if (ent.isFile() && ent.name.endsWith('.gpg')) {
-      const salt = krypto.saltVon(p)?.toString('hex');
-      if (gesehen.has(salt)) continue;
-      gesehen.add(salt);
-      try { krypto.dateiLesen(p, passwoerter); } catch (e) {
-        if (e.passwort) e.message = 'Die Dateien im Sicherungsordner haben ein anderes Passwort.';
-        throw e;
-      }
+    if (ent.isDirectory()) await dateienPruefen(p, passwoerter);
+    else if (ent.isFile() && ent.name.endsWith(krypto.ENDUNG) && !(await krypto.passt(p, [...passwoerter, ...krypto.eigene()]))) {
+      throw Object.assign(new Error('Die Dateien im Sicherungsordner haben ein anderes Passwort.'), { passwort: true });
     }
   }
 }
@@ -297,10 +292,10 @@ function restartSoon() {
 
 async function restoreFrom(file, filesDir, zurueck, user, name, passwoerter) {
   const users = checkDb(file);
-  dateienPruefen(filesDir, passwoerter);
+  await dateienPruefen(filesDir, passwoerter);
   await run('vor dem Einspielen'); // Sicherheitskopie des jetzigen Stands
   require('./loeschen').vorEinspielen(file, filesDir, zurueck);
-  const files = filesDir ? copyBack(filesDir, cfg.DATA_DIR, passwoerter) : 0;
+  const files = filesDir ? await copyBack(filesDir, cfg.DATA_DIR, passwoerter) : 0;
   fs.copyFileSync(file, `${RESTORE_FILE}.part`);
   fs.renameSync(`${RESTORE_FILE}.part`, RESTORE_FILE);
   protokoll.merken(user, 'sicherung', `Sicherung eingespielt: ${name}${zurueck ? ', mit gelöschten Konten' : ''}`);
@@ -309,7 +304,7 @@ async function restoreFrom(file, filesDir, zurueck, user, name, passwoerter) {
   return { users, files };
 }
 
-// Hochgeladene Sicherung ablegen und auspacken: komplett (.tar.gz), Datenbank (.sqlite.gz oder .sqlite)
+// Hochgeladene Sicherung ablegen und auspacken: ZIP mit Passwort, komplett (.tar.gz), Datenbank (.sqlite.gz oder .sqlite)
 async function auspacken(stream, tmp, passwoerter) {
   const kopf = (file) => {
     const head = Buffer.alloc(512);
@@ -317,15 +312,16 @@ async function auspacken(stream, tmp, passwoerter) {
     try { fs.readSync(fd, head, 0, 512, 0); } finally { fs.closeSync(fd); }
     return head;
   };
-  let up = path.join(tmp, 'upload');
+  const up = path.join(tmp, 'upload');
   await pipeline(stream, fs.createWriteStream(up));
-  let head = kopf(up);
-  if (krypto.istVerschluesselt(head)) {
-    const klar = path.join(tmp, 'entschluesselt');
-    await pipeline(fs.createReadStream(up), krypto.entschluesseln(passwoerter), fs.createWriteStream(klar));
+  const head = kopf(up);
+  if (krypto.istZip(head)) {
+    const out = path.join(tmp, 'x');
+    fs.mkdirSync(out);
+    const namen = await krypto.auspacken(up, out, passwoerter);
     fs.rmSync(up);
-    up = klar;
-    head = kopf(up);
+    if (!namen.includes('heft.sqlite')) throw new Error('In der Datei fehlt heft.sqlite.');
+    return { dbFile: path.join(out, 'heft.sqlite'), filesDir: namen.length > 1 ? out : null };
   }
   if (head[0] !== 0x1f || head[1] !== 0x8b) return { dbFile: up, filesDir: null };
   const plain = path.join(tmp, 'plain');
@@ -356,7 +352,7 @@ async function oeffnen(stream, name, passwoerter, filesDir = null) {
   try {
     const x = await auspacken(stream, tmp, passwoerter);
     checkDb(x.dbFile);
-    dateienPruefen(x.filesDir || filesDir, passwoerter);
+    await dateienPruefen(x.filesDir || filesDir, passwoerter);
     const teil = require('./teilsicherung');
     teil.vorbereiten(x.dbFile);
     const inhalt = teil.inhalt(x.dbFile);
@@ -384,34 +380,47 @@ function register(api, auth) {
   // Passwort für Sicherungen festlegen oder ändern, danach gleich sichern
   api.post('/backup/passwort', auth.requireAdmin, async (req, res) => {
     const p = req.body?.passwort;
-    if (typeof p !== 'string' || p !== p.trim() || p.length < 12 || p.length > 200) return bad(res, 400, 'Bitte mindestens 12 Zeichen, ohne Leerzeichen am Anfang oder Ende.');
+    if (typeof p !== 'string' || p !== p.trim() || p.length < 12 || p.length > 99) return bad(res, 400, 'Bitte 12 bis 99 Zeichen, ohne Leerzeichen am Anfang oder Ende.');
+    // ZIP-Programme setzen Umlaute im Passwort verschieden um, dann ginge die Datei nicht auf
+    if (!/^[\x20-\x7e]+$/.test(p)) return bad(res, 400, 'Bitte ohne Umlaute, ß und Sonderzeichen wie €. Sonst öffnen manche ZIP-Programme die Datei nicht.');
     if (req.body?.wiederholung !== p) return bad(res, 400, 'Die beiden Eingaben sind verschieden.');
     if (req.body?.aufgehoben !== true) return bad(res, 400, 'Bitte bestätigen, dass du das Passwort sicher aufgehoben hast.');
     if (running) await running;
     const alt = krypto.einstellung();
     if (alt?.frueher) return bad(res, 409, 'Der letzte Wechsel ist noch nicht fertig. Bitte zuerst „Jetzt sichern“.');
-    if (alt?.passwort === p.normalize('NFC')) return bad(res, 400, 'Das ist das bisherige Passwort.');
-    krypto.festlegen(p.normalize('NFC'));
+    if (alt?.passwort === p) return bad(res, 400, 'Das ist das bisherige Passwort.');
+    krypto.festlegen(p);
     protokoll.merken(req.user, 'sicherung', alt ? 'Passwort für Sicherungen geändert' : 'Passwort für Sicherungen festgelegt');
     const r = await run('von Hand');
     res.json({ ok: true, gesichert: r.ok, error: r.error });
   });
 
-  // Komplette Sicherung jetzt herunterladen: Datenbank + alle Dateien als .tar.gz
-  api.get('/backup/komplett.tar.gz', auth.requireAdmin, async (req, res) => {
+  // Komplette Sicherung jetzt herunterladen: Datenbank + alle Dateien als ZIP mit Passwort, ohne Passwort als .tar.gz
+  api.get('/backup/komplett', auth.requireAdmin, async (req, res) => {
     const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'heft-sicherung-'));
     try {
       await snapshot(path.join(tmp, 'heft.sqlite'));
       const entries = fs.readdirSync(cfg.DATA_DIR).filter((n) => !SKIP.has(n) && !n.startsWith('heft.sqlite') && !n.startsWith('.'));
       const e = krypto.einstellung();
-      res.set('Content-Type', e ? 'application/octet-stream' : 'application/gzip');
+      res.set('Content-Type', e ? 'application/zip' : 'application/gzip');
       res.set('Cache-Control', 'private, no-store');
-      res.set('Content-Disposition', `attachment; filename="lernportfolio-sicherung-${dayStr(new Date())}.tar.gz${e ? '.gpg' : ''}"`);
+      res.set('Content-Disposition', `attachment; filename="lernportfolio-sicherung-${dayStr(new Date())}.${e ? 'zip' : 'tar.gz'}"`);
+      if (e) {
+        const alle = [{ name: 'heft.sqlite', datei: path.join(tmp, 'heft.sqlite') }];
+        const sammeln = (rel) => {
+          const p = path.join(cfg.DATA_DIR, rel);
+          const st = fs.lstatSync(p, { throwIfNoEntry: false });
+          if (st?.isDirectory()) for (const n of fs.readdirSync(p)) sammeln(`${rel}/${n}`);
+          else if (st?.isFile()) alle.push({ name: rel, datei: p });
+        };
+        entries.forEach(sammeln);
+        await pipeline(krypto.zip(alle, e.passwort), res);
+        return;
+      }
       await tarRun(['-czf', '-', '-C', tmp, 'heft.sqlite', '-C', cfg.DATA_DIR, ...entries], {
         stdout: 'pipe',
         onSpawn: (p) => {
-          if (e) p.stdout.pipe(krypto.verschluesseln(e)).pipe(res);
-          else p.stdout.pipe(res);
+          p.stdout.pipe(res);
           req.on('close', () => p.kill());
         },
       });
@@ -424,7 +433,7 @@ function register(api, auth) {
     }
   });
 
-  // Sicherung einspielen: hochgeladene Datei (komplett .tar.gz, Datenbank .sqlite.gz oder .sqlite)
+  // Sicherung einspielen: hochgeladene Datei (.zip mit Passwort, komplett .tar.gz, Datenbank .sqlite.gz oder .sqlite)
   api.post('/backup/einspielen', auth.requireAdmin, async (req, res) => {
     const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'heft-einspielen-'));
     try {
