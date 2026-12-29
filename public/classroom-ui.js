@@ -2,6 +2,7 @@
 import { subjectGroups, underSubjects } from './folds.js';
 import { renderJobPill } from './auftrag-ui.js';
 import { quizMessage, quizCard, stopQuiz } from './quiz-ui.js';
+import { methodenMessage, methodenCards, stopMethoden } from './methoden-ui.js';
 
 const state = new Map(); // classId -> { poll, timer, offset }
 let source = null;
@@ -19,6 +20,7 @@ export function watchClassroom(ctx) {
         if (msg.neu && j?.groupId === msg.groupId && msg.by !== ctx.me.id) { j.chat = (j.chat || 0) + 1; refreshPill(ctx); }
         return window.dispatchEvent(new CustomEvent('heft-chat', { detail: msg }));
       }
+      if (msg.type === 'methoden') return methodenMessage(ctx, msg);
       if (msg.type === 'quiz') return quizMessage(ctx, msg.classId, msg.quiz);
       if (msg.type !== 'class') return;
       const offset = msg.timer ? msg.timer.now - Date.now() : 0;
@@ -30,6 +32,7 @@ export function watchClassroom(ctx) {
 }
 export function stopClassroom() {
   stopQuiz();
+  stopMethoden();
   source?.close();
   source = null;
   state.clear();
@@ -346,7 +349,7 @@ export async function toolsView(cls, ctx) {
     if (!s().timer || !timerCard.querySelector('.row button.danger')) renderTimer();
   };
   window.addEventListener('heft-classroom', onUpd);
-  wrap.append(h('div', { class: 'toolgrid' }, timerCard, pollCard, await quizCard(cls, ctx), randCard, groupCard));
+  wrap.append(h('div', { class: 'toolgrid' }, timerCard, pollCard, await quizCard(cls, ctx), randCard, groupCard, await methodenCards(cls, ctx)));
   return wrap;
 }
 
@@ -370,10 +373,11 @@ export async function progressView(cls, { h, api }) {
     const lfs = groups.flatMap((g) => g.items);
     wrap.append(
       h('p', { class: 'muted small' }, 'Je Lernfeld: Anteil der erreichten Punkte (Selbstkontrolle, Webapps, Prüfungen), darunter erledigte Blätter (abgegeben oder selbst kontrolliert) und gelernte Lernkarten. Farbe nach Punkten, sonst nach erledigten Blättern.'),
+      h('div', { class: 'row', style: 'margin-bottom:.8rem' }, h('a', { class: 'btn', href: `/api/classes/${cls.id}/lernstand.pdf`, target: '_blank', rel: 'noopener', title: 'Eine Seite je Schüler: Stärken, Lücken, offene Blätter, Platz für Notizen' }, '🖨 Lernstand-Blätter der Klasse'), h('span', { class: 'muted small' }, 'Für ein einzelnes Blatt den Namen antippen.')),
       h('div', { class: 'matrix-wrap' }, h('table', { class: 'matrix lstable' },
         h('thead', {}, groups.some((g) => g.fach) ? h('tr', { class: 'subjects' }, h('th', {}), groups.map((g) => h('th', { colspan: g.items.length }, g.fach))) : null,
           h('tr', {}, h('th', {}, 'Schüler/in'), lfs.map((lf) => h('th', {}, lf)))),
-        h('tbody', {}, r.students.map((s) => h('tr', {}, h('th', {}, s.name), lfs.map((lf) => cell(s.lf[lf], r.avg[lf]))))),
+        h('tbody', {}, r.students.map((s) => h('tr', {}, h('th', {}, h('a', { href: `/api/classes/${cls.id}/lernstand.pdf?schueler=${s.id}`, target: '_blank', rel: 'noopener', title: 'Lernstand-Blatt zum Drucken' }, s.name)), lfs.map((lf) => cell(s.lf[lf], r.avg[lf]))))),
         h('tfoot', {}, h('tr', {}, h('th', {}, 'Klasse'), lfs.map((lf) => h('td', {}, h('b', {}, r.avg[lf].points != null ? `${r.avg[lf].points} %` : '–'), h('div', { class: 'small' }, r.avg[lf].done != null ? `✓ ${r.avg[lf].done} %` : '', r.avg[lf].karten != null ? ` · 🃏 ${r.avg[lf].karten} %` : ''))))))));
     return wrap;
   }

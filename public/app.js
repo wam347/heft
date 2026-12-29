@@ -18,6 +18,7 @@ import { jobsView, viewJob } from './auftrag-ui.js';
 import { errorsView } from './fehler-ui.js';
 import { weekView } from './woche-ui.js';
 import { pizzaKachel } from './pizza-ui.js';
+import { missedView } from './verpasst-ui.js';
 import { watchClassroom, stopClassroom, refreshPill, toolsView, progressView, schoolYearView, beamer } from './classroom-ui.js';
 import { openScanner, uploadScan, fitOnPage } from './scan.js';
 
@@ -37,7 +38,7 @@ export function h(tag, attrs = {}, ...children) {
     else if (k === 'html') el.innerHTML = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
-  for (const c of children.flat()) {
+  for (const c of children.flat(Infinity)) {
     if (c == null || c === false) continue;
     el.append(c instanceof Node ? c : document.createTextNode(String(c)));
   }
@@ -1112,6 +1113,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
       h('div', { class: 'row', style: 'margin-bottom:1rem' },
         h('a', { class: 'btn', href: `/api/classes/${cls.id}/heft.pdf`, target: '_blank', rel: 'noopener' }, '⤓ Ganzes Lernportfolio als PDF'),
         cls.archived ? null : h('a', { class: 'btn', href: '#/woche', title: 'Was habe ich diese Woche gemacht? Zum Kopieren, z. B. für das Berichtsheft' }, '🗓 Wochenrückblick'),
+        cls.archived ? null : h('a', { class: 'btn', href: `#/verpasst/${cls.id}`, title: 'Du hast gefehlt? Hier siehst du, was dran war und was noch offen ist' }, '🤒 Das habe ich verpasst'),
         h('button', { onclick: () => newBoard(cls.id, false) }, '+ Neue Seite'),
         h('button', { title: 'Papier abfotografieren: Rand wird erkannt, gerade gerückt, Text erkannt – als eigene Seite(n) im Lernportfolio', onclick: () => scanToBoard(cls.id) }, '📷 Seiten scannen')
       )
@@ -2175,6 +2177,7 @@ async function route() {
     }
     if (parts[0] === 'fehler') return await errorsView(Number(parts[1]), { api, h, crumbs, $app });
     if (parts[0] === 'woche') return await weekView(parts[1], { api, h, toast, crumbs, $app });
+    if (parts[0] === 'verpasst') return await missedView(Number(parts[1]), parts[2], parts[3], { api, h, crumbs, $app });
     if (parts[0] === 'vorschau') return await viewPreview(Number(parts[1]));
     if (parts[0] === 'live') {
       document.querySelector('main').className = 'wide';

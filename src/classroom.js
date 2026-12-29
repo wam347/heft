@@ -188,6 +188,7 @@ function register(api) {
       if (p || t || j) res.write(`data: ${JSON.stringify({ type: 'class', classId: c, poll: pollView(p, req.user), timer: t, job: j })}\n\n`);
       // immer, auch ohne Quiz: Nach einer unterbrochenen Verbindung verschwindet so ein beendetes Quiz vom Gerät
       res.write(`data: ${JSON.stringify({ type: 'quiz', classId: c, quiz: require('./quiz').view(c, req.user) })}\n\n`);
+      res.write(`data: ${JSON.stringify(require('./methoden').meldung(c, req.user))}\n\n`);
     }
     const ping = setInterval(() => {
       try {
