@@ -886,6 +886,9 @@ table.vocabtable .say { background: #fff; border-radius: 6px; box-shadow: 0 1px 
 /* ---------- Themen je Klasse ankreuzen ---------- */
 /* breiter als die übrigen Seiten: viele Spalten */
 .topics-page { width: min(1560px, 100vw - 3rem); position: relative; left: 50%; transform: translateX(-50%); }
+.topics-info p, .topics-info ul { max-width: 95ch; }
+.topics-info ul { padding-left: 1.2rem; line-height: 1.6; }
+.topics-info table { max-width: 60rem; }
 .topics-wrap { max-height: calc(100vh - 290px); min-height: 16rem; }
 table.topics { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .95rem; }
 table.topics th, table.topics td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0; }

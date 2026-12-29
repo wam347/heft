@@ -975,12 +975,13 @@ function credTable(rows) {
 }
 
 function classTabs(cls, active, teacher) {
+  if (active === 'material' && cls.themen) active = 'themen';
   const tabs = [['heft', teacher ? 'Notizbuch' : 'Mein Lernportfolio']];
   tabs.push(['auftraege', 'Aufträge'], ['karten', 'Lernkarten'], ['vokabeln', 'Vokabeln'], ['lernstand', 'Lernstand']);
   if (teacher) tabs.splice(2, 0, ['praesentationen', 'Präsentationen'], ['pruefungen', 'Prüfungen']);
   if (teacher && !cls.archived) tabs.splice(4, 0, ['unterricht', 'Unterricht']);
-  if (teacher) tabs.push(['status', 'Statusmatrix'], ['mitglieder', 'Mitglieder'], ['material', 'Material']);
-  if (teacher && cls.themen && !cls.archived) tabs.splice(-1, 0, ['themen', cls.neueThemen ? `Themen (${cls.neueThemen} neu)` : 'Themen']);
+  if (teacher) tabs.push(['status', 'Statusmatrix'], ['mitglieder', 'Mitglieder']);
+  if (teacher && !cls.archived) tabs.push(cls.themen ? ['themen', cls.neueThemen ? `Themen (${cls.neueThemen} neu)` : 'Themen'] : ['material', 'Material']);
   return h('nav', { class: 'tabs' }, tabs.map(([k, l]) => h('a', { href: `#/klasse/${cls.id}/${k}`, class: k === active ? 'active' : '' }, l)));
 }
 
@@ -1023,7 +1024,11 @@ async function viewClass(id, tab = 'heft', sub = '') {
   if (cls.archived) head.push(h('div', { class: 'banner info', style: 'margin-bottom:1rem;border-radius:6px' }, '📦 Archiv – dieses Lernportfolio ist aus einem früheren Schuljahr und nur noch zum Lesen.'));
 
   if (tab === 'status' && nb.teacher) return $app.replaceChildren(...head, await matrixView(cls, sub));
-  if (tab === 'themen' && nb.teacher && cls.themen && !cls.archived) return $app.replaceChildren(...head, await themenView(cls, { h, api, toast }, () => viewClass(id, tab)));
+  // Alte Adresse …/material führt ebenfalls hierher
+  if ((tab === 'themen' || tab === 'material') && nb.teacher && !cls.archived) {
+    const reload = () => viewClass(id, tab);
+    return $app.replaceChildren(...head, await materialView(cls, cls.themen ? await themenView(cls, { h, api, toast }, reload) : null, reload));
+  }
   if (tab === 'praesentationen' && nb.teacher) return $app.replaceChildren(...head, slidesView(nb));
   if (tab === 'pruefungen' && nb.teacher) return $app.replaceChildren(...head, examsView(nb, () => viewClass(id, tab)));
   if (tab === 'unterricht' && nb.teacher) return $app.replaceChildren(...head, await toolsView(cls, { h, api, toast }));
@@ -1032,7 +1037,6 @@ async function viewClass(id, tab = 'heft', sub = '') {
   if (tab === 'karten' && !cls.examRunning) return $app.replaceChildren(...head, await decksView(cls, { api, h, toast }));
   if (tab === 'vokabeln' && !cls.examRunning) return $app.replaceChildren(...head, await vocabView(cls, { api, h, toast }, sub || 'lehrkraft'));
   if (tab === 'mitglieder' && nb.teacher) return $app.replaceChildren(...head, await membersView(cls));
-  if (tab === 'material' && nb.teacher) return $app.replaceChildren(...head, await materialView(cls));
 
   // Gemeinsame Seiten gibt es nur online – offline die zuletzt bekannte Liste oder keine
   const bd = await api(`/classes/${cls.id}/boards`).catch((x) => { if (x.offline) return { boards: [], locked: false }; throw x; });
@@ -1070,7 +1074,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
   }
   if (!nb.sections.length) {
     body.push(h('p', { class: 'muted' }, nb.teacher
-      ? 'Noch kein Material. Lege im Material-Repo einen Ordner mit dem Klassennamen an und pushe Arbeitsblätter hinein (siehe Reiter „Material“).'
+      ? (cls.themen ? 'Noch keine Themen. Kreuze im Reiter „Themen“ an, was die Klasse bekommt.' : 'Noch kein Material. Lege im Material-Repo einen Ordner mit dem Klassennamen an (siehe Reiter „Material“).')
       : 'Noch keine Arbeitsblätter.'));
   }
   const oldOwn = nb.sections.find((x) => x.area === 'eigene');
@@ -1625,7 +1629,8 @@ async function membersView(cls) {
     listBox);
 }
 
-async function materialView(cls) {
+// Abgleich, Informationen und Protokoll: stehen im Reiter „Themen“ (Lehrerklasse: Reiter „Material“, dort ohne Tabelle)
+async function materialView(cls, topics, reload) {
   const info = await api('/sync/log');
   const logBox = h('div', { class: 'log' });
   const renderLog = (rows) => logBox.replaceChildren(...rows.map((r) => h('div', { class: r.level }, `${fmt(r.at)}  ${r.message}`)));
@@ -1636,7 +1641,9 @@ async function materialView(cls) {
     try {
       const r = await api('/sync', { body: {} });
       toast(`${r.neu} neu, ${r.aktualisiert} aktualisiert, ${r.verteilt} Kopien verteilt${r.fehler ? `, ${r.fehler} Fehler` : ''}`, !!r.fehler);
-      renderLog((await api('/sync/log')).log);
+      reload();
+    } catch (x) {
+      toast(x.message, true);
     } finally {
       btn.disabled = false;
       btn.textContent = 'Jetzt abgleichen';
@@ -1660,32 +1667,46 @@ async function materialView(cls) {
         } }, '🗑️ Endgültig löschen'));
     }
   }
-  return h('div', {},
+  const last = info.log.find((r) => r.message.startsWith('Abgleich fertig'));
+  const code = (t) => h('code', {}, t);
+  return h('div', { class: 'topics-page' },
+    h('div', { class: 'row', style: 'margin-bottom:1rem' }, btn, h('span', { class: 'muted small' },
+      last ? `Zuletzt: ${fmt(last.at)} · ` : '',
+      info.webhook ? 'sofort nach jedem Hochladen' : null, info.webhook && info.intervalMin > 0 ? ' und ' : null, info.intervalMin > 0 ? `automatisch alle ${info.intervalMin} Min.` : null, !info.webhook && !(info.intervalMin > 0) ? 'nur über diese Taste' : null,
+      ` · ${info.repo ? `Repo: ${info.repo}` : `Lokaler Ordner: ${info.dir}`}`)),
+    topics,
     removedCard,
-    h('div', { class: 'card' },
-      h('div', { class: 'row' }, btn, h('span', { class: 'muted small' },
-        info.repo ? `Repo: ${info.repo}` : `Lokaler Ordner: ${info.dir}`,
-        ` · automatisch alle ${info.intervalMin} Min.`, info.webhook ? ' · Webhook aktiv' : '')),
-      h('h3', {}, 'Ordnerkonvention im Material-Repo'),
-      h('pre', { class: 'tree' }, `${cls.name}/
-├── 01_LF2 Betriebssysteme/
-│   ├── 01_Dateisysteme.pptx     → wird zu PDF umgewandelt
-│   └── 02_Partitionierung.pdf
-├── 02_LF3 Netzwerke/
-│   └── 01_Subnetting.docx
-└── _Lehrer/
-    └── Lösungen.pdf             → nur für Lehrkräfte`),
-      h('p', { class: 'muted small' }, 'Ein Ordner ohne Buchstaben gilt auch für die Parallelklassen: „IT10“ geht an IT10A, IT10B … (zusätzlich kann es einen eigenen Ordner „IT10A“ geben). Führende Nummern legen die Reihenfolge fest und werden im Titel ausgeblendet. Jede geänderte Datei wird eine neue Version: Wer noch nicht angefangen hat, bekommt sie automatisch, alle anderen sehen einen Hinweis.'),
+    h('h2', {}, 'Informationen'),
+    h('div', { class: 'card topics-info' },
+      h('h3', { style: 'margin-top:0' }, 'So ist das Material geordnet'),
+      h('pre', { class: 'tree' }, `Unterricht/
+└── Netzwerktechnik/                       → Fach
+    └── 3.4 Strukturen/                    → Thema (eine Zeile in der Tabelle)
+        ├── 3.4.1 AB Topologie.pptx        → Blatt, wird zu PDF umgewandelt
+        ├── _Zusatz/                       → Lernkarten, Wortspeicher, Aufträge
+        └── _Lehrer/                       → Präsentationen, Lösungen (nur Lehrkräfte)
+TAI11/
+└── Prüfungen/                             → Klassenordner nur noch für Prüfungen
+_Umzug.txt                                 → Liste der umbenannten Ordner und Dateien`),
+      h('ul', { class: 'small' },
+        h('li', {}, h('b', {}, 'Neues Blatt in einem angekreuzten Thema: '), 'Die Klasse bekommt es beim nächsten Abgleich von selbst.'),
+        h('li', {}, h('b', {}, 'Neues Thema: '), 'Es wartet auf dein Kreuz und ist in der Tabelle mit „neu“ markiert.'),
+        h('li', {}, h('b', {}, 'Geändertes Blatt: '), 'Wer noch nicht angefangen hat, bekommt die neue Version automatisch. Alle anderen sehen einen Hinweis.'),
+        h('li', {}, h('b', {}, 'Kapitelnummer im Namen: '), 'Lernkarten, Wortspeicher, Auftrag und Präsentation gehören zum Blatt mit derselben Nummer, zum Beispiel 3.4.1.'),
+        h('li', {}, h('b', {}, 'Umbenennen oder verschieben: '), 'Schreibe unten in ', code('_Umzug.txt'), ' eine Zeile ', code('alter Pfad -> neuer Pfad'), '. So bleiben Kreuze, Abgaben und Punkte erhalten. Alte Zeilen bleiben stehen.'),
+        h('li', {}, h('b', {}, 'Nur zum Herunterladen: '), 'Andere Dateitypen (zum Beispiel ', code('.pkt'), ' oder ', code('.zip'), ') und alles in einem Ordner ', code('Downloads'), '.'),
+        h('li', {}, h('b', {}, 'Name beginnt mit „_“: '), 'Das Heft zeigt die Datei oder den Ordner nicht in der Übersicht. Lernkarten, Wortspeicher und Aufträge erscheinen trotzdem in ihren Reitern.'),
+        h('li', {}, h('b', {}, 'Klassenordner: '), code('IT10'), ' gilt auch für IT10A, IT10B und so weiter. Der Ordner ', code('Lehrer'), ' gehört der Lehrerklasse und braucht keine Kreuze.')),
       h('h3', {}, 'Selbstkontrolle in PowerPoint'),
-      h('p', { class: 'small' }, 'Textfelder, die im Auswahlbereich „Lösung …“ heißen, oder Text in ', h('strong', { style: `color:#${info.color}` }, `der Lösungsfarbe #${info.color}`), ' werden zu Eingabefeldern. Zahlen mit Einheit werden als Zahl geprüft, kurze Antworten als Wort, lange Antworten und Rechenwege sind Freitext mit aufdeckbarer Lösung. Geprüft wird nach der Abgabe.'),
+      h('p', { class: 'small' }, 'Textfelder, die im Auswahlbereich „Lösung …“ heißen, oder Text in ', h('strong', { style: `color:#${info.color}` }, `der Lösungsfarbe #${info.color}`), ' werden zu Eingabefeldern. Zahlen mit Einheit werden als Zahl geprüft, kurze Antworten als Wort, lange Antworten und Rechenwege sind Freitext mit aufdeckbarer Lösung. Die Schüler prüfen mit „✓ Kontrollieren“ selbst; danach können sie die Lösung ansehen. In Prüfungen siehst bis zur Freigabe nur du das Ergebnis.'),
       h('table', { class: 'list small' },
         h('tr', {}, h('th', {}, 'Im Textfeld'), h('th', {}, 'Bedeutung')),
         h('tr', {}, h('td', {}, h('code', {}, 'NTFS')), h('td', {}, 'Wort, Groß-/Kleinschreibung und Leerzeichen egal (Alternativen mit | trennen)')),
         h('tr', {}, h('td', {}, h('code', {}, '#24 ±1')), h('td', {}, 'Zahl mit Toleranz, Einheit dahinter erlaubt')),
-        h('tr', {}, h('td', {}, h('code', {}, '[x]'), ' / ', h('code', {}, '[ ]')), h('td', {}, 'Ankreuzfeld: muss angekreuzt bzw. leer sein')),
-        h('tr', {}, h('td', {}, h('code', {}, '?Musterlösung')), h('td', {}, 'Freitext ohne Prüfung, Lösung nach der Abgabe aufdeckbar'))),
+        h('tr', {}, h('td', {}, h('code', {}, '[x]'), ' / ', h('code', {}, '[ ]')), h('td', {}, 'Ankreuzfeld: muss angekreuzt bzw. leer sein (auch X oder ✓ und – oder ✗)')),
+        h('tr', {}, h('td', {}, h('code', {}, '?Musterlösung')), h('td', {}, 'Freitext ohne Prüfung, Lösung danach aufdeckbar'))),
       h('h3', {}, 'Webapp einbinden'),
-      h('p', { class: 'small' }, 'Lege eine Textdatei mit der Endung ', h('code', {}, '.webapp'), ' in den Abschnitt. Die App muss vorher auf der Startseite (Admin) registriert sein.'),
+      h('p', { class: 'small' }, 'Lege eine Textdatei mit der Endung ', h('code', {}, '.webapp'), ' in den Ordner des Themas. Die App muss vorher auf der Startseite (Admin) registriert sein.'),
       h('pre', { class: 'tree' }, `name: Netzwerk-Rallye
 app: netzwerk-rally
 url: https://rallye.example.de/`)
