@@ -65,7 +65,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 1. **Stacks → Add stack → Repository**, URL `https://github.com/wam347/heft`, Compose-Pfad `docker-compose.yml`.
 2. Optional unter *Environment variables* Werte anpassen (alle Variablen: [.env.example](.env.example)).
 3. Deploy. Die App läuft auf Port `3030`, Gotenberg nur intern.
-4. Als `admin` mit dem Startpasswort `lehrer` anmelden, Lehrkraft anlegen, die Klasse **TAI11** anlegen, unter **Mitglieder** die Lehrkraft und die Schüler eintragen –
+4. Als `admin` mit dem Startpasswort `lehrer` anmelden. Das Heft verlangt sofort ein neues Passwort, vorher geht nichts anderes. Dann Lehrkraft anlegen, die Klasse **TAI11** anlegen, unter **Mitglieder** die Lehrkraft und die Schüler eintragen –
    ohne eigenes Repo erscheint dann das mitgelieferte Beispielmaterial.
 
 Hinter einem Reverse Proxy (Nginx Proxy Manager, Caddy) mit HTTPS zusätzlich `COOKIE_SECURE=true` setzen.
@@ -101,6 +101,25 @@ Hinter einem Reverse Proxy (z. B. Nginx Proxy Manager) muss die erlaubte Upload-
 (`gunzip -c heft-2026-12-24.sqlite.gz > heft.sqlite`, dabei `heft.sqlite-wal` und `heft.sqlite-shm` löschen) und den Inhalt
 von `dateien/` nach `/data` kopieren. Stack starten.
 
+## Löschen und Löschfrist
+
+Karte **🗑 Konten und Klassen löschen** (Startseite und *Konto*, nur Admin):
+
+- **Frist abgelaufen:** Konten, deren Besitzer die Schule vor mindestens zwei Jahren verlassen haben (`LOESCHFRIST_JAHRE`). Das Heft
+  löscht nie von selbst, der Admin bestätigt.
+- **Verlassen** heißt bei Schülern: in keiner laufenden Klasse mehr (Klasse archiviert, ausgetragen oder gelöscht) oder in LLDAP
+  gelöscht. Bei Lehrkräften: in LLDAP gelöscht (nur mit Prüfkonto, siehe [Anmeldung über LLDAP](#anmeldung-über-lldap)). Kommt
+  jemand zurück, endet die Frist. Abschlussklassen deshalb jedes Jahr im Schuljahreswechsel archivieren.
+- **Klasse oder Archiv** und **einzelnes Konto** gehen jederzeit, zur Bestätigung wird der Name eingetippt.
+- Gelöscht werden Blätter, Einträge, Punkte, eigene Seiten, Lernkarten, Vokabeln, Chat, Rückmeldungen, Bilder und Sprachnachrichten,
+  auch die Dateien im Sicherungsordner. Was mehreren gehört, bleibt ohne Namen: Gruppenseiten, Doku der Gruppe, Stapel und
+  Vokabelliste der Klasse.
+- **Sicherungen:** Ältere Datenbank-Sicherungen enthalten die Einträge noch rund sechs Monate, bis sie wegfallen. Beim Einspielen einer
+  alten Sicherung löscht das Heft die Konten wieder (Merkliste `geloescht.json`, ohne Namen). Nach einem Versehen lässt sich das auf
+  der Karte *Datensicherung* abwählen. Heruntergeladene Sicherungen und Kopien außer Haus muss der Admin selbst löschen.
+- Einzeln entfernte Bilder und Sprachnachrichten verschwinden als Datei nach 200 Tagen, wenn auch keine Sicherung sie mehr braucht.
+- Andere Web-Apps und LLDAP haben eigene Daten, dort getrennt löschen.
+
 ## Benachrichtigungen
 
 Schüler und Lehrkräfte schalten sie unter **Konto** (oder über den Hinweis auf der Startseite) je Gerät ein und wählen,
@@ -119,6 +138,11 @@ Lehrkräfte melden sich mit ihrem Konto aus der zentralen Benutzerverwaltung an 
 - Das Admin-Konto (`ADMIN_USER`) bleibt immer lokal und ist der Notfallzugang.
 - **Schüler über LLDAP:** Ist ein Konto in einer Gruppe, die wie eine Heft-Klasse heißt, meldet es sich als Schüler an und kommt automatisch in diese Klasse (z. B. Gruppe `tai11` → Klasse `TAI11`; Groß-/Kleinschreibung und Leerzeichen egal). Die Klasse muss im Heft schon angelegt sein. Der Schüler erscheint in der Klassenliste erst nach seiner ersten Anmeldung. Aus Klassen wird niemand automatisch entfernt.
 - Schüler mit Heft-Konto (ausgedruckte Zugangsdaten) können sich weiterhin so anmelden.
+- **Gelöschte Konten sofort abmelden:** In LLDAP ein eigenes Konto anlegen (z. B. `heft-pruefung`), nur in die Gruppe
+  `lldap_strict_readonly` aufnehmen und in Portainer als `LLDAP_CHECK_USER` und `LLDAP_CHECK_PASSWORD` eintragen. Das Heft vergleicht
+  dann jede Minute: Wer in LLDAP gelöscht ist oder als Lehrkraft nicht mehr in der Gruppe `lehrer` ist, wird auf allen Geräten
+  abgemeldet. Ohne dieses Konto gilt eine Anmeldung bis zu 30 Tage weiter. Ist LLDAP nicht erreichbar, bleibt jeder angemeldet.
+  Ob der Abgleich läuft, steht für Admins auf der Karte „Konten und Klassen löschen“.
 - Ohne LLDAP: `LLDAP_URL=aus` setzen und in `docker-compose.yml` die `networks`-Zeilen auskommentieren.
 
 ## Prüfungen
@@ -381,8 +405,9 @@ wurden einmalig auf den 30.07.2027 gesetzt. Termine erscheinen bei den Schülern
 bei den Terminen; sind am Vortag mehr als zwei Blätter fällig, kommt eine Sammel-Benachrichtigung. Lehrkräfte sehen zusätzlich „Zu korrigieren“ und „Wer hängt hinterher?“ (offene
 Blätter nach dem Abgabetermin oder seit über 14 Tagen). Farben und Logo nach der JBS-CI (RAL-Datei).
 
-Rechts im Kopfband steht das **Wetter** am Standort des Geräts (Open-Meteo, ohne Anmeldung; ist der Standort nicht
-freigegeben, gilt Memmingen – Antippen des Ortsnamens wählt einen anderen Ort). Darunter ein **Suchfeld fürs Internet**:
+Rechts im Kopfband steht das **Wetter** in Memmingen (Open-Meteo, ohne Anmeldung). Der Standort des Geräts wird nicht
+abgefragt. Antippen des Ortsnamens wählt einen anderen Ort, nur auf diesem Gerät. Die Daten holt der Server, das Gerät
+spricht nicht mit dem Wetterdienst; der Server braucht dafür Zugang zu `api.open-meteo.com` und `geocoding-api.open-meteo.com`. Darunter ein **Suchfeld fürs Internet**:
 Suchmaschine auswählen (Google, Ecosia, DuckDuckGo, Bing, Startpage, Qwant, Wikipedia, YouTube – wird je Gerät gemerkt),
 das Ergebnis öffnet sich in einem neuen Tab.
 
@@ -671,6 +696,9 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/auth.js` | Anmeldung, Sitzungen, Rechte |
 | `src/sync.js` | git-Abgleich, Umwandlung, Verteilung, Versionen |
 | `src/auftrag.js` | Aufträge: Ticketdatei, Anwesenheit, Gruppen, Phasen, Doku |
+| `src/loeschen.js` | Konten, Klassen und Archive löschen, Löschfrist, unbenutzte Dateien |
+| `src/lldap-abgleich.js` | In LLDAP gelöschte Konten abmelden |
+| `src/wetter.js` | Wetter für die Startseite über den Server |
 | `src/chat.js` | Gruppen-Chat der Aufträge: Rechte, Löschen, Löschfrist |
 | `src/export.js` | PDF-Export von Blatt und Heft |
 | `src/kopf.js` | Name, Datum, Klasse im Blattkopf: Lage im PDF, Eintrag beim ersten Öffnen |
@@ -690,10 +718,10 @@ dass Echtzeit-Sync und Offline-Modus später ohne Datenumbau dazukommen können.
 
 ## Vor dem echten Einsatz
 
-- Datenschutzbeauftragten und Schulleitung einbinden, Löschfrist festlegen
+- Datenschutzbeauftragten und Schulleitung einbinden, Löschfrist bestätigen lassen (voreingestellt zwei Jahre)
 - HTTPS über Reverse Proxy, `COOKIE_SECURE=true`
 - Sicherungsordner auf eine zweite Platte legen (`BACKUP_PATH`) und einmal die Wiederherstellung üben
-- Admin-Passwort ändern (Konto → Passwort)
+- Prüfkonto für LLDAP einrichten (siehe [Anmeldung über LLDAP](#anmeldung-über-lldap))
 
 ## Zusammenarbeit (gemeinsame Seiten)
 

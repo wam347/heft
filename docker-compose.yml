@@ -30,11 +30,16 @@ services:
       LLDAP_URL: ${LLDAP_URL:-http://lldap:17170}
       LLDAP_GROUP: ${LLDAP_GROUP:-lehrer}
       LLDAP_ADMIN_GROUP: ${LLDAP_ADMIN_GROUP:-}
+      # Prüfkonto in LLDAP (Gruppe lldap_strict_readonly): gelöschte Konten werden innerhalb einer Minute abgemeldet
+      LLDAP_CHECK_USER: ${LLDAP_CHECK_USER:-}
+      LLDAP_CHECK_PASSWORD: ${LLDAP_CHECK_PASSWORD:-}
       # Passwort ändern im Heft (Konto): LDAP-Port und Base-DN von LLDAP
       LLDAP_LDAP_URL: ${LLDAP_LDAP_URL:-ldap://lldap:3890}
       LLDAP_BASE_DN: ${LLDAP_BASE_DN:-dc=schule,dc=lokal}
       # Automatische Sicherung (täglich, 7 täglich + 4 wöchentlich + 6 monatlich)
       BACKUP_TIME: ${BACKUP_TIME:-02:30}
+      # Löschfrist in Jahren nach dem Verlassen der Schule (der Admin bestätigt jedes Löschen)
+      LOESCHFRIST_JAHRE: ${LOESCHFRIST_JAHRE:-2}
       # Absender für Benachrichtigungen aufs iPad (Web Push)
       PUSH_CONTACT: ${PUSH_CONTACT:-mailto:admin@example.org}
       TZ: ${TZ:-Europe/Berlin}

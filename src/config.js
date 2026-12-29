@@ -40,11 +40,17 @@ module.exports = {
   LLDAP_URL: /^(aus|off|none)$/i.test(process.env.LLDAP_URL || '') ? '' : (process.env.LLDAP_URL || '').replace(/\/+$/, ''),
   LLDAP_GROUP: (process.env.LLDAP_GROUP || 'lehrer').trim(),
   LLDAP_ADMIN_GROUP: (process.env.LLDAP_ADMIN_GROUP || '').trim(),
+  // Prüfkonto (Gruppe lldap_strict_readonly): gelöschte Schulkonten werden sofort abgemeldet
+  LLDAP_CHECK_USER: (process.env.LLDAP_CHECK_USER || '').trim(),
+  LLDAP_CHECK_PASSWORD: process.env.LLDAP_CHECK_PASSWORD || '',
+  LLDAP_CHECK_SECONDS: Math.max(1, Number(process.env.LLDAP_CHECK_SECONDS) || 60),
   // Für „Passwort ändern“: LDAP-Port von LLDAP und Base-DN (wie im Repo wam347/login)
   LLDAP_LDAP_URL: (process.env.LLDAP_LDAP_URL || 'ldap://lldap:3890').trim(),
   LLDAP_BASE_DN: (process.env.LLDAP_BASE_DN || 'dc=schule,dc=lokal').trim(),
   // Klasse, in der alle Lehrkräfte automatisch Teilnehmende sind (gemeinsamer Lehrerbereich); "aus" = keine
   LEHRER_KLASSE: /^(aus|off|none)$/i.test(process.env.LEHRER_KLASSE || '') ? '' : (process.env.LEHRER_KLASSE || 'Lehrer').trim(),
+  // Löschfrist: so viele Jahre nach dem Verlassen der Schule zeigt das Heft dem Admin ein Konto zum Löschen
+  LOESCHFRIST_JAHRE: /^[1-9]\d?$/.test(process.env.LOESCHFRIST_JAHRE || '') ? Number(process.env.LOESCHFRIST_JAHRE) : 2,
   SESSION_DAYS: Number(process.env.SESSION_DAYS || 30),
   // Automatische Sicherung: Ordner und Uhrzeit (HH:MM); BACKUP_TIME=aus schaltet sie ab
   BACKUP_DIR: path.resolve(process.env.BACKUP_DIR || (DATA_DIR === '/data' ? '/backup' : path.join(DATA_DIR, 'backup'))),

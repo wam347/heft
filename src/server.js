@@ -175,6 +175,7 @@ api.post('/me/password', auth.requireUser, async (req, res) => {
   const bcrypt = require('bcryptjs');
   if (!bcrypt.compareSync(String(oldPassword), req.user.pw_hash)) return bad(res, 400, 'Altes Passwort stimmt nicht.');
   if (String(newPassword).length < 8) return bad(res, 400, 'Das neue Passwort braucht mindestens 8 Zeichen.');
+  if (String(newPassword) === String(oldPassword)) return bad(res, 400, 'Das neue Passwort muss sich vom alten unterscheiden.');
   db.prepare('UPDATE users SET pw_hash = ?, pw_changed = 1 WHERE id = ?').run(auth.hashPassword(String(newPassword)), req.user.id);
   res.json({ ok: true });
 });
@@ -213,7 +214,7 @@ api.post('/users/:id/reset-password', auth.requireTeacher, (req, res) => {
   if (!allowed) return bad(res, 403, 'Kein Zugriff.');
   const password = auth.randomPassword();
   db.prepare('UPDATE users SET pw_hash = ? WHERE id = ?').run(auth.hashPassword(password), user.id);
-  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+  auth.endSessions(user.id);
   res.json({ username: user.username, displayName: user.display_name, password });
 });
 
@@ -322,6 +323,7 @@ api.delete('/classes/:id/members/:userId', auth.requireTeacher, (req, res) => {
   const m = db.prepare('SELECT * FROM memberships WHERE class_id = ? AND user_id = ?').get(cls.id, Number(req.params.userId));
   if (m?.leader && !rollen.leadsDepartment(req.user, cls.id)) return bad(res, 403, 'Klassenleitungen legt die Fachbereichsleitung oder der Admin fest.');
   db.prepare('DELETE FROM memberships WHERE class_id = ? AND user_id = ?').run(cls.id, Number(req.params.userId));
+  loeschung.verlassenPruefen({ sofort: true });
   res.json({ ok: true });
 });
 
@@ -1039,6 +1041,7 @@ api.get('/sync/log', auth.requireTeacher, (_req, res) => {
 // ---------- Gemeinsame Seiten ----------
 boards.register(api);
 require('./home').register(api);
+require('./wetter').register(api, auth);
 themen.register(api);
 rollen.register(api, auth);
 require('./feedback').register(api);
@@ -1056,6 +1059,8 @@ require('./progress').register(api);
 require('./schoolyear').register(api);
 require('./push').register(api);
 require('./backup').register(api, auth);
+const loeschung = require('./loeschen');
+loeschung.register(api, auth);
 
 // Punkte einer Klasse als Excel (ein Reiter pro Lernfeld)
 api.get('/classes/:id/punkte.xlsx', auth.requireTeacher, async (req, res) => {
@@ -1104,6 +1109,7 @@ app.use((err, _req, res, _next) => {
   bad(res, 500, 'Interner Fehler: ' + err.message);
 });
 
+loeschung.start(); // vor allem anderen: aus einer Sicherung zurückgekommene, gelöschte Konten entfernen
 auth.ensureAdmin();
 staff.syncStaff();
 webapp.ensureDemoApp();
@@ -1114,6 +1120,7 @@ app.listen(cfg.PORT, () => {
   require('./backup').schedule();
   require('./push').schedule();
   require('./search').schedule();
+  require('./lldap-abgleich').schedule();
 });
 
 module.exports = app;
