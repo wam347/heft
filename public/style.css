@@ -889,13 +889,13 @@ table.vocabtable .say { background: #fff; border-radius: 6px; box-shadow: 0 1px 
 .topics-info p, .topics-info ul { max-width: 95ch; }
 .topics-info ul { padding-left: 1.2rem; line-height: 1.6; }
 .topics-info table { max-width: 60rem; }
-.topics-wrap { max-height: calc(100vh - 290px); min-height: 16rem; }
+.topics-wrap { max-height: calc(100vh - 290px); }
 table.topics { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .95rem; }
 table.topics th, table.topics td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0; }
 table.topics thead { position: sticky; top: 0; z-index: 3; }
 table.topics thead th { background: var(--jbs-blau); color: #fff; border-color: #c9cbcc; padding: .4rem .5rem; min-width: 84px; max-width: 150px; font-size: .86rem; line-height: 1.2; hyphens: auto; overflow-wrap: break-word; }
 table.topics thead th.sub { background: var(--accent-soft); color: var(--jbs-blau); }
-table.topics thead th.first { text-align: left; position: sticky; left: 0; z-index: 4; font-size: .95rem; }
+table.topics thead th.first { min-width: 300px; text-align: left; position: sticky; left: 0; z-index: 4; font-size: .95rem; }
 table.topics thead button { all: unset; cursor: pointer; }
 table.topics thead button:hover { text-decoration: underline; }
 table.topics thead button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
