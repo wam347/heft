@@ -1490,7 +1490,7 @@ const step = (t) => console.log('✓', t);
   assert.ok(remList.items.some((r) => r.path.endsWith('02_Partitionierung.pdf')));
   const purged = await admin('/api/sync/purge', { body: {} });
   assert.ok(purged.deleted >= 1);
-  assert.equal((await admin('/api/sync/removed')).items.length, 0);
+  assert.ok((await admin('/api/sync/removed')).items.every((r) => r.worked > 0), 'nur Blätter mit Schülerarbeit bleiben');
   assert.equal((await teacher('/api/sync/purge', { body: {} })).code, 403, 'nur Admin');
   step('Entfernte Blätter: ausgeblendet, endgültig löschen (Admin)');
 

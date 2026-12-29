@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node src/server.js",
     "beispiel": "node scripts/beispiel-material.js",
-    "test": "node scripts/merge-test.mjs && node scripts/shapes-test.mjs && node scripts/smoke-test.js && node scripts/ldap-passwd-test.js && node scripts/parse-test.js && node scripts/verweis-test.js && node scripts/themen-test.js && node scripts/umzug-test.js && node scripts/nummern-test.js && node scripts/rollen-test.js && node scripts/original-test.js && node scripts/chat-test.js && node scripts/kopf-test.js && node scripts/anmeldung-test.js && node scripts/loeschen-test.js && node scripts/teilsicherung-test.js"
+    "test": "node scripts/merge-test.mjs && node scripts/shapes-test.mjs && node scripts/smoke-test.js && node scripts/ldap-passwd-test.js && node scripts/parse-test.js && node scripts/verweis-test.js && node scripts/themen-test.js && node scripts/umzug-test.js && node scripts/nummern-test.js && node scripts/rollen-test.js && node scripts/original-test.js && node scripts/chat-test.js && node scripts/kopf-test.js && node scripts/anmeldung-test.js && node scripts/loeschen-test.js && node scripts/teilsicherung-test.js && node scripts/material-schutz-test.js"
   },
   "repository": {
     "type": "git",

@@ -268,6 +268,19 @@ function setLabel(sheet, title, sort) {
   if (sheet.title !== title || sheet.sort !== sort) db.prepare('UPDATE sheets SET title = ?, sort = ? WHERE id = ?').run(title, sort, sheet.id);
 }
 
+// PDF eines unveränderten Blatts fehlt (z. B. nur die Datenbank auf einem neuen Server eingespielt): neu erzeugen
+async function ensurePdf(version, fullPath, buf, ext, relPath) {
+  const target = path.join(cfg.PDF_DIR, version.pdf_file);
+  const html = HTML_EXT.includes(ext) ? extractHtmlSheet(buf).html : null;
+  if (html != null) {
+    const original = path.join(cfg.FILE_DIR, `${version.hash.slice(0, 40)}.html`);
+    if (!fs.existsSync(original)) fs.writeFileSync(original, buf);
+  }
+  const source = ext === '.pptx' ? (await extractSolutions(buf, cfg.LOESUNGSFARBE)).cleaned : html ?? buf;
+  fs.writeFileSync(target, await convertToPdf(fullPath, source));
+  log('info', `PDF neu erzeugt: ${relPath}`);
+}
+
 // label: Dateiname mit der Nummer dieser Klasse; die Datei selbst heißt weiter wie im Material
 async function importFile(cls, section, fullPath, relPath, commit, asDownload = false, label = path.basename(fullPath)) {
   const buf = fs.readFileSync(fullPath);
@@ -303,6 +316,7 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
     setLabel(sheet, kind === 'webapp' ? sheet.title : displayTitle(base), label);
     // Abschnitt kann sich ändern, ohne dass die Datei sich ändert (z. B. Lösungsdatei → Lehrerbereich)
     if (sheet.section_id !== section.id) db.prepare('UPDATE sheets SET section_id = ? WHERE id = ?').run(section.id, sheet.id);
+    if (kind === 'pdf' && current.pdf_file && !fs.existsSync(path.join(cfg.PDF_DIR, current.pdf_file))) await ensurePdf(current, fullPath, buf, ext, relPath);
     return { changed: false, sheetId: sheet.id };
   }
 
@@ -420,6 +434,7 @@ function importDownload(cls, section, buf, name, ext, relPath, commit, label = n
   if (current && current.hash === hash && sheet.kind === 'file' && JSON.parse(current.meta_json || '{}').name === dlName) {
     setLabel(sheet, title, label);
     if (sheet.section_id !== section.id) db.prepare('UPDATE sheets SET section_id = ? WHERE id = ?').run(section.id, sheet.id);
+    if (current.pdf_file && !fs.existsSync(path.join(cfg.FILE_DIR, current.pdf_file))) fs.writeFileSync(path.join(cfg.FILE_DIR, current.pdf_file), buf);
     return { changed: false, sheetId: sheet.id };
   }
   const stored = `${hash.slice(0, 40)}${ext.replace(/[^.\w-]/g, '')}`;
@@ -437,7 +452,12 @@ function importDownload(cls, section, buf, name, ext, relPath, commit, label = n
 
 let running = null;
 
-async function syncAll() {
+// Schutz: Ist das Material leer oder fehlt plötzlich mehr als die Hälfte der Blätter (ab 20), ist eher das Repo kaputt
+// als alles gelöscht. Dann bleibt alles sichtbar, bis das Material wieder da ist oder der Admin es bestätigt.
+const SCHUTZ_AB = 20;
+let zurueckgehalten = null; // { fehlen, von }
+
+async function syncAll({ ausblenden = false } = {}) {
   if (running) return running;
   running = (async () => {
     const summary = { commit: null, neu: 0, aktualisiert: 0, verteilt: 0, fehler: 0 };
@@ -557,12 +577,19 @@ async function syncAll() {
     // Text neuer Blätter für die Suche erfassen (im Hintergrund)
     require('./search').indexPending().catch(() => {});
 
-    jobs.hideMissing(seen);
     // Aus dem Repo entfernte Blätter ausblenden (Schülerkopien bleiben erhalten).
     const stale = db.prepare("SELECT id, path, class_id, src FROM sheets WHERE kind != 'blank' AND removed = 0 AND path IS NOT NULL AND class_id NOT IN (SELECT id FROM classes WHERE archived = 1)").all();
+    const abgewaehlt = (s) => !!(s.src && off.has(`${s.class_id}|${s.src}`));
+    const pflicht = stale.filter((s) => !abgewaehlt(s));
+    const fehlen = pflicht.filter((s) => !seen.has(s.path)).length;
+    const verdacht = fehlen > 0 && !ausblenden && (!cat.sources.size || (fehlen >= SCHUTZ_AB && fehlen > pflicht.length / 2));
+    if (verdacht && zurueckgehalten?.fehlen !== fehlen) log('warn', `Im Material fehlen plötzlich ${fehlen} von ${pflicht.length} Blättern. Zur Sicherheit bleiben sie sichtbar. Bitte das Material-Repo prüfen.`);
+    zurueckgehalten = verdacht ? { fehlen, von: pflicht.length } : null;
+    if (!verdacht) jobs.hideMissing(seen);
     for (const s of stale) {
       if (!seen.has(s.path)) {
-        const unticked = s.src && off.has(`${s.class_id}|${s.src}`);
+        const unticked = abgewaehlt(s);
+        if (verdacht && !unticked) continue;
         db.prepare('UPDATE sheets SET removed = ? WHERE id = ?').run(unticked ? 2 : 1, s.id);
         log('info', `${unticked ? 'Nicht mehr angekreuzt' : 'Entfernt'}: ${s.path}`);
       }
@@ -581,9 +608,9 @@ async function syncAll() {
 }
 
 // Nach einer Änderung in Heft: läuft schon ein Abgleich, danach noch einmal (der laufende kennt die Änderung nicht)
-async function syncAgain() {
+async function syncAgain(opts) {
   while (running) await running.catch(() => {});
-  return syncAll();
+  return syncAll(opts);
 }
 
 function startTimer() {
@@ -647,4 +674,4 @@ async function solutionPdf(sheetId) {
   return pdf;
 }
 
-module.exports = { materialFile, displayTitle, wantFile, isSheetFile, isDownload, syncAgain, hideSecrets, syncAll, startTimer, distributeSheet, distributeToClass, verifyWebhook, log, solutionPdf, healCopyVersion };
+module.exports = { materialFile, fehlend: () => zurueckgehalten, displayTitle, wantFile, isSheetFile, isDownload, syncAgain, hideSecrets, syncAll, startTimer, distributeSheet, distributeToClass, verifyWebhook, log, solutionPdf, healCopyVersion };
