@@ -211,6 +211,9 @@ TAI11/                            ← Ordnername = Klassenname im Heft
     heißen weiter wie im Material, Abgaben, Punkte und Versionen ändern sich nicht. Die Nummer im Dateinamen verbindet die Dateien
     eines Blatts und muss deshalb innerhalb eines Themas einheitlich bleiben.
   - **Lernfelder umbenennen:** Klick auf die Spalte. Der neue Name steht danach auch im Lernportfolio, in Excel und im Lernstand.
+  - **Fach als Überschrift:** Das Fach einer Spalte steht in Notizbuch, Präsentationen, Prüfungen, Aufträgen, Lernkarten,
+    Vokabeln und Lernstand fest über seinen Lernfeldern. Spalten ohne Fach (z. B. Mathematik) stehen darunter ohne Überschrift.
+    Ändern: Klick auf die Spalte, Feld „Fach“.
   - **Unterrichtsverteilungsplan:** Lernfelder und Nummern aus `src/plaene.js` werden je Klasse (IT10, TAI11, TAI12) genau einmal
     eingetragen. In TAI11 ziehen dabei Kreuze ins Lernfeld laut Plan um. Danach gilt nur, was in der Tabelle steht.
   - **Neues Blatt** in einem angekreuzten Thema: kommt von selbst. **Neues Thema:** wartet auf ein Kreuz, der Reiter zeigt „neu“

@@ -1,4 +1,5 @@
 // Unterricht: Timer (Beamer), Blitzumfrage, Zufall und Gruppen; Lernstand; Schuljahreswechsel
+import { subjectGroups, underSubjects } from './folds.js';
 import { renderJobPill } from './auftrag-ui.js';
 
 const state = new Map(); // classId -> { poll, timer, offset }
@@ -362,18 +363,21 @@ export async function progressView(cls, { h, api }) {
       h('div', { class: 'small' }, x.total ? `✓ ${x.done}/${x.total}` : '', x.kt ? ` · 🃏 ${x.karten} %` : ''));
   };
   if (r.teacher) {
+    const groups = subjectGroups(cls, r.lernfelder, (lf) => [lf]);
+    const lfs = groups.flatMap((g) => g.items);
     wrap.append(
       h('p', { class: 'muted small' }, 'Je Lernfeld: Anteil der erreichten Punkte (Selbstkontrolle, Webapps, Prüfungen), darunter erledigte Blätter (abgegeben oder selbst kontrolliert) und gelernte Lernkarten. Farbe nach Punkten, sonst nach erledigten Blättern.'),
       h('div', { class: 'matrix-wrap' }, h('table', { class: 'matrix lstable' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Schüler/in'), r.lernfelder.map((lf) => h('th', {}, lf)))),
-        h('tbody', {}, r.students.map((s) => h('tr', {}, h('th', {}, s.name), r.lernfelder.map((lf) => cell(s.lf[lf], r.avg[lf]))))),
-        h('tfoot', {}, h('tr', {}, h('th', {}, 'Klasse'), r.lernfelder.map((lf) => h('td', {}, h('b', {}, r.avg[lf].points != null ? `${r.avg[lf].points} %` : '–'), h('div', { class: 'small' }, r.avg[lf].done != null ? `✓ ${r.avg[lf].done} %` : '', r.avg[lf].karten != null ? ` · 🃏 ${r.avg[lf].karten} %` : ''))))))));
+        h('thead', {}, groups.some((g) => g.fach) ? h('tr', { class: 'subjects' }, h('th', {}), groups.map((g) => h('th', { colspan: g.items.length }, g.fach))) : null,
+          h('tr', {}, h('th', {}, 'Schüler/in'), lfs.map((lf) => h('th', {}, lf)))),
+        h('tbody', {}, r.students.map((s) => h('tr', {}, h('th', {}, s.name), lfs.map((lf) => cell(s.lf[lf], r.avg[lf]))))),
+        h('tfoot', {}, h('tr', {}, h('th', {}, 'Klasse'), lfs.map((lf) => h('td', {}, h('b', {}, r.avg[lf].points != null ? `${r.avg[lf].points} %` : '–'), h('div', { class: 'small' }, r.avg[lf].done != null ? `✓ ${r.avg[lf].done} %` : '', r.avg[lf].karten != null ? ` · 🃏 ${r.avg[lf].karten} %` : ''))))))));
     return wrap;
   }
   // Schüler: eigene Balken mit Klassendurchschnitt
   const me = r.students[0];
   wrap.append(h('p', { class: 'muted small' }, 'Dein Stand je Lernfeld. Der Strich zeigt den Durchschnitt der Klasse.'),
-    h('div', { class: 'lsbars' }, r.lernfelder.map((lf) => {
+    h('div', { class: 'lsbars' }, underSubjects(h, cls, r.lernfelder, (lf) => [lf], (lf) => {
       const x = me?.lf[lf] || {};
       const v = x.points ?? (x.total ? Math.round((x.done / x.total) * 100) : null);
       const avg = r.avg[lf].points ?? r.avg[lf].done;

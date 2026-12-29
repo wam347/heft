@@ -140,6 +140,16 @@ console.info = () => {};
   assert.equal(shown(I, S381)?.split(' › ').pop(), '3.8.1 AB RAID');
   step('Dasselbe Blatt: IT10 3.8.1, TAI12 6.8.1');
 
+  // Fach als Überschrift über den Lernfeldern, allgemeinbildende Fächer ohne
+  const faecher = (c) => Object.fromEntries(themen.subjectsOf(c).map((l) => [/^LF\d+/.exec(l.title)?.[0] || l.title, l.fach]));
+  assert.equal(faecher(I).LF2, 'IT-Technik');
+  assert.equal(faecher(I).LF3, 'IT-Systeme');
+  assert.deepEqual(faecher(T), { LF1: 'Betriebssysteme', LF2: 'Betriebssysteme', LF3: 'Netzwerktechnik', LF4: 'Computersysteme', LF5: 'Anwendungsentwicklung', LF6: 'Anwendungsentwicklung' });
+  const { subjectGroups } = await import(`data:text/javascript,${encodeURIComponent(fs.readFileSync(path.join(__dirname, '../public/folds.js'), 'utf8'))}`);
+  const groups = subjectGroups({ lernfelder: [{ title: 'LF2 A', folder: 'LF2', fach: 'X' }, { title: 'LF3 B', folder: 'LF3', fach: 'Y' }, { title: 'LF4 C', folder: 'LF4', fach: 'X' }] }, ['Deutsch', 'LF2 A', 'LF3', 'LF4 C'], (n) => [n]);
+  assert.deepEqual(groups, [{ fach: 'X', items: ['LF2 A', 'LF4 C'] }, { fach: 'Y', items: ['LF3'] }, { fach: '', items: ['Deutsch'] }]);
+  step('Fach steht als Überschrift über den Lernfeldern');
+
   // Von Hand ändern und zurücknehmen; keine neue Version
   const S242 = `${T24}/2.4.2 AB Mainboard.pdf`;
   const ver = copyOf(T, S242).version_id;
