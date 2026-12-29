@@ -172,6 +172,8 @@ TAI11/                            ← Ordnername = Klassenname im Heft
 - Wird eine Datei gelöscht, verschwindet sie aus der Bibliothek; die Schülerkopien bleiben erhalten.
 - **Parallelklassen:** Ein Ordner `IT10` gilt für die Klassen `IT10`, `IT10A`, `IT10B` … (Klassenname = Ordnername plus ein
   Buchstabe). Zusätzlich kann es einen Ordner `IT10A` mit Material nur für diese Klasse geben.
+- Im Reiter *Themen* stehen von oben nach unten: **Jetzt abgleichen**, die Themen-Tabelle, Informationen zum Material und das
+  Protokoll. Einen eigenen Reiter *Material* hat nur noch die Lehrerklasse.
 - **Themen ankreuzen** (Reiter *Themen* je Klasse, für alle Lehrkräfte der Klasse): Zeilen sind die Themen (Kapitelordner) aus
   allen Klassenordnern, Spalten die Fächer und Lernfelder der Klasse. Ein Kreuz gibt der Klasse das Thema mit Blättern,
   Lernkarten, Vokabeln, Aufträgen und den Dateien aus `_Lehrer`. Ohne Kreuz bekommt sie es nicht.
@@ -283,7 +285,7 @@ So stellst du die Farbe ein: Text markieren → Schriftfarbe → *Weitere Farben
 (bzw. RGB 255, 0, 0). Ähnliche Rottöne (z. B. `C00000`) werden auch erkannt, Designfarben nicht. Lösungen dürfen auch in
 **Tabellenzellen** stehen (das Eingabefeld bekommt dann die Größe der Zelle). Am besten steht die Lösung in einem
 eigenen Textfeld; steht sie zusammen mit anderem Text in einem Feld, bleibt der andere Text erhalten.
-Findet der Abgleich keine Lösungsfelder, steht im Protokoll (Reiter *Material*), welche Textfarben in der Datei
+Findet der Abgleich keine Lösungsfelder, steht im Protokoll (Reiter *Themen*, ganz unten), welche Textfarben in der Datei
 vorkommen. Eine andere Lösungsfarbe lässt sich mit `LOESUNGSFARBE` festlegen. Ein Beispiel liegt in `beispiel-material/TAI11/01_LF2 Betriebssysteme/`.
 
 ### Offline arbeiten
@@ -517,7 +519,7 @@ wahl: Hat es funktioniert? | ja | teilweise | nein
 In der Information steht immer zuerst „Wartet auf Anweisungen und Informationen der Lehrkraft.“ (kommt von selbst). Für das
 Ticket sind 2 Minuten vorgesehen. Alles außer den Tickets ist freiwillig: Ohne `feld:`/`wahl:` gibt es Standardfelder (zwei Lösungen mit Vor- und Nachteilen,
 Entscheidung …). `aufgabe: {ticket}` in der Ausführung legt fest, an welcher Stelle die Aufgaben des Tickets stehen. Ein laufender
-Auftrag behält den Stand der Datei vom Start. Zeilen mit `#` sind Notizen, Fehler stehen im Protokoll (Reiter *Material*).
+Auftrag behält den Stand der Datei vom Start. Zeilen mit `#` sind Notizen, Fehler stehen im Protokoll (Reiter *Themen*, ganz unten).
 
 ### Lernstand
 

@@ -116,7 +116,7 @@ export async function themenView(cls, { h, api, toast }, reload) {
       try {
         const r = await api(`/classes/${cls.id}/themen`, { method: 'PUT', body: { changes: changes() } });
         draft.clear();
-        toast(!r.fertig ? 'Gespeichert. Die Blätter werden noch verteilt.' : r.fehler ? 'Gespeichert. Beim Abgleich gab es Fehler, siehe Reiter „Material“.' : 'Gespeichert und verteilt.', !!r.fehler);
+        toast(!r.fertig ? 'Gespeichert. Die Blätter werden noch verteilt.' : r.fehler ? 'Gespeichert. Beim Abgleich gab es Fehler, siehe Protokoll unten.' : 'Gespeichert und verteilt.', !!r.fehler);
         reload();
       } catch (x) {
         toast(x.message, true);
@@ -181,7 +181,7 @@ export async function themenView(cls, { h, api, toast }, reload) {
   const waiting = data.groups.filter((g) => g.own).flatMap((g) => g.topics).filter((t) => t.neu).length;
   render();
   if (draft.size) preview();
-  return h('div', { class: 'topics-page' },
+  return h('div', {},
     h('div', { class: 'row', style: 'margin-bottom:.75rem' },
       h('p', { class: 'muted', style: 'flex:1;min-width:16rem;margin:0' }, 'Ein Kreuz gibt der Klasse das Thema mit Blättern, Lernkarten, Vokabeln und Aufträgen. Themen ohne Kreuz bekommt sie nicht. Über den Pfeil lassen sich einzelne Blätter weglassen.'),
       data.others.length && !data.readOnly ? pick : null,
