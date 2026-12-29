@@ -17,6 +17,7 @@ const selfcheck = require('./selfcheck');
 const staff = require('./staff');
 const rollen = require('./rollen');
 const exams = require('./exams');
+const kopf = require('./kopf');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -718,9 +719,21 @@ function readLayer(copyId, kind) {
   return row ? { data: JSON.parse(row.data), updatedAt: row.updated_at, rev: row.rev } : { data: { pages: [] }, updatedAt: null, rev: 0 };
 }
 
-api.get('/copies/:id', auth.requireUser, (req, res) => {
+// Ohne Verbindung geöffnet: das Gerät meldet den Tag nach, sobald es wieder online ist
+api.post('/copies/:id/kopf', auth.requireUser, async (req, res) => {
   const { copy, role } = copyOr404(req, res);
   if (!copy) return;
+  if (role !== 'student') return bad(res, 403, 'Nur der Schüler.');
+  if (!copy.kopf_json) await kopf.opened(copy, String(req.body?.datum || ''));
+  res.json({ ok: true });
+});
+
+api.get('/copies/:id', auth.requireUser, async (req, res) => {
+  const { copy, role } = copyOr404(req, res);
+  if (!copy) return;
+  // Name, Datum und Klasse beim ersten Öffnen. Nur die Blattansicht schickt diese Kennung, das Vorab-Laden nicht.
+  if (role === 'student' && !copy.kopf_json && req.get('x-heft-oeffnen')) await kopf.opened(copy, req.get('x-heft-oeffnen'));
+  const head = await kopf.view(copy.id, role === 'student');
   const sheet = db.prepare('SELECT * FROM sheets WHERE id = ?').get(copy.sheet_id);
   const version = copy.version_id ? db.prepare('SELECT * FROM versions WHERE id = ?').get(copy.version_id) : null;
   const student = db.prepare('SELECT display_name FROM users WHERE id = ?').get(copy.student_id);
@@ -749,6 +762,7 @@ api.get('/copies/:id', auth.requireUser, (req, res) => {
     sheet: { id: sheet.id, title: sheet.title, kind: sheet.kind, template: sheet.template },
     studentName: student.display_name,
     pages,
+    kopf: head,
     pdfUrl: sheet.kind === 'pdf' && version && version.pdf_file ? `/api/versions/${version.id}/file.pdf` : null,
     layers: { student: studentLayer, teacher: readLayer(copy.id, 'teacher') },
     // Lösungen sehen Schüler erst nach der Abgabe

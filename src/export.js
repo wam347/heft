@@ -203,6 +203,7 @@ async function appendCopy(out, copyId, fonts) {
   }
 
   const imgs = await embedImages(out, student, teacher);
+  const head = (await require('./kopf').view(copyId)).items;
   const firstPage = out.getPageCount();
   sizes.forEach((size, i) => {
     const sp = student.pages?.[i];
@@ -219,6 +220,7 @@ async function appendCopy(out, copyId, fonts) {
         color: rgb(0.75, 0.78, 0.84),
       });
     }
+    for (const t of head) if (t.page === i) page.drawText(t.t, { x: t.x, y: size.h - t.y, size: t.s, font: fonts.regular, color: hexToRgb('1f5fd1') });
     drawLayer(page, sp, size.h, fonts.regular, imgs);
     drawFields(page, i, fields, student.answers || {}, results, size.h, fonts.regular);
     drawLayer(page, tp, size.h, fonts.regular, imgs);

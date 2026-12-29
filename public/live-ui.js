@@ -65,10 +65,10 @@ export async function viewLive(sheetId, { api, h, toast, crumbs, $app }) {
   async function tile(st) {
     const page = pageMode === 'aktuell' ? st.page : Number(pageMode);
     let c = cache.get(st.copyId);
-    if (!c || c.rev !== st.rev) {
+    if (!c || c.rev !== st.rev || c.kopf !== st.kopf) {
       try {
         const d = await api(`/copies/${st.copyId}`);
-        c = { rev: st.rev, data: d };
+        c = { rev: st.rev, kopf: st.kopf, data: d };
         cache.set(st.copyId, c);
       } catch {
         c = c || { rev: -1, data: null };
@@ -88,6 +88,12 @@ export async function viewLive(sheetId, { api, h, toast, crumbs, $app }) {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(im.canvas, 0, 0);
         ctx.scale(2, 2);
+        for (const t of c.data?.kopf?.items || []) {
+          if (t.page !== page) continue;
+          ctx.fillStyle = '#1f5fd1';
+          ctx.font = `${t.s * SCALE}px sans-serif`;
+          ctx.fillText(t.t, t.x * SCALE, t.y * SCALE);
+        }
         drawInk(ctx, c.data?.layers?.student?.data, page, SCALE);
         drawInk(ctx, c.data?.layers?.teacher?.data, page, SCALE);
         // Antworten der Selbstkontrolle

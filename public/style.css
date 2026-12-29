@@ -269,6 +269,9 @@ h3.row { display: flex; align-items: center; gap: .5rem; }
 h3.row button { font-size: .85rem; padding: .25rem .6rem; }
 
 /* Bilder auf den Seiten (unter der Schrift, damit man darauf schreiben kann) */
+/* Name, Datum, Klasse im Blattkopf */
+.page-wrap .kopf { position: absolute; inset: 0; pointer-events: none; }
+.page-wrap .kopf span { position: absolute; white-space: pre; line-height: 1; color: #1f5fd1; font-family: Calibri, Carlito, Arial, sans-serif; }
 .page-wrap .imgs { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .page-wrap .imgs img { position: absolute; display: block; user-select: none; -webkit-user-drag: none; box-shadow: 0 0 0 1px rgba(0,0,0,.08); }
 
