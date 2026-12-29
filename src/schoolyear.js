@@ -85,6 +85,7 @@ function register(api) {
         }
       }
     })();
+    require('./loeschen').verlassenPruefen();
     // Material der neuen Klasse holen
     if (newId) require('./sync').syncAll().catch(() => {});
     res.json({ ok: true, archivedAs, newClassId: newId });
@@ -94,6 +95,7 @@ function register(api) {
     const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(Number(req.params.id));
     if (!cls || !auth.leadsClass(req.user, cls.id) || !cls.archived) return bad(res, 404, 'Klasse nicht gefunden.');
     db.prepare('UPDATE classes SET archived = 0, archived_at = NULL WHERE id = ?').run(cls.id);
+    require('./loeschen').verlassenPruefen();
     res.json({ ok: true });
   });
 

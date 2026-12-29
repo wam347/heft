@@ -101,6 +101,25 @@ Hinter einem Reverse Proxy (z. B. Nginx Proxy Manager) muss die erlaubte Upload-
 (`gunzip -c heft-2026-12-24.sqlite.gz > heft.sqlite`, dabei `heft.sqlite-wal` und `heft.sqlite-shm` löschen) und den Inhalt
 von `dateien/` nach `/data` kopieren. Stack starten.
 
+## Löschen und Löschfrist
+
+Karte **🗑 Konten und Klassen löschen** (Startseite und *Konto*, nur Admin):
+
+- **Frist abgelaufen:** Konten, deren Besitzer die Schule vor mindestens zwei Jahren verlassen haben (`LOESCHFRIST_JAHRE`). Das Heft
+  löscht nie von selbst, der Admin bestätigt.
+- **Verlassen** heißt bei Schülern: in keiner laufenden Klasse mehr (Klasse archiviert, ausgetragen oder gelöscht) oder in LLDAP
+  gelöscht. Bei Lehrkräften: in LLDAP gelöscht (nur mit Prüfkonto, siehe [Anmeldung über LLDAP](#anmeldung-über-lldap)). Kommt
+  jemand zurück, endet die Frist. Abschlussklassen deshalb jedes Jahr im Schuljahreswechsel archivieren.
+- **Klasse oder Archiv** und **einzelnes Konto** gehen jederzeit, zur Bestätigung wird der Name eingetippt.
+- Gelöscht werden Blätter, Einträge, Punkte, eigene Seiten, Lernkarten, Vokabeln, Chat, Rückmeldungen, Bilder und Sprachnachrichten,
+  auch die Dateien im Sicherungsordner. Was mehreren gehört, bleibt ohne Namen: Gruppenseiten, Doku der Gruppe, Stapel und
+  Vokabelliste der Klasse.
+- **Sicherungen:** Ältere Datenbank-Sicherungen enthalten die Einträge noch rund sechs Monate, bis sie wegfallen. Beim Einspielen einer
+  alten Sicherung löscht das Heft die Konten wieder (Merkliste `geloescht.json`, ohne Namen). Nach einem Versehen lässt sich das auf
+  der Karte *Datensicherung* abwählen. Heruntergeladene Sicherungen und Kopien außer Haus muss der Admin selbst löschen.
+- Einzeln entfernte Bilder und Sprachnachrichten verschwinden als Datei nach 200 Tagen, wenn auch keine Sicherung sie mehr braucht.
+- Andere Web-Apps und LLDAP haben eigene Daten, dort getrennt löschen.
+
 ## Benachrichtigungen
 
 Schüler und Lehrkräfte schalten sie unter **Konto** (oder über den Hinweis auf der Startseite) je Gerät ein und wählen,
@@ -677,6 +696,9 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/auth.js` | Anmeldung, Sitzungen, Rechte |
 | `src/sync.js` | git-Abgleich, Umwandlung, Verteilung, Versionen |
 | `src/auftrag.js` | Aufträge: Ticketdatei, Anwesenheit, Gruppen, Phasen, Doku |
+| `src/loeschen.js` | Konten, Klassen und Archive löschen, Löschfrist, unbenutzte Dateien |
+| `src/lldap-abgleich.js` | In LLDAP gelöschte Konten abmelden |
+| `src/wetter.js` | Wetter für die Startseite über den Server |
 | `src/chat.js` | Gruppen-Chat der Aufträge: Rechte, Löschen, Löschfrist |
 | `src/export.js` | PDF-Export von Blatt und Heft |
 | `src/kopf.js` | Name, Datum, Klasse im Blattkopf: Lage im PDF, Eintrag beim ersten Öffnen |
@@ -696,7 +718,7 @@ dass Echtzeit-Sync und Offline-Modus später ohne Datenumbau dazukommen können.
 
 ## Vor dem echten Einsatz
 
-- Datenschutzbeauftragten und Schulleitung einbinden, Löschfrist festlegen
+- Datenschutzbeauftragten und Schulleitung einbinden, Löschfrist bestätigen lassen (voreingestellt zwei Jahre)
 - HTTPS über Reverse Proxy, `COOKIE_SECURE=true`
 - Sicherungsordner auf eine zweite Platte legen (`BACKUP_PATH`) und einmal die Wiederherstellung üben
 - Prüfkonto für LLDAP einrichten (siehe [Anmeldung über LLDAP](#anmeldung-über-lldap))

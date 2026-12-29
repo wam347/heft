@@ -207,7 +207,7 @@ function copyBack(src, dst) {
   let n = 0;
   fs.mkdirSync(dst, { recursive: true });
   for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
-    if (SKIP.has(ent.name) || ent.name.startsWith('heft.sqlite')) continue;
+    if (SKIP.has(ent.name) || ent.name.startsWith('heft.sqlite') || ent.name === 'geloescht.json') continue; // Merkliste: siehe loeschen.js
     const s = path.join(src, ent.name);
     const d = path.join(dst, ent.name);
     if (ent.isDirectory()) n += copyBack(s, d);
@@ -228,9 +228,10 @@ function restartSoon() {
   }, 800);
 }
 
-async function restoreFrom(file, filesDir) {
+async function restoreFrom(file, filesDir, zurueck) {
   const users = checkDb(file);
   await run('vor dem Einspielen'); // Sicherheitskopie des jetzigen Stands
+  require('./loeschen').vorEinspielen(file, filesDir, zurueck);
   const files = filesDir ? copyBack(filesDir, cfg.DATA_DIR) : 0;
   fs.copyFileSync(file, `${RESTORE_FILE}.part`);
   fs.renameSync(`${RESTORE_FILE}.part`, RESTORE_FILE);
@@ -294,7 +295,7 @@ function register(api, auth) {
           if (!fs.existsSync(dbFile)) throw new Error('In der Datei fehlt heft.sqlite.');
         } else dbFile = plain;
       } else dbFile = up;
-      const r = await restoreFrom(dbFile, filesDir);
+      const r = await restoreFrom(dbFile, filesDir, req.query.geloeschte === 'zurueck');
       res.json({ ok: true, ...r, restart: true });
       restartSoon();
     } catch (e) {
@@ -313,7 +314,7 @@ function register(api, auth) {
     try {
       const plain = path.join(tmp, 'heft.sqlite');
       await pipeline(fs.createReadStream(p), zlib.createGunzip(), fs.createWriteStream(plain));
-      const r = await restoreFrom(plain, path.join(DIR, 'dateien'));
+      const r = await restoreFrom(plain, path.join(DIR, 'dateien'), req.query.geloeschte === 'zurueck');
       res.json({ ok: true, ...r, restart: true });
       restartSoon();
     } catch (e) {

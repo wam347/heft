@@ -323,6 +323,7 @@ api.delete('/classes/:id/members/:userId', auth.requireTeacher, (req, res) => {
   const m = db.prepare('SELECT * FROM memberships WHERE class_id = ? AND user_id = ?').get(cls.id, Number(req.params.userId));
   if (m?.leader && !rollen.leadsDepartment(req.user, cls.id)) return bad(res, 403, 'Klassenleitungen legt die Fachbereichsleitung oder der Admin fest.');
   db.prepare('DELETE FROM memberships WHERE class_id = ? AND user_id = ?').run(cls.id, Number(req.params.userId));
+  loeschung.verlassenPruefen({ sofort: true });
   res.json({ ok: true });
 });
 
@@ -1058,6 +1059,8 @@ require('./progress').register(api);
 require('./schoolyear').register(api);
 require('./push').register(api);
 require('./backup').register(api, auth);
+const loeschung = require('./loeschen');
+loeschung.register(api, auth);
 
 // Punkte einer Klasse als Excel (ein Reiter pro Lernfeld)
 api.get('/classes/:id/punkte.xlsx', auth.requireTeacher, async (req, res) => {
@@ -1106,6 +1109,7 @@ app.use((err, _req, res, _next) => {
   bad(res, 500, 'Interner Fehler: ' + err.message);
 });
 
+loeschung.start(); // vor allem anderen: aus einer Sicherung zurückgekommene, gelöschte Konten entfernen
 auth.ensureAdmin();
 staff.syncStaff();
 webapp.ensureDemoApp();

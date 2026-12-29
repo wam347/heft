@@ -5,6 +5,7 @@ import * as pushc from './push.js';
 import { decksView, viewCards, editDeck } from './cards-ui.js';
 import { vocabView, stopVocab } from './vocab-ui.js';
 import { viewLive } from './live-ui.js';
+import { deleteCard } from './loeschen-ui.js';
 import { weatherBox, webSearch } from './weather.js';
 import { themenView } from './themen-ui.js';
 import { teachersCard, staffRoles } from './rollen-ui.js';
@@ -923,7 +924,7 @@ async function viewHome() {
     );
     out.push(f);
   }
-  if (me.role === 'admin') out.push(await adminTeachers(), await adminWebapps(), backupCard());
+  if (me.role === 'admin') out.push(await adminTeachers(), await adminWebapps(), backupCard(), deleteCard({ h, api, toast }));
   $app.replaceChildren(...out);
 }
 
@@ -1892,7 +1893,7 @@ async function viewSettings() {
     me.role !== 'student' ? h('section', { class: 'card', style: 'max-width:420px' }, h('h2', { style: 'margin-top:0;font-size:1.1rem' }, '📅 Schuljahreswechsel'),
       h('p', { class: 'small muted' }, 'Klassen hochstufen (z. B. IT10A → IT11A), alte Lernportfolios archivieren, alle Lernportfolios einer Klasse als ZIP.'),
       h('a', { class: 'btn', href: '#/schuljahr' }, 'Zum Schuljahreswechsel')) : '',
-    me.role === 'admin' ? backupCard() : ''));
+    me.role === 'admin' ? backupCard() : '', me.role === 'admin' ? deleteCard({ h, api, toast }) : ''));
 }
 
 // Benachrichtigungen (je Gerät einschalten, Arten für das ganze Konto)
@@ -1935,6 +1936,8 @@ function backupCard() {
   const body = h('div', {}, h('p', { class: 'muted small' }, '…'));
   card.append(body);
   const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+  const back = h('input', { type: 'checkbox' }); // versehentlich gelöschte Konten wiederholen
+  const url = (p) => `${p}${back.checked ? '?geloeschte=zurueck' : ''}`;
   const load = async () => {
     let st;
     try { st = await api('/backup'); } catch (x) { body.replaceChildren(h('p', { class: 'error' }, x.message)); return; }
@@ -1950,7 +1953,7 @@ function backupCard() {
           h('input', { type: 'file', accept: '.gz,.tgz,.sqlite', hidden: '', onchange: (e) => {
             const file = e.target.files[0];
             e.target.value = '';
-            if (file) restore(file.name, () => fetch('/api/backup/einspielen', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file, credentials: 'same-origin' }));
+            if (file) restore(file.name, () => fetch(url('/api/backup/einspielen'), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file, credentials: 'same-origin' }));
           } })),
         h('button', { disabled: st.running, onclick: async (e) => {
           e.target.disabled = true;
@@ -1963,12 +1966,13 @@ function backupCard() {
       st.list.length ? h('ul', { class: 'rows' }, st.list.map((f) => h('li', {},
         h('div', { class: 'main' }, f.file, h('div', { class: 'meta' }, size(f.bytes))),
         h('a', { class: 'btn', href: `/api/backup/download/${f.file}`, title: 'Herunterladen' }, '⤓'),
-        h('button', { title: 'Diesen Stand zurückholen', onclick: () => restore(f.file, () => fetch(`/api/backup/einspielen/${f.file}`, { method: 'POST', credentials: 'same-origin' })) }, '↺ Einspielen')))) : h('p', { class: 'muted small' }, 'Noch keine.'),
+        h('button', { title: 'Diesen Stand zurückholen', onclick: () => restore(f.file, () => fetch(url(`/api/backup/einspielen/${f.file}`), { method: 'POST', credentials: 'same-origin' })) }, '↺ Einspielen')))) : h('p', { class: 'muted small' }, 'Noch keine.'),
+      h('label', { class: 'chk small' }, back, ' Beim Einspielen auch endgültig gelöschte Konten und Klassen zurückholen (nur nach einem Versehen; ihre Bilder und Sprachnachrichten sind nur in einer heruntergeladenen Sicherung noch dabei)'),
       h('p', { class: 'muted small' }, 'Beim Einspielen wird zuerst der jetzige Stand gesichert, dann startet der Server neu (ca. 10 Sekunden). Alle müssen sich danach ggf. neu anmelden.'));
   };
   // Einspielen: nachfragen, hochladen, auf den Neustart warten, Seite neu laden
   const restore = async (name, send) => {
-    if (!confirm(`Sicherung „${name}“ einspielen?\n\nDer jetzige Stand wird vorher gesichert und dann durch die Sicherung ersetzt. Der Server startet neu.`)) return;
+    if (!confirm(`Sicherung „${name}“ einspielen?\n\nDer jetzige Stand wird vorher gesichert und dann durch die Sicherung ersetzt. Der Server startet neu.${back.checked ? '\n\nAuch endgültig gelöschte Konten und Klassen aus dieser Sicherung kommen zurück.' : ''}`)) return;
     const box = h('div', { class: 'banner info' }, `Spiele „${name}“ ein …`);
     body.prepend(box);
     try {
