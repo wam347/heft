@@ -240,7 +240,10 @@ const login = async (u) => { const c = client(); assert.equal((await c('/login',
   step('Fach umbenennen und Hochstufen: Rollen bleiben');
 
   // ---------- Fachbereiche ----------
-  const f = (await admin('/fachbereiche', { name: 'Elektrotechnik' })).fachbereiche.find((x) => x.name === 'Elektrotechnik');
+  const f = (await admin('/fachbereiche', { name: 'Gastronomie' })).fachbereiche.find((x) => x.name === 'Gastronomie');
+  assert.deepEqual(over.fachbereiche.filter((x) => x.fest).map((x) => x.name), ['Bau- und Holztechnik', 'Berufsvorbereitung', 'Elektrotechnik', 'Fahrzeugtechnik', 'Informatik', 'Metalltechnik', 'Pflege']);
+  assert.equal((await admin(`/fachbereiche/${dep('Pflege')}`, null, 'DELETE')).code, 409);
+  assert.equal((await admin(`/fachbereiche/${dep('Pflege')}`, { name: 'Pflegeberufe' }, 'PUT')).code, 409);
   assert.equal((await admin('/fachbereiche', { name: 'elektrotechnik' })).code, 400);
   await admin(`/classes/${I}/fachbereich`, { fachbereich: f.id }, 'PUT');
   assert.equal((await admin(`/fachbereiche/${f.id}`, null, 'DELETE')).code, 409);
@@ -248,7 +251,7 @@ const login = async (u) => { const c = client(); assert.equal((await c('/login',
   assert.equal((await admin(`/fachbereiche/${f.id}`, null, 'DELETE')).code, 200);
   await admin(`/fachbereiche/${dep('Informatik')}`, { leitung: [] }, 'PUT');
   assert.deepEqual((await mario('/classes')).list, []);
-  step('Fachbereiche: anlegen, zuordnen, löschen, Leitung abgeben');
+  step('Fachbereiche: vorgegebene fest, weitere anlegen, zuordnen, löschen, Leitung abgeben');
   await stop();
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('Rollen-Tests bestanden.');

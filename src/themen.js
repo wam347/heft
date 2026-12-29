@@ -531,9 +531,12 @@ function waiting(cls, user) {
 
 // Welche Bereiche stehen in der Tabelle? Der Fachbereich der Klasse, die allgemeinbildenden Fächer und ihr eigener
 // Klassenordner. Ohne Fachbereich, oder wenn kein Ordner so heißt wie er: alles.
+// Vorgegebene Fachbereiche gelten auch, solange ihr Ordner noch leer ist (Pflege sieht dann nur Allgemeinbildendes).
 function shownDirs(cls, cat) {
   const dep = db.prepare('SELECT name FROM departments WHERE id = ?').get(cls.department_id ?? -1)?.name;
-  if (!dep || ![...cat.subjects.values()].some((s) => fachKey(s.dir) === fachKey(dep))) return () => true;
+  const inUse = (names) => [...cat.subjects.values()].some((s) => names.some((n) => fachKey(s.dir) === fachKey(n)));
+  const fixed = rollen.FACHBEREICHE;
+  if (!dep || !(inUse([dep]) || (fixed.includes(dep) && inUse(fixed)))) return () => true;
   const own = ownDirs(cls);
   return (dir) => fachKey(dir) === fachKey(dep) || isGeneral(dir) || own.includes(dir);
 }
