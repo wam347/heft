@@ -448,6 +448,7 @@ label.chk { display: inline-flex; align-items: center; gap: .35rem; font-size: .
 label.chk input { width: auto; margin: 0; }
 label.chk.wrap { white-space: normal; }
 label.chk.wrap input { flex: none; }
+.teilpanel { border: 1px solid var(--accent); border-radius: var(--radius); padding: .8rem 1rem; margin-bottom: 1rem; }
 .pushhint { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-top: .7rem; padding: .55rem .7rem; border-radius: 10px; background: var(--accent-soft); font-size: .9rem; }
 .pushhint > span { flex: 1 1 14rem; }
 .pushhint .x { border: 0; background: none; color: var(--jbs-dunkelgrau); min-width: 0; padding: 0 .3rem; }

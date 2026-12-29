@@ -200,6 +200,12 @@ function start() {
   setInterval(tag, 24 * 3600e3).unref();
 }
 
+// Einzeln aus einer Sicherung zurückgeholt (teilsicherung.js): nicht mehr als gelöscht führen
+function merklisteOhne(wieder) {
+  const weg = new Set(wieder.map(([art, id, angelegt]) => key({ art, id, angelegt })));
+  if (weg.size) schreiben(lesen().filter((e) => !weg.has(key(e))));
+}
+
 // ---------- Schnittstelle ----------
 function register(api, auth) {
   const bad = (res, code, msg) => res.status(code).json({ error: msg });
@@ -269,4 +275,4 @@ function register(api, auth) {
   });
 }
 
-module.exports = { register, start, verlassenPruefen, resteAufraeumen, vorEinspielen, LISTE };
+module.exports = { register, start, verlassenPruefen, resteAufraeumen, vorEinspielen, merklisteOhne, lesen, LISTE };

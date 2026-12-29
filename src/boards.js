@@ -362,4 +362,4 @@ function register(api) {
   });
 }
 
-module.exports = { register, access, layerOf, pagesOf };
+module.exports = { register, notify, access, layerOf, pagesOf };

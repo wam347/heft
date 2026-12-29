@@ -6,6 +6,7 @@ import { decksView, viewCards, editDeck } from './cards-ui.js';
 import { vocabView, stopVocab } from './vocab-ui.js';
 import { viewLive } from './live-ui.js';
 import { deleteCard } from './loeschen-ui.js';
+import { teilPanel } from './teil-ui.js';
 import { weatherBox, webSearch } from './weather.js';
 import { themenView } from './themen-ui.js';
 import { teachersCard, staffRoles } from './rollen-ui.js';
@@ -1934,7 +1935,18 @@ function pushCard() {
 function backupCard() {
   const card = h('section', { class: 'card' }, h('h2', { style: 'margin-top:0;font-size:1.1rem' }, '💾 Datensicherung ', h('span', { class: 'muted small' }, '– nur für Administratoren')));
   const body = h('div', {}, h('p', { class: 'muted small' }, '…'));
-  card.append(body);
+  const einzeln = h('div', {}); // geöffnete Sicherung: Konto oder Klasse auswählen
+  card.append(einzeln, body);
+  const auswahl = async (name, send) => {
+    einzeln.replaceChildren(h('div', { class: 'banner info' }, `Öffne „${name}“ …`));
+    card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    try {
+      const r = await send();
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `Fehler ${r.status}`);
+      einzeln.replaceChildren(teilPanel({ h, api, toast, sicherung: { ...j, name }, onDone: () => load(), onClose: () => einzeln.replaceChildren() }));
+    } catch (x) { einzeln.replaceChildren(h('div', { class: 'banner error' }, `Öffnen fehlgeschlagen: ${x.message}`)); }
+  };
   const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
   const back = h('input', { type: 'checkbox' }); // versehentlich gelöschte Konten wiederholen
   const url = (p) => `${p}${back.checked ? '?geloeschte=zurueck' : ''}`;
@@ -1949,11 +1961,17 @@ function backupCard() {
         : `✗ Letzte Sicherung fehlgeschlagen: ${l.error}`),
       h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.4rem' },
         h('a', { class: 'btn primary', href: '/api/backup/komplett.tar.gz', title: 'Datenbank und alle Dateien (PDFs, Bilder, Downloads, Sprachnachrichten) als eine Datei' }, '⬇ Sicherung des gesamten Lernportfolios'),
-        h('label', { class: 'btn', style: 'margin:0', title: 'Eine heruntergeladene Sicherung (.tar.gz) oder eine Datenbank-Sicherung (.sqlite.gz) zurückholen' }, '⬆ Sicherung einspielen …',
+        h('label', { class: 'btn', style: 'margin:0', title: 'Eine heruntergeladene Sicherung (.tar.gz) oder eine Datenbank-Sicherung (.sqlite.gz) zurückholen' }, '⬆ Alles einspielen …',
           h('input', { type: 'file', accept: '.gz,.tgz,.sqlite', hidden: '', onchange: (e) => {
             const file = e.target.files[0];
             e.target.value = '';
             if (file) restore(file.name, () => fetch(url('/api/backup/einspielen'), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file, credentials: 'same-origin' }));
+          } })),
+        h('label', { class: 'btn', style: 'margin:0', title: 'Nur ein Konto oder eine Klasse aus einer heruntergeladenen Sicherung zurückholen' }, '⬆ Konto oder Klasse einspielen …',
+          h('input', { type: 'file', accept: '.gz,.tgz,.sqlite', hidden: '', onchange: (e) => {
+            const file = e.target.files[0];
+            e.target.value = '';
+            if (file) auswahl(file.name, () => fetch('/api/backup/auswahl', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file, credentials: 'same-origin' }));
           } })),
         h('button', { disabled: st.running, onclick: async (e) => {
           e.target.disabled = true;
@@ -1968,9 +1986,10 @@ function backupCard() {
       st.list.length ? h('ul', { class: 'rows' }, st.list.map((f) => h('li', {},
         h('div', { class: 'main' }, f.file, h('div', { class: 'meta' }, size(f.bytes) + ({ 'von-hand': ' · von Hand', 'vor-einspielen': ' · vor dem Einspielen' }[f.art] || ''))),
         h('a', { class: 'btn', href: `/api/backup/download/${f.file}`, title: 'Herunterladen' }, '⤓'),
-        h('button', { title: 'Diesen Stand zurückholen', onclick: () => restore(f.file, () => fetch(url(`/api/backup/einspielen/${f.file}`), { method: 'POST', credentials: 'same-origin' })) }, '↺ Einspielen')))) : h('p', { class: 'muted small' }, 'Noch keine.'),
-      h('label', { class: 'chk small wrap' }, back, ' Beim Einspielen auch endgültig gelöschte Konten und Klassen zurückholen (nur nach einem Versehen; ihre Bilder und Sprachnachrichten sind nur in einer heruntergeladenen Sicherung noch dabei)'),
-      h('p', { class: 'muted small' }, 'Beim Einspielen wird zuerst der jetzige Stand gesichert, dann startet der Server neu (ca. 10 Sekunden). Alle müssen sich danach ggf. neu anmelden.'));
+        h('button', { title: 'Nur ein Konto oder eine Klasse zurückholen', onclick: () => auswahl(f.file, () => fetch(`/api/backup/auswahl/${f.file}`, { method: 'POST', credentials: 'same-origin' })) }, 'Einzeln …'),
+        h('button', { title: 'Diesen Stand für alle zurückholen', onclick: () => restore(f.file, () => fetch(url(`/api/backup/einspielen/${f.file}`), { method: 'POST', credentials: 'same-origin' })) }, '↺ Alles')))) : h('p', { class: 'muted small' }, 'Noch keine.'),
+      h('label', { class: 'chk small wrap' }, back, ' Bei „Alles“ auch endgültig gelöschte Konten und Klassen zurückholen (nur nach einem Versehen; ihre Bilder und Sprachnachrichten sind nur in einer heruntergeladenen Sicherung noch dabei)'),
+      h('p', { class: 'muted small' }, '„Alles“ ersetzt den Stand aller Klassen: Der jetzige Stand wird gesichert, dann startet der Server neu (ca. 10 Sekunden). Alle müssen sich danach ggf. neu anmelden. „Einzeln …“ holt nur ein Konto oder eine Klasse zurück, ohne Neustart.'));
   };
   // Einspielen: nachfragen, hochladen, auf den Neustart warten, Seite neu laden
   const restore = async (name, send) => {

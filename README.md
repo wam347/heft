@@ -89,11 +89,16 @@ Die Karte **💾 Datensicherung** steht für Admins auf der Startseite (unter Le
 
 - **⬇ Sicherung des gesamten Lernportfolios** – der jetzige Stand als eine Datei `lernportfolio-sicherung-JJJJ-MM-TT.tar.gz`
   (Datenbank + alle PDFs, Bilder, Downloads, Sprachnachrichten).
-- **⬆ Sicherung einspielen …** – so eine Datei (oder eine Datenbank-Sicherung `heft-….sqlite.gz`) hochladen. Vorher wird
+- **⬆ Alles einspielen …** – so eine Datei (oder eine Datenbank-Sicherung `heft-….sqlite.gz`) hochladen. Vorher wird
   der jetzige Stand automatisch gesichert („vor dem Einspielen“), dann startet der Server neu (Docker:
   `restart: unless-stopped`) und die Seite lädt nach ca. 10 Sekunden neu.
-- **Sicherung der Datenbank** – jede einzeln herunterladen (⤓) oder zurückholen (↺ Einspielen); die Dateien kommen dabei
+- **Sicherung der Datenbank** – jede einzeln herunterladen (⤓) oder zurückholen (↺ Alles); die Dateien kommen dabei
   aus dem Sicherungsordner.
+- **Einzeln …** (Liste) und **⬆ Konto oder Klasse einspielen …** (heruntergeladene Datei) – holt nur ein Konto oder eine
+  Klasse zurück, ohne Neustart. Was in der Sicherung bearbeitet ist, ersetzt den heutigen Stand; was dort leer war oder erst
+  später dazukam, bleibt. Alle anderen behalten ihren Stand. Gelöschte Konten und Klassen kommen so auch wieder. Bilder und
+  Sprachnachrichten endgültig gelöschter Konten stehen nur noch in einer heruntergeladenen Sicherung des gesamten Lernportfolios.
+  Vorher wird der jetzige Stand gesichert; klappt das nicht, ändert sich nichts. Technik: `src/teilsicherung.js`.
 
 Hinter einem Reverse Proxy (z. B. Nginx Proxy Manager) muss die erlaubte Upload-Größe für große Sicherungen reichen
 (`client_max_body_size`).
