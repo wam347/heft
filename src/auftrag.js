@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS pair_log (
 `);
 try { db.exec('ALTER TABLE users ADD COLUMN seen_day TEXT'); } catch {}
 
+const chat = require('./chat'); // braucht job_groups und job_members
+
 const PHASES = [
   { key: 'ticket', name: 'Ticket', min: 2 },
   { key: 'information', name: 'Information', min: 25 },
@@ -319,7 +321,7 @@ function brief(classId, user) {
   const teacher = !g && rollen.mayFolder(user, classId, job.folder);
   if (!g && !teacher) return null;
   const t = g && ticketOf(JSON.parse(job.def), g.ticket);
-  return { id: job.id, title: job.title, phase: job.phase, phaseName: PHASES[job.phase].name, teacher, groupId: g?.id || null, groupName: g?.name || null, von: t?.von || null };
+  return { id: job.id, title: job.title, phase: job.phase, phaseName: PHASES[job.phase].name, teacher, groupId: g?.id || null, groupName: g?.name || null, von: t?.von || null, chat: g && !g.makeup ? chat.unread(g.id, user.id) : 0 };
 }
 
 function lockReason(classId) {
@@ -380,7 +382,7 @@ function jobView(job) {
     const values = valuesOf(g.id);
     const fields = fieldsOf(def, t);
     return {
-      id: g.id, name: g.name, ticket: g.ticket, makeup: !!g.makeup, boardId: g.board_id, members: membersOf(g.id),
+      id: g.id, name: g.name, ticket: g.ticket, makeup: !!g.makeup, boardId: g.board_id, members: membersOf(g.id), chat: chat.count(g.id),
       progress: PHASES.map((_, p) => { const f = fields.filter((x) => x.phase === p); return { filled: f.filter((x) => values[x.key]).length, total: f.length }; }),
       fields: fields.map((f) => ({ ...f, value: values[f.key] || '' })),
     };
@@ -582,6 +584,7 @@ function register(api) {
     if (!job) return;
     groupChanged(job);
     db.transaction(() => {
+      chat.removeJob(job.id);
       db.prepare('DELETE FROM boards WHERE id IN (SELECT board_id FROM job_groups WHERE job_id = ?)').run(job.id);
       db.prepare('DELETE FROM jobs WHERE id = ?').run(job.id);
     })();
@@ -626,6 +629,7 @@ function register(api) {
     if (a.member && db.prepare('SELECT exam_sheet_id FROM classes WHERE id = ?').get(a.job.class_id)?.exam_sheet_id) { bad(res, 403, 'Während der Prüfung ist das übrige Lernportfolio gesperrt.'); return null; }
     return a;
   };
+  chat.register(api, auth, { access: groupOr404, writable, lockReason });
   const editable = (req, res) => {
     const a = groupOr404(req, res);
     if (!a) return null;

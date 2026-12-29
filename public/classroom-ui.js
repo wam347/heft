@@ -12,6 +12,11 @@ export function watchClassroom(ctx) {
     source.onmessage = (e) => {
       const msg = JSON.parse(e.data || '{}');
       if (msg.type === 'auftrag') return window.dispatchEvent(new CustomEvent('heft-auftrag', { detail: msg }));
+      if (msg.type === 'chat') {
+        const j = state.get(msg.classId)?.job;
+        if (msg.neu && j?.groupId === msg.groupId && msg.by !== ctx.me.id) { j.chat = (j.chat || 0) + 1; refreshPill(ctx); }
+        return window.dispatchEvent(new CustomEvent('heft-chat', { detail: msg }));
+      }
       if (msg.type !== 'class') return;
       const offset = msg.timer ? msg.timer.now - Date.now() : 0;
       state.set(msg.classId, { poll: msg.poll, timer: msg.timer, job: msg.job, offset });
@@ -30,6 +35,11 @@ export function stopClassroom() {
 }
 // Leiste „Auftrag öffnen“ nach einem Seitenwechsel neu zeichnen
 export const refreshPill = (ctx) => renderJobPill(ctx, [...state.values()].map((s) => s.job));
+
+// Chat gelesen: Zahl an der Leiste zurücksetzen
+export function chatRead(groupId) {
+  for (const s of state.values()) if (s.job?.groupId === groupId) s.job.chat = 0;
+}
 
 // Restzeit; bei Schülern mit Zeitzuschlag (extraMs) entsprechend länger
 const left = (t, offset = 0) => (t.pausedLeft != null ? t.pausedLeft + (t.extraMs || 0) : Math.max(0, t.endsAt + (t.extraMs || 0) - (Date.now() + offset)));

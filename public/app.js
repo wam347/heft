@@ -2025,7 +2025,7 @@ async function route() {
       return;
     }
     if (parts[0] === 'auftrag') {
-      cleanup = await viewJob(Number(parts[1]), { me, api, h, toast, crumbs, $app });
+      cleanup = await viewJob(Number(parts[1]), { me, api, h, toast, crumbs, $app, startOpen: parts[2] === 'chat' });
       return;
     }
     if (parts[0] === 'karten') return parts[2] === 'bearbeiten' ? await editDeck(parts[1], { api, h, toast, crumbs, $app }) : await viewCards(parts[1], { api, h, toast, crumbs, $app });

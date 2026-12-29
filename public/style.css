@@ -846,7 +846,29 @@ table.vocabtable td.act .mini { margin: 1px; }
   #job-pill { left: 1rem; bottom: 4rem; }
   #job-pill a { justify-content: center; }
 }
-@media print { #job-pill, .steps { display: none; } }
+@media print { #job-pill, .steps, .jchat { display: none; } }
+/* Gruppen-Chat */
+.cbadge { background: #fff; color: var(--jbs-rot); border-radius: 99px; padding: .05rem .5rem; font-size: .85rem; font-weight: 700; white-space: nowrap; }
+.cbadge.quiet { color: var(--accent); }
+.jchat .cbtn { position: fixed; right: 1rem; bottom: 1rem; z-index: 47; border-radius: 99px; padding: .6rem 1.1rem; box-shadow: 0 4px 14px rgba(0,0,0,.25); display: flex; gap: .5rem; align-items: center; }
+.cpanel { position: fixed; right: 1rem; bottom: 1rem; z-index: 47; width: 350px; height: min(600px, calc(100dvh - var(--topbar-h) - 2rem)); display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 24px rgba(0,0,0,.22); overflow: hidden; }
+.jchat [hidden] { display: none !important; }
+.cpanel > header { display: flex; justify-content: space-between; align-items: center; background: var(--jbs-blau); color: #fff; padding: .4rem .4rem .4rem .9rem; }
+.cpanel > header button { background: none; border: 0; color: #fff; min-width: 2.5rem; min-height: 2.5rem; justify-content: center; }
+.cinfo { margin: 0; padding: .5rem .9rem; font-size: .85rem; background: var(--accent-soft); }
+.cmsgs { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: .7rem .9rem; display: flex; flex-direction: column; gap: .5rem; }
+.cmsg { align-self: flex-start; max-width: 88%; background: #f1f3f6; border-radius: 10px; padding: .35rem .7rem .45rem; }
+.cmsg.mine { align-self: flex-end; background: var(--abgegeben); }
+.cmsg.gone .ctext { color: var(--quiet); font-style: italic; }
+.cmeta { display: flex; align-items: center; gap: .5rem; font-size: .8rem; color: var(--quiet); }
+.cmeta .cdel { margin-left: auto; border: 0; background: none; padding: .2rem .4rem; font-size: .85rem; opacity: .65; }
+.cmeta .cdel:hover, .cmeta .cdel:focus-visible { opacity: 1; }
+.ctext { white-space: pre-line; overflow-wrap: anywhere; line-height: 1.4; }
+.cform { display: flex; gap: .5rem; align-items: flex-end; padding: .6rem; border-top: 1px solid var(--line); margin: 0; }
+.cform textarea { flex: 1; min-width: 0; min-height: 2.6rem; font: inherit; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 6px; resize: none; line-height: 1.35; }
+.cclosed { margin: 0; padding: .7rem .9rem; border-top: 1px solid var(--line); }
+@media (min-width: 1000px) { body.chat-open .jobview { margin-right: max(370px, calc((100% - 900px) / 2)); } }
+@media (max-width: 560px) { .cpanel { left: .5rem; right: .5rem; bottom: .5rem; width: auto; height: min(560px, 75dvh); } }
 
 .jnow { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; background: var(--jbs-rot); color: #fff; border-radius: var(--radius); padding: .8rem 1.1rem; margin-bottom: 1rem; font-size: 1.05rem; }
 .jobcard .jold .title { padding-left: 1.6rem; }

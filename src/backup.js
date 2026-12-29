@@ -23,6 +23,12 @@ function log(...a) {
   console.log('[sicherung]', ...a);
 }
 
+// Datenbank kopieren, ohne die Gruppen-Chats (die werden nach 30 Tagen gelöscht, Sicherungen bleiben Monate)
+async function snapshot(file) {
+  await db.backup(file);
+  require('./chat').stripFile(file);
+}
+
 // Dateien spiegeln (nur neue oder geänderte)
 function mirror(src, dst, stats) {
   if (!fs.existsSync(src)) return;
@@ -91,7 +97,7 @@ async function run(reason = 'zeitgesteuert') {
       fs.mkdirSync(dbDir, { recursive: true });
       const day = dayStr(new Date());
       const tmp = path.join(dbDir, `.heft-${day}.sqlite`);
-      await db.backup(tmp); // konsistenter Schnappschuss, auch während das Heft läuft
+      await snapshot(tmp); // konsistenter Schnappschuss, auch während das Heft läuft
       const target = path.join(dbDir, `heft-${day}.sqlite.gz`);
       await pipeline(fs.createReadStream(tmp), zlib.createGzip({ level: 6 }), fs.createWriteStream(`${target}.part`));
       fs.renameSync(`${target}.part`, target);
@@ -239,7 +245,7 @@ function register(api, auth) {
   api.get('/backup/komplett.tar.gz', auth.requireAdmin, async (req, res) => {
     const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'heft-sicherung-'));
     try {
-      await db.backup(path.join(tmp, 'heft.sqlite'));
+      await snapshot(path.join(tmp, 'heft.sqlite'));
       const entries = fs.readdirSync(cfg.DATA_DIR).filter((n) => !SKIP.has(n) && !n.startsWith('heft.sqlite') && !n.startsWith('.'));
       res.set('Content-Type', 'application/gzip');
       res.set('Content-Disposition', `attachment; filename="lernportfolio-sicherung-${dayStr(new Date())}.tar.gz"`);
