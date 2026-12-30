@@ -58,7 +58,7 @@ db.addColumn('sheets', 'src', 'TEXT'); // Datei im Material (Pfad ab der oberste
 db.exec('CREATE INDEX IF NOT EXISTS sheets_src ON sheets (class_id, src)');
 
 // Hat jemand an der Kopie gearbeitet? (k = copies)
-const workedSql = (k) => `(${k}.status != 'offen' OR ${k}.score IS NOT NULL
+const workedSql = (k) => `(${k}.status != 'offen' OR ${k}.score IS NOT NULL OR ${k}.kompetenz != 0
   OR EXISTS (SELECT 1 FROM layers l WHERE l.copy_id = ${k}.id AND length(l.data) > 60)
   OR EXISTS (SELECT 1 FROM checks ch WHERE ch.copy_id = ${k}.id))`;
 // Zählt das Blatt (s) mit dieser Kopie (k) noch? Abgewählte Blätter nur, wenn daran gearbeitet wurde.
