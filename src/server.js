@@ -970,6 +970,7 @@ api.get('/copies/:id/export.pdf', auth.requireUser, async (req, res) => {
 });
 
 // ---------- Webapps (Admin) ----------
+require('./app-klassen').register(api);
 api.get('/webapps', auth.requireTeacher, (req, res) => {
   const apps = webapp.listApps();
   res.json(apps.map((a) => (req.user.role === 'admin' ? a : { ...a, secret: undefined })));
@@ -1142,6 +1143,7 @@ app.listen(cfg.PORT, () => {
   require('./push').schedule();
   require('./search').schedule();
   require('./lldap-abgleich').schedule();
+  require('./app-klassen').schedule();
 });
 
 module.exports = app;

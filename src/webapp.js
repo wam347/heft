@@ -97,6 +97,7 @@ function launchUrl(req, { meta, user, copyId, cls, role }) {
     name: firstName,
     role,
     cls: cls.name,
+    kid: require('./app-klassen').kennungFuer(role === 'student' ? user : {}, cls), // feste Kennung der Klasse, siehe app-klassen.js
     copy: copyId || null,
     ret: `${publicBase(req)}/api/webapp/result`,
     iat: now,

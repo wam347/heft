@@ -28,6 +28,7 @@ signiert mit dem Secret, und enthält:
 | `sub` | eindeutige Kennung des Benutzers, z. B. `u17` |
 | `name` | Vorname |
 | `cls` | Klasse, z. B. `TAI11` |
+| `kid` | feste Kennung der Klasse (nur bei übernommenen Klassen, siehe [Klassen übernehmen](#klassen-übernehmen)) |
 | `role` | `student` oder `teacher` (Vorschau, Ergebnisse zählen nicht) |
 | `copy` | Nummer des Blatts im Heft |
 | `ret` | Adresse für die Ergebnis-Meldung |
@@ -50,6 +51,28 @@ const user = heft.verifyToken(req.query.heft_token, process.env.HEFT_SECRET); //
 // … Spiel läuft, Token in der Sitzung merken …
 await heft.sendResult(token, { score: 7, maxScore: 10, done: true }, process.env.HEFT_SECRET);
 ```
+
+## Klassen übernehmen
+
+Der Admin kreuzt auf der Startseite unter *Webapps* die Klassen an, die in die Apps sollen. Das Heft schickt sie an jede
+registrierte App, danach bei jeder Änderung von selbst (Name, Schuljahr, Hochstufen, Archiv). Ist eine App nicht erreichbar,
+versucht es das Heft alle 10 Minuten wieder. Das Ergebnis je App steht in der Tabelle darunter.
+
+`POST <Adresse der App>/api/heft/klassen`, Header `X-Heft-Signature` wie beim Ergebnis (HMAC-SHA256 des Rohtexts mit dem Secret):
+
+```json
+{ "art": "klassen", "zeit": 1798700000,
+  "klassen": [{ "id": "9f2c…", "name": "TAI11", "jahr": "2026/2027", "archiv": false }] }
+```
+
+- Es gehen nur Kennung, Name, Schuljahr und Archiv an die App, keine Schülerdaten. `jahr` ist leer, wenn im Heft kein gültiges Schuljahr steht.
+- Die Liste enthält alle angekreuzten Klassen. Fehlt eine, wurde sie abgewählt: Die App löscht deshalb nichts.
+- `zeit` in Sekunden; die App lehnt Nachrichten ab, die älter als 10 Minuten sind.
+- Antwort: `{ "art": "klassen", "ok": true, "neu": [], "verbunden": [], "belegt": [] }`, bei Fehlern `{ "art": "klassen", "error": "…" }`.
+  Ohne `art` nimmt das Heft an, dass die App das noch nicht kann.
+- Klassenwechsel: Steht `kid` im Token, setzt die App den Schüler in diese Klasse. Das Heft schickt `kid` nur, wenn er genau in dieser einen laufenden Klasse ist.
+
+Fertige Umsetzung zum Kopieren: `heft-klassen.js` in `wam347/kundenprojekt` (ebenso in den anderen Apps).
 
 ## Worauf achten
 

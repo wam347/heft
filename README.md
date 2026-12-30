@@ -821,6 +821,7 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/kopf.js` | Name, Datum, Klasse im Blattkopf: Lage im PDF, Eintrag beim ersten Öffnen |
 | `src/pptx.js` | Lösungsfelder aus PowerPoint lesen, Auswertung |
 | `src/webapp.js` | Token und Ergebnis-Schnittstelle für eigene Webapps |
+| `src/app-klassen.js` | Angekreuzte Klassen an die Webapps schicken |
 | `integration/heft-connect.js` | Zum Kopieren in eigene Webapps |
 | `public/` | Oberfläche ohne Framework; `viewer.js` ist die Blattansicht mit PDF.js |
 
