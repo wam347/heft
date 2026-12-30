@@ -81,8 +81,13 @@ function publicBase(req) {
   return `${req.protocol}://${req.get('host')}`;
 }
 
+// "anmeldung: nein" in der .webapp-Datei: Die App kennt das Heft nicht. Sie wird ohne Registrierung und ohne Token geöffnet,
+// bekommt also keine Schülerdaten und meldet nichts zurück. Fertig meldet der Schüler selbst.
+const ohneAnmeldung = (meta) => String(meta?.anmeldung ?? '').trim().toLowerCase() === 'nein' || meta?.anmeldung === false;
+
 // Startadresse für eine Kopie (Schüler) bzw. eine Vorschau (Lehrkraft).
 function launchUrl(req, { meta, user, copyId, cls, role }) {
+  if (ohneAnmeldung(meta)) return { url: meta.url, app: { key: meta.app || null, name: meta.name || 'Webapp' } };
   const app = getApp(meta.app);
   if (!app) throw new Error(`Webapp "${meta.app}" ist nicht registriert.`);
   if (!String(meta.url).startsWith(app.base_url)) {
@@ -155,4 +160,4 @@ function acceptResult(rawBody, signature, { setStatus }) {
   return { code: 200, ok: true, stored: better || copy.score == null };
 }
 
-module.exports = { sign, verify, decode, listApps, getApp, createApp, newSecret, ensureDemoApp, launchUrl, acceptResult };
+module.exports = { sign, verify, decode, listApps, getApp, createApp, newSecret, ensureDemoApp, ohneAnmeldung, launchUrl, acceptResult };

@@ -24,7 +24,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Rollen | Admin, Fachbereichsleitung, Klassenleitung, Lehrkraft je Fach; auch mehrere Lehrkräfte in einem Fach |
 | Selbstkontrolle | Lösungen als rote Textfelder (#FF0000) oder Textfelder namens „Lösung …“ in PowerPoint werden zu Eingabefeldern; Schüler kontrollieren selbst, jeder Durchgang wird mit Punkten gespeichert, Lösung danach aufdeckbar, Punkte in der Statusmatrix |
 | Blattkopf | Name, Datum und Klasse stehen ab dem ersten Öffnen durch den Schüler im Kopf des Blatts |
-| Webapps | Eigene Apps als Seite im Notizbuch mit automatischer Anmeldung (signiertes Token); Ergebnisse kommen signiert zurück, das beste zählt – siehe [WEBAPPS.md](WEBAPPS.md) |
+| Webapps | Eigene Apps als Seite im Notizbuch mit automatischer Anmeldung (signiertes Token); Ergebnisse kommen signiert zurück, das beste zählt; Apps ohne Anmeldung gehen mit `anmeldung: nein` – siehe [WEBAPPS.md](WEBAPPS.md) |
 | Rückmeldung | Stempel („Super!“, „Bitte verbessern“ …), Kommentar und Sprachnachricht der Lehrkraft am Blatt; Schüler sehen sie oben am Blatt und als 💬 im Heft |
 | Fehlerübersicht | Je Blatt: welche Aufgaben oft falsch sind, mit den häufigsten falschen Antworten, ohne Namen |
 | Live-Quiz | Fragen aus Lernkarten und Wortspeichern am Beamer, Antworten auf dem eigenen Gerät; nichts wird gespeichert |
