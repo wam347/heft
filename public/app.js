@@ -1359,37 +1359,40 @@ async function toBoard(cls, it) {
 // ---------- Prüfungen ----------
 const EXAM_LABEL = { bereit: 'bereit', laeuft: 'läuft', eingesammelt: 'eingesammelt', freigegeben: 'freigegeben' };
 
-// Reiter „Prüfungen“ (Lehrkraft): Laufendes oben, alles andere im Ordnerbaum wie im Material-Repo
+// Reiter „Prüfungen“ (Lehrkraft): Laufendes oben, darunter je Fach eine aufklappbare Zeile mit allen Prüfungen
 function examsView(nb, refresh) {
   const cls = nb.class;
   const wrap = h('div');
-  const tree = { children: new Map(), lists: [], items: [] };
   const running = [];
+  const groups = new Map((cls.pruefungsFaecher || []).map((f) => [f.fach, []]));
+  // Ohne Fach (Ordner „Prüfungen“ der Klasse): nach Unterordner, bis die Leitung ein Fach wählt
+  const open = new Map();
+  const EXAM_DIR = /^(\d+[\s._-]*)?(prüfung|pruefung|prüfungen|pruefungen|klausur|klausuren|leistungsnachweis|leistungsnachweise)$/i;
   for (const sec of nb.sections.filter((x) => x.area === 'pruefung')) {
-    // Der Ordner „Prüfungen“ selbst fällt weg – so heißt ja schon der Reiter
-    const EXAM_DIR = /^(\d+[\s._-]*)?(prüfung|pruefung|prüfungen|pruefungen|klausur|klausuren|leistungsnachweis|leistungsnachweise)$/i;
     const names = (sec.title || '').split(' › ');
-    const path = (sec.folder || '').split('/').map((p, k) => ({ p, title: names[k] || p })).filter((x) => x.p && !EXAM_DIR.test(x.p.normalize('NFC').trim()));
-    running.push(...sec.items.filter((i) => i.examState === 'laeuft'));
-    const items = sec.items.filter((i) => i.examState !== 'laeuft');
-    if (!items.length) continue;
-    let node = tree;
-    path.forEach(({ p, title }, k) => {
-      if (!node.children.has(p)) node.children.set(p, { title, key: `pruefungen/${path.slice(0, k + 1).map((x) => x.p).join('/')}`, children: new Map(), lists: [], items: [] });
-      node = node.children.get(p);
-    });
-    node.lists.push(h('ul', { class: 'sheet-list' }, items.map((it) => examTeacherItem(it, cls, refresh))));
-    node.items.push(...items);
+    const sub = (sec.folder || '').split('/').map((p, k) => (p && !EXAM_DIR.test(p.normalize('NFC').trim()) ? names[k] || p : '')).filter(Boolean).join(' › ');
+    for (const it of sec.items) {
+      const [map, key] = it.fach ? [groups, it.fach] : [open, sub || 'Ohne Fach'];
+      if (it.examState === 'laeuft') running.push(it);
+      else (map.get(key) || map.set(key, []).get(key)).push(it);
+    }
   }
+  const order = (it) => { const l = examFields(cls, it); const i = l.findIndex((x) => x.folder === it.lernfeld); return i < 0 ? l.length : i; };
+  for (const list of groups.values()) list.sort((a, b) => order(a) - order(b));
   const info = (all) => {
     const todo = all.reduce((n, i) => n + (i.examState === 'eingesammelt' ? i.submitted : 0), 0);
     return { text: todo ? `${todo} zu korrigieren` : `${all.length} ${all.length === 1 ? 'Prüfung' : 'Prüfungen'}`, todo: !!todo };
   };
   if (running.length) wrap.append(h('div', { class: 'section' }, h('h3', {}, 'Läuft gerade'), h('ul', { class: 'sheet-list' }, running.map((it) => examTeacherItem(it, cls, refresh)))));
-  if (tree.children.size || tree.lists.length) wrap.append(h('div', { class: 'tree' }, tree.lists, underSubjects(h, cls, [...tree.children.values()], treeNames, (n) => renderFolder(n, cls.id, true, 0, info))));
-  if (!running.length && !tree.children.size && !tree.lists.length) wrap.append(h('p', { class: 'muted' }, 'Noch keine Prüfungen. Lege sie im Material-Repo in den Ordner „00_Prüfungen“ des Fachs. Schüler sehen sie erst, wenn du sie startest.'));
+  const folders = [...[...open].map((g) => ['ohne', ...g]), ...[...groups].map((g) => ['fach', ...g])].filter(([, , items]) => items.length);
+  if (folders.length) wrap.append(h('div', { class: 'tree' }, folders.map(([art, title, items]) =>
+    renderFolder({ title, key: `pruefungen/${art}/${title}`, children: new Map(), items, lists: [h('ul', { class: 'sheet-list' }, items.map((it) => examTeacherItem(it, cls, refresh)))] }, cls.id, true, 0, info))));
+  if (!running.length && !folders.length) wrap.append(h('p', { class: 'muted' }, 'Noch keine Prüfungen. Lege sie im Material-Repo in den Ordner „00_Prüfungen“ des Fachs. Schüler sehen sie erst, wenn du sie startest.'));
   return wrap;
 }
+
+// Lernfelder im Fach der Prüfung; allgemeinbildende Fächer haben keine
+const examFields = (cls, it) => (cls.pruefungsFaecher || []).find((f) => f.fach === it.fach)?.lernfelder || [];
 
 function examTeacherItem(it, cls, refresh) {
   const st = it.examState || 'bereit';
@@ -1419,8 +1422,23 @@ function examTeacherItem(it, cls, refresh) {
   }
   if (st !== 'bereit') buttons.push(h('a', { class: 'btn', href: `/api/exams/${it.id}/export.zip`, title: 'Alle Prüfungen als PDF (je Schüler und gesamt) in einer ZIP-Datei' }, '⤓ ZIP'));
   if (st === 'eingesammelt' || st === 'freigegeben') buttons.push(h('button', { class: 'danger', onclick: () => examSaveDelete(it, cls, refresh) }, '⤓ Als PDF sichern und löschen …'));
-  // Liegt die Prüfung in keinem Fach, sehen sie nur die Leitungen, bis hier eines gewählt ist
-  const fach = cls.leitung && cls.faecher?.length && !cls.archived ? h('select', { 'aria-label': `Fach der Prüfung ${it.title}`, title: 'Lehrkräfte dieses Fachs sehen und korrigieren die Prüfung', style: 'width:auto', onchange: async () => {
+  // Art (für alle) und Lernfeld (nur die des Fachs)
+  const choice = (name, key, options) => {
+    const sel = h('select', { 'aria-label': `${name} der Prüfung ${it.title}`, title: name, disabled: !!cls.archived, onchange: async () => {
+      try {
+        await api(`/exams/${it.id}/angaben`, { method: 'PUT', body: { [key]: sel.value } });
+        it[key] = sel.value;
+        sel.querySelector('option[value=""]')?.remove();
+        toast(`${name} gespeichert.`);
+      } catch (x) { sel.value = it[key] || ''; toast(x.message, true); }
+    } }, it[key] ? null : h('option', { value: '' }, `${name} wählen …`), options.map(([v, l]) => h('option', { value: v, selected: v === it[key] }, l)));
+    return sel;
+  };
+  const art = choice('Art', 'art', (cls.pruefungsArten || []).map((a) => [a, a]));
+  const fields = examFields(cls, it);
+  const lernfeld = fields.length ? choice('Lernfeld', 'lernfeld', fields.map((l) => [l.folder, l.title])) : null;
+  // Das Fach kommt aus dem Ordner. Nur wenn es dort keines gibt oder jemand es von Hand gewählt hat, steht es zur Wahl.
+  const fach = cls.leitung && cls.faecher?.length && !cls.archived && (!it.fach || it.fachVonHand) ? h('select', { 'aria-label': `Fach der Prüfung ${it.title}`, title: 'Lehrkräfte dieses Fachs sehen und korrigieren die Prüfung', onchange: async () => {
     try { await api(`/exams/${it.id}/fach`, { method: 'PUT', body: { fach: fach.value } }); toast('Fach gespeichert.'); } catch (x) { toast(x.message, true); }
     refresh();
   } }, h('option', { value: '' }, 'Fach wählen …'), cls.faecher.map((f) => h('option', { value: f, selected: f === it.fach }, f))) : null;
@@ -1429,7 +1447,7 @@ function examTeacherItem(it, cls, refresh) {
     h('div', { class: 'title' }, h('a', { href: `#/vorschau/${it.id}` }, it.title),
       it.fieldCount ? h('span', { class: 'badge points', style: 'margin-left:.5rem' }, `${it.fieldCount} Felder`) : null,
       h('div', { class: 'muted small' }, progress)),
-    fach,
+    h('span', { class: 'examsel' }, fach, art, lernfeld),
     h('span', { class: `badge exam-${st}` }, EXAM_LABEL[st]),
     it.examHidden ? h('span', { class: 'badge', title: 'Schüler sehen diese Prüfung nicht mehr' }, 'ausgeblendet') : null,
     h('span', { class: 'row', style: 'gap:.4rem' }, buttons),

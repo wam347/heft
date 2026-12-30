@@ -196,8 +196,16 @@ Lehrkräfte melden sich mit ihrem Konto aus der zentralen Benutzerverwaltung an 
 Prüfungen liegen im Material-Repo in einem Ordner **`Prüfungen`** (auch `Pruefungen`, `Klausuren`, `Leistungsnachweise`,
 gern mit Nummer davor, z. B. `TAI11/90_Prüfungen/01_Kurzarbeit Dateisysteme.pptx`). Schüler sehen sie nicht, bis du sie startest.
 
-Lehrkräfte finden sie im eigenen Reiter **Prüfungen**: Laufendes steht oben, der Rest im zugeklappten Ordnerbaum wie im
-Material-Repo. Unterordner wie `Prüfungen/LF2 Betriebssysteme/…` werden zu Lernfeldern im Baum; der Ordner „Prüfungen“ selbst wird nicht gezeigt.
+Lehrkräfte finden sie im eigenen Reiter **Prüfungen**: Laufendes steht oben, darunter gibt es je Fach eine zugeklappte Zeile
+mit allen Prüfungen des Fachs. An jeder Prüfung lässt sich wählen:
+
+- **Art:** Schulaufgabe, Kurzarbeit, Stegreifaufgabe, mündliche oder praktische Note. Steht die Art im Dateinamen, ist sie schon gewählt.
+- **Lernfeld:** nur die Lernfelder, die in dieser Klasse zum Fach gehören. Vorgabe ist das Lernfeld mit den meisten Themen aus
+  dem Fach. Allgemeinbildende Fächer (Deutsch, Mathematik …) haben kein Lernfeld.
+- **Fach:** nur bei Prüfungen aus dem Ordner „Prüfungen“ der Klasse, denn dort steht kein Fach. Bis die Leitung eines wählt, stehen
+  sie unter „Ohne Fach“ oder unter dem Namen ihres Unterordners.
+
+Art und Lernfeld ändert jede Lehrkraft, die die Prüfung sieht. Beides ordnet nur, Rechte und Punkte hängen nicht daran.
 
 1. **▶ Starten** (Reiter „Prüfungen“): Alle Schüler der Klasse bekommen die Prüfung.
    Solange sie läuft, sehen sie nur die Prüfung. Alle anderen Blätter, eigene Seiten, Teilen und

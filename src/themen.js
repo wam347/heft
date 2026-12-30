@@ -271,8 +271,10 @@ function ensureColumns(cls, folders) {
     // Gleiche Lernfeld-Nummer (Standardspalte oder umbenannter Ordner): dieselbe Spalte
     const lf = lfNumber(folder);
     const same = lf && cols.find((c) => lfNumber(c.folder) === lf && !present.has(nfc(c.folder)));
-    if (same) db.prepare('UPDATE topic_columns SET folder = ?, custom = 0 WHERE id = ?').run(folder, same.id);
-    else addColumn(cls.id, { title: displayTitle(folder), folder });
+    if (same) {
+      db.prepare('UPDATE topic_columns SET folder = ?, custom = 0 WHERE id = ?').run(folder, same.id);
+      rollen.renameLernfeld(cls.id, same.folder, folder);
+    } else addColumn(cls.id, { title: displayTitle(folder), folder });
   }
 }
 // Allgemeinbildende Fächer: Bereich im Material, der für alle Klassen gilt
@@ -789,6 +791,7 @@ function register(api) {
       // Spalten aus dem Material behalten ihren Ordner, sonst stimmt er nicht mehr mit dem Repo überein
       db.prepare('UPDATE topic_columns SET title = ?, fach = ?, folder = ? WHERE id = ?').run(v.title, v.fach, col.custom ? v.folder : col.folder, col.id);
       rollen.renameFach(cls.id, col.fach || col.title, v.fach || v.title);
+      if (col.custom) rollen.renameLernfeld(cls.id, col.folder, v.folder);
       if (v.title !== col.title || (col.custom && v.folder !== col.folder)) require('./sync').syncAgain().catch(() => {});
       res.json({ ok: true });
     } catch (e) {
