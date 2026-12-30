@@ -1021,7 +1021,40 @@ async function adminWebapps() {
   return h('div', { class: 'card' },
     h('h2', { style: 'margin-top:0' }, 'Webapps (Administration)'),
     h('p', { class: 'muted small' }, 'Jede eigene Webapp bekommt eine Kennung und ein Secret. Mit dem Secret prüft die App das Anmelde-Token und signiert ihr Ergebnis. Anleitung: WEBAPPS.md im Repo.'),
-    box, h('div', { style: 'margin-top:1rem' }, f));
+    box, h('div', { style: 'margin-top:1rem' }, f), await appKlassen());
+}
+
+// Klassen ankreuzen, die das Heft in den Apps anlegt (src/app-klassen.js)
+async function appKlassen() {
+  const box = h('div');
+  const render = (d) => {
+    const haken = d.klassen.map((k) => h('label', { style: 'display:inline-flex;align-items:center;gap:.4rem;margin:0 1rem .4rem 0' },
+      h('input', { type: 'checkbox', value: k.id, checked: k.an }), `${k.name}${k.schoolYear && !k.archived ? ` (${k.schoolYear})` : ''}`));
+    const knopf = h('button', { class: 'primary', onclick: async () => {
+      knopf.disabled = true;
+      try {
+        const ids = haken.map((l) => l.querySelector('input')).filter((i) => i.checked).map((i) => Number(i.value));
+        render(await api('/webapps/klassen', { method: 'PUT', body: { ids } }));
+        toast('Gespeichert. Wie es in den Apps aussieht, steht unten.');
+      } catch (x) {
+        toast(x.message, true);
+        knopf.disabled = false;
+      }
+    } }, 'Speichern und senden');
+    box.replaceChildren(
+      d.klassen.length ? h('div', {}, haken) : h('p', { class: 'muted' }, 'Noch keine Klasse angelegt.'),
+      knopf,
+      d.apps.some((a) => a.stand) ? h('table', { class: 'list', style: 'margin-top:.8rem' },
+        h('tr', {}, h('th', {}, 'App'), h('th', {}, 'Letzte Übertragung'), h('th', {}, 'Ergebnis')),
+        d.apps.map((a) => h('tr', {}, h('td', {}, a.name),
+          h('td', { class: 'small' }, a.stand ? new Date(a.stand.zeit).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '–'),
+          h('td', { class: 'small' }, a.stand ? `${a.stand.ok ? '✓' : '⚠'} ${a.stand.text}` : '–')))) : '');
+  };
+  render(await api('/webapps/klassen'));
+  return h('div', {},
+    h('h3', {}, 'Klassen in die Apps übernehmen'),
+    h('p', { class: 'muted small' }, 'Angekreuzte Klassen legt das Heft in den Apps an und hält Name, Schuljahr und Archiv aktuell. Übertragen werden keine Schülerdaten. Abwählen löscht in den Apps nichts. Die LLDAP-Gruppe der Schüler muss so heißen wie die Klasse.'),
+    box);
 }
 
 function credTable(rows) {

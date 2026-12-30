@@ -219,6 +219,9 @@ addColumn('classes', 'sharing_locked', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('classes', 'archived', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('classes', 'archived_at', 'TEXT');
 addColumn('classes', 'archived_name', 'TEXT');
+// Klasse in den Webapps anlegen (app-klassen.js); app_id = feste, zufällige Kennung, auch nach einer Neuinstallation eindeutig
+addColumn('classes', 'in_apps', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('classes', 'app_id', 'TEXT');
 // Ausbildungsberuf (Deckblatt des Heft-PDFs)
 addColumn('classes', 'beruf', 'TEXT');
 

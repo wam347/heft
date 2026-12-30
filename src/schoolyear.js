@@ -72,7 +72,7 @@ function register(api) {
     db.transaction(() => {
       archivedAs = archive(cls);
       if (!onlyArchive) {
-        newId = db.prepare('INSERT INTO classes (name, school_year, beruf, department_id) VALUES (?, ?, ?, ?)').run(newName, year || nextYear(cls.school_year), cls.beruf || null, cls.department_id).lastInsertRowid;
+        newId = db.prepare('INSERT INTO classes (name, school_year, beruf, department_id, in_apps) VALUES (?, ?, ?, ?, ?)').run(newName, year || nextYear(cls.school_year), cls.beruf || null, cls.department_id, cls.in_apps).lastInsertRowid;
         db.prepare('INSERT INTO memberships (user_id, class_id, role, leader) SELECT user_id, ?, role, leader FROM memberships WHERE class_id = ?').run(newId, cls.id);
         db.prepare('INSERT INTO teacher_subjects (user_id, class_id, fach) SELECT user_id, ?, fach FROM teacher_subjects WHERE class_id = ?').run(newId, cls.id);
         db.prepare('INSERT INTO time_extra (class_id, user_id, percent, minutes) SELECT ?, user_id, percent, minutes FROM time_extra WHERE class_id = ?').run(newId, cls.id);
