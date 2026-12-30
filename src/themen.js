@@ -2,6 +2,7 @@
 //
 // Thema   = Ordner <Klasse>/<Lernfeld>/<Thema> im Material, egal aus welchem Klassenordner. Blätter direkt im
 //           Lernfeld-Ordner bilden ein Thema „Ohne Kapitel“ (src endet auf „/.“).
+//           Liegt im Fach ein Lernfeld-Ordner (Computersysteme/LF4 …/2000 Digitaltechnik), sind die Ordner darin die Themen.
 // Spalte  = Fach oder Lernfeld der Klasse; „folder“ ist der oberste Ordner im Lernportfolio der Klasse.
 // Kreuz   = topic_picks: src (Thema oder einzelnes Blatt) → Spalte; NULL = ausdrücklich weggelassen.
 //           Ein Eintrag beim Blatt geht vor dem Eintrag beim Thema.
@@ -73,6 +74,30 @@ const bad = (res, code, msg) => res.status(code).json({ error: msg });
 const inUse = (cls) => !!cls && !staff.isStaffName(cls.name) && !cls.archived;
 
 // ---------- Themen im Material ----------
+// Ordner mit eigener Nummer: das Thema und die Ordner darin (2.6 Linux und Windows › 2.6.1 Linux), von außen nach innen.
+// basis: Anfang der Blattnummern im Ordner. Meist die Nummer des Ordners; in „2000 Digitaltechnik“ heißen die Blätter 4.2.x, dort 4.2.
+function foldersIn(topic) {
+  if (!topic.name) return [];
+  const paths = new Map();
+  for (const f of topic.files) {
+    const parts = f.rest.split('/');
+    const end = parts.findIndex((p) => isTeacherPart(p) || isExamFolder(p));
+    for (let n = 1; n <= (end < 0 ? parts.length : end); n++) paths.set(parts.slice(0, n).join('/'), parts[n - 1]);
+  }
+  return [...paths].sort(([a], [b]) => a.split('/').length - b.split('/').length || collator.compare(a, b)).map(([rel, name]) => {
+    const no = verweis.numberOf(name);
+    const kids = topic.files.filter((f) => f.sheet && f.number && inside(f.rest, rel)).map((f) => f.number);
+    let basis = no;
+    if (kids.length && !kids.some((k) => derive(k, no, 'x'))) {
+      const same = kids.map((k) => k.split('.').slice(0, -1)).reduce((a, b) => a.slice(0, a.findIndex((x, i) => x !== b[i]) < 0 ? a.length : a.findIndex((x, i) => x !== b[i])));
+      if (same.length > 1) basis = same.join('.');
+    }
+    return { src: nfc(topic.src + rel.slice(topic.name.length)), rel, name, no, basis };
+  });
+}
+const inside = (rest, rel) => rest === rel || rest.startsWith(`${rel}/`);
+// 2.4.2 im Ordner 2.4, der hier 4.3 heißt → 4.3.2
+const derive = (no, basis, own) => (own && basis && no.startsWith(basis) && /^(\.|[a-z]?$)/.test(no.slice(basis.length)) ? own + no.slice(basis.length) : null);
 let cached = null;
 // { topics: Map(src → { src, dir, lf, name, files }), root: [Dateien außerhalb der Tabelle],
 //   exams: [Prüfungen eines Fachs, <Bereich>/<Fach>/00_Prüfungen/…], dirs: oberste Ordner mit Dateien,
@@ -93,6 +118,7 @@ function catalog(fresh = false) {
   const { wantFile, isSheetFile } = require('./sync');
   const subjects = new Map();
   const staffFiles = [];
+  const containers = new Set(); // Lernfeld-Ordner in einem Fach: nur eine Ebene über den Themen
   for (const d of all.filter((x) => !isStaff(x))) {
     for (const s of verweis.listDir(path.join(cfg.MATERIAL_DIR, d.name)))
       if (s.isDirectory() && !s.name.startsWith('_') && !isTeacherPart(s.name) && !isExamFolder(s.name)) subjects.set(`${d.name}/${s.name}`, { dir: d.name, lf: s.name });
@@ -105,9 +131,14 @@ function catalog(fresh = false) {
         root.push(file);
         continue;
       }
-      const [lf, second] = parts;
+      const lf = parts[0];
+      const under = parts[1] && lfNumber(parts[1]) && !lfNumber(lf) ? parts[1] : '';
+      const depth = under ? 2 : 1;
+      const second = parts[depth];
+      const home = [d.name, lf, under].filter(Boolean).join('/');
+      if (under) containers.add(nfc(home));
       if (second && isExamFolder(second)) {
-        exams.push({ ...file, group: `${d.name}/${lf}`, rest: nfc(parts.slice(1).join('/')) });
+        exams.push({ ...file, group: `${d.name}/${lf}`, rest: nfc(parts.slice(depth).join('/')) });
         continue;
       }
       if (second && verweis.isStaffDir(second)) {
@@ -115,20 +146,23 @@ function catalog(fresh = false) {
         continue;
       }
       const loose = !second || isTeacherPart(second);
-      const src = nfc(`${d.name}/${lf}/${loose ? '.' : second}`);
-      if (!topics.has(src)) topics.set(src, { src, dir: d.name, lf, name: loose ? '' : second, files: [] });
-      file.rest = parts.slice(1).join('/');
+      const src = nfc(`${home}/${loose ? '.' : second}`);
+      if (!topics.has(src)) topics.set(src, { src, dir: d.name, lf, under, name: loose ? '' : second, files: [] });
+      file.rest = parts.slice(depth).join('/');
       file.topic = src;
       file.exam = isExamFolder(f.folder);
       file.sheet = !file.exam && !f.folder.split('/').some(isTeacherPart) && isSheetFile(f.file);
       file.number = verweis.numberOf(f.file);
+      // „Testboy-2200.pdf“: Gerätename, keine Kapitelnummer
+      if (file.sheet && /^\p{L}+[\s_-]+\d+(?![\d.])/u.test(nfc(f.file).replace(/\.[^.]+$/, ''))) file.number = null;
       topics.get(src).files.push(file);
     }
   }
+  for (const t of topics.values()) t.folders = foldersIn(t);
   const sources = new Set([...root, ...exams, ...staffFiles, ...[...topics.values()].flatMap((t) => t.files)].map((f) => f.src));
   // Blätter der Lehrerklasse: nicht in der Tabelle, können aber auch umziehen
   for (const d of all.filter(isStaff)) for (const f of verweis.ownFiles(cfg.MATERIAL_DIR, d.name, wantFile)) sources.add(nfc([d.name, f.folder, f.file].filter(Boolean).join('/')));
-  cached = { topics, root, exams, sources, subjects, dirs: used };
+  cached = { topics, containers, root, exams, sources, subjects, dirs: used };
   return cached;
 }
 
@@ -172,29 +206,34 @@ function resolveTopic(topic, picks) {
 const NUMBER_OK = /^\d{1,3}(\.\d{1,3})+[a-z]?$/;
 const numbersOf = (classId) => new Map(db.prepare('SELECT src, number FROM topic_numbers WHERE class_id = ?').all(classId).map((r) => [r.src, r.number]));
 function labeler(topic, numbers) {
-  const base = numbers.get(topic.src) || null;
-  const from = verweis.numberOf(topic.name);
   const byNumber = new Map();
   for (const f of topic.files) if (f.sheet && f.number && numbers.has(f.src) && !byNumber.has(f.number)) byNumber.set(f.number, numbers.get(f.src));
-  const viaTopic = (no) => (base && from && no.startsWith(from) && /^(\.|[a-z]?$)/.test(no.slice(from.length)) ? base + no.slice(from.length) : null);
-  const at = (own) => (no) => own || byNumber.get(no) || viaTopic(no);
+  // Der innerste Ordner mit eigener Nummer zählt
+  const via = (chain) => (no) => chain.reduceRight((hit, d) => hit || derive(no, d.basis, numbers.get(d.src)), null);
   return (f) => {
     const own = (f.sheet && numbers.get(f.src)) || null;
-    const parts = f.rest.split('/');
+    const chain = topic.folders.filter((d) => inside(f.rest, d.rel));
+    const at = (no) => own || byNumber.get(no) || via(chain)(no);
+    const folderName = (name, i) => {
+      const d = chain[i];
+      const no = d && numbers.get(d.src);
+      if (no) return d.no ? verweis.renumber(name, () => no) : `${no} ${name}`;
+      return verweis.renumber(name, via(chain.slice(0, i)));
+    };
     return {
-      file: own && !f.number ? `${own} ${f.file}` : verweis.renumber(f.file, at(own)),
-      folder: parts.map((p, i) => (!topic.name ? p : i === 0 && base && !from ? `${base} ${p}` : verweis.renumber(p, viaTopic))).join('/'),
-      renumber: (text) => verweis.renumber(text, at(own)),
+      file: own && !f.number ? `${own} ${f.file}` : verweis.renumber(f.file, at),
+      folder: f.rest.split('/').map((p, i) => (topic.name ? folderName(p, i) : p)).join('/'),
+      renumber: (text) => verweis.renumber(text, at),
     };
   };
 }
 // changes: { src: Nummer | null (wie im Material) }
 function withNumbers(cls, cat, changes) {
   const numbers = numbersOf(cls.id);
-  const files = new Set([...cat.topics.values()].flatMap((t) => t.files.filter((f) => f.sheet).map((f) => f.src)));
+  const all = new Set([...cat.topics.values()].flatMap((t) => [...t.folders, ...t.files.filter((f) => f.sheet)].map((x) => x.src)));
   for (const [raw, v] of Object.entries(changes && typeof changes === 'object' ? changes : {})) {
     const src = nfc(raw);
-    if (!files.has(src) && !cat.topics.get(src)?.name) throw new Error('Das Material hat sich geändert. Bitte die Seite neu laden.');
+    if (!all.has(src)) throw new Error('Das Material hat sich geändert. Bitte die Seite neu laden.');
     const no = String(v ?? '').replace(/\s+/g, '').toLowerCase();
     if (!no) numbers.delete(src);
     else if (NUMBER_OK.test(no)) numbers.set(src, no);
@@ -443,6 +482,22 @@ function moveFolder(classId, from, to) {
   }
 }
 
+// Früher war ein Lernfeld-Ordner im Fach (Computersysteme/LF4 …) selbst das Thema. Sein Kreuz gilt jetzt für die Themen darin.
+function splitContainers(cls, cat) {
+  for (const src of cat.containers) {
+    const pick = db.prepare('SELECT column_id FROM topic_picks WHERE class_id = ? AND src = ?').get(cls.id, src);
+    const known = db.prepare('SELECT 1 FROM topic_known WHERE class_id = ? AND src = ?').get(cls.id, src);
+    if (!pick && !known) continue;
+    for (const t of cat.topics.values()) {
+      if (!t.src.startsWith(`${src}/`)) continue;
+      if (pick) db.prepare('INSERT OR IGNORE INTO topic_picks (class_id, src, column_id) VALUES (?, ?, ?)').run(cls.id, t.src, pick.column_id);
+      if (known) db.prepare('INSERT OR IGNORE INTO topic_known (class_id, src) VALUES (?, ?)').run(cls.id, t.src);
+      if (t.name && !cls.archived) moveFolder(cls.id, `${t.under}/${t.name}`, t.name);
+    }
+    for (const table of ['topic_picks', 'topic_known', 'topic_numbers']) db.prepare(`DELETE FROM ${table} WHERE class_id = ? AND src = ?`).run(cls.id, src);
+  }
+}
+
 // „_Umzug.txt“ ganz oben im Material: je Zeile „alter Pfad -> neuer Pfad“ (Ordner oder Datei).
 // Die Datei bleibt liegen: Sie gilt auch für Klassen, die Kreuze aus dem Vorjahr übernehmen.
 function readMoves(log) {
@@ -467,6 +522,7 @@ function readMoves(log) {
 // Vor jedem Abgleich, auch für archivierte Klassen. Eine Quelle zieht nur um, wenn es sie am alten Ort nicht mehr
 // und am neuen Ort wirklich gibt. Mehrere Umzüge nacheinander: die Zeilen gelten von oben nach unten.
 function applyMoves(cat, log) {
+  for (const cls of db.prepare('SELECT * FROM classes').all()) db.transaction(() => splitContainers(cls, cat))();
   const moves = readMoves(log);
   if (!moves.length) return;
   const exists = (src) => cat.topics.has(src) || cat.sources.has(src);
@@ -483,7 +539,7 @@ function applyMoves(cat, log) {
           db.prepare(`UPDATE OR IGNORE ${table} SET src = ? WHERE class_id = ? AND src = ?`).run(to, cls.id, src);
           if (table !== 'sheets') db.prepare(`DELETE FROM ${table} WHERE class_id = ? AND src = ?`).run(cls.id, src);
         }
-        const [a, b] = [src, to].map((s) => s.split('/')[2]);
+        const [a, b] = [src, to].map((s) => s.split('/').pop());
         if (!cls.archived && cat.topics.has(to) && a !== '.' && b !== '.') moveFolder(cls.id, a, b);
         n++;
       }
@@ -500,15 +556,16 @@ function followRenames(cls, cat, log) {
   const fresh = [...cat.topics.values()].filter((t) => !known.has(t.src) && !picks.has(t.src) && t.name);
   const taken = new Set();
   for (const src of gone) {
-    const [dir, lf, name] = src.split('/');
+    const parts = src.split('/');
+    const [name, dir, group] = [parts.pop(), parts[0], parts.slice(1).join('/')];
     if (name === '.') continue;
     const no = verweis.numberOf(name);
-    const hits = fresh.filter((t) => !taken.has(t.src) && nfc(t.dir) === dir && (nfc(t.name) === name || (nfc(t.lf) === lf && no && verweis.numberOf(t.name) === no)));
+    const hits = fresh.filter((t) => !taken.has(t.src) && nfc(t.dir) === dir && (nfc(t.name) === name || (nfc([t.lf, t.under].filter(Boolean).join('/')) === group && no && verweis.numberOf(t.name) === no)));
     if (hits.length !== 1) continue;
     const to = hits[0].src;
     taken.add(to);
     moveSrc(cls.id, src, to);
-    moveFolder(cls.id, name, to.split('/')[2]);
+    moveFolder(cls.id, name, to.split('/').pop());
     log('info', `Themen für ${cls.name}: „${src}“ heißt jetzt „${to}“.`);
   }
 }
@@ -580,7 +637,7 @@ function diff(cls, cat, picks, numbers = numbersOf(cls.id)) {
   const taken = new Map();
   for (const t of cat.topics.values()) {
     const [vorher, jetzt] = [labeler(t, was), labeler(t, numbers)];
-    for (const [src, no, name, f] of [[t.src, verweis.numberOf(t.name), t.name], ...t.files.filter((f) => f.sheet).map((f) => [f.src, f.number, f.file.replace(/\.[^.]+$/, ''), f])])
+    for (const [src, no, name, f] of [...t.folders.map((d) => [d.src, d.no, d.name]), ...t.files.filter((f) => f.sheet).map((f) => [f.src, f.number, f.file.replace(/\.[^.]+$/, ''), f])])
       if (was.get(src) !== numbers.get(src)) out.push({ art: 'nummer', thema: clean(name), von: f ? verweis.numberOf(vorher(f).file) : was.get(src) || no, nach: numbers.get(src) || (f ? verweis.numberOf(jetzt(f).file) : no) });
     const no = t.name && (numbers.get(t.src) || verweis.numberOf(t.name));
     if (no && titles.has(picks.get(t.src))) (taken.get(`${picks.get(t.src)}|${no}`) || taken.set(`${picks.get(t.src)}|${no}`, []).get(`${picks.get(t.src)}|${no}`)).push(clean(t.name));
@@ -620,12 +677,15 @@ function foreignChange(cat, before, after, mine) {
   return false;
 }
 
-// Eine Nummer am Thema gilt für alle seine Blätter: Dann müssen auch alle angekreuzten zum eigenen Fach gehören
+// Eine Nummer am Thema oder Ordner gilt für alle seine Blätter: Dann müssen auch alle angekreuzten zum eigenen Fach gehören
 function foreignNumber(cat, picks, before, after, mine) {
   for (const t of cat.topics.values()) {
     const cols = resolveTopic(t, picks);
     const ok = (id) => id != null && mine.has(id);
-    if (before.get(t.src) !== after.get(t.src) && !([...cols.values()].some(ok) && [...cols.values()].every((id) => id == null || mine.has(id)))) return true;
+    for (const d of t.folders) {
+      const in$ = [...cols].filter(([f]) => inside(f.rest, d.rel)).map(([, id]) => id);
+      if (before.get(d.src) !== after.get(d.src) && !(in$.some(ok) && in$.every((id) => id == null || mine.has(id)))) return true;
+    }
     for (const f of t.files) if (f.sheet && before.get(f.src) !== after.get(f.src) && !ok(cols.get(f))) return true;
   }
   return false;
@@ -654,7 +714,10 @@ function shownDirs(cls, cat) {
 
 function view(cls, user) {
   const cat = catalog();
-  if (!cls.archived) db.transaction(() => ensureAll(cls, cat))();
+  db.transaction(() => {
+    splitContainers(cls, cat);
+    if (!cls.archived) ensureAll(cls, cat);
+  })();
   const { displayTitle, isDownload } = require('./sync');
   const picks = picksOf(cls.id);
   const own = groupsFor(user, cls, cat, picks);
@@ -675,15 +738,19 @@ function view(cls, user) {
     group1(t).topics.push({
       src: t.src,
       title: t.name ? displayTitle(t.name) : 'Ohne Kapitel',
-      sort: t.name,
+      sort: [t.under, t.name].filter(Boolean).join('/'),
+      unter: t.under ? displayTitle(t.under) : '',
+      benannt: !!t.name,
       neu: !!cls.themen && !known.has(t.src),
       pick: picks.get(t.src) ?? null,
       no: verweis.numberOf(t.name),
+      basis: t.folders[0]?.basis || null,
       nummer: numbers.get(t.src) || null,
+      ordner: t.folders.slice(1).filter((d) => t.files.some((f) => f.sheet && inside(f.rest, d.rel))).map((d) => ({ src: d.src, title: displayTitle(d.name), no: d.no, basis: d.basis, nummer: numbers.get(d.src) || null, in: t.folders.filter((x) => x !== d && inside(d.rel, x.rel)).map((x) => x.src) })),
       files: t.files
         .filter((f) => f.sheet)
         .sort((a, b) => collator.compare(a.file, b.file))
-        .map((f) => ({ src: f.src, title: displayTitle(f.file.replace(/\.[^.]+$/, '')), download: isDownload(f.folder, f.file), no: f.number, nummer: numbers.get(f.src) || null, pick: picks.has(f.src) ? picks.get(f.src) : 'erben' })),
+        .map((f) => ({ src: f.src, title: displayTitle(f.file.replace(/\.[^.]+$/, '')), download: isDownload(f.folder, f.file), no: f.number, nummer: numbers.get(f.src) || null, in: t.folders.filter((d) => inside(f.rest, d.rel)).map((d) => d.src), pick: picks.has(f.src) ? picks.get(f.src) : 'erben' })),
     });
   }
   const list = [...groups.values()].sort((a, b) => a.allgemein - b.allgemein || b.own - a.own || collator.compare(a.dir, b.dir) || collator.compare(a.sort, b.sort));
