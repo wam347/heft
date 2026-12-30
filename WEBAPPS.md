@@ -18,6 +18,22 @@ Die Schüler sind dort automatisch angemeldet, und das Ergebnis landet in der St
 
    Die `url` muss mit der registrierten Adresse beginnen.
 
+## Apps ohne Anmeldung
+
+Kennt eine App das Heft nicht (z. B. ein Spiel, in das man nur mit Name und Raum kommt), reicht die Datei im Material-Repo:
+
+```
+name: OSI-Frames: Schichten öffnen
+app: osi-frames
+url: https://osi.example.de/?level=1
+anmeldung: nein
+```
+
+- Keine Registrierung, kein Secret. Die App bekommt kein Token und keine Schülerdaten. `app:` darf fehlen.
+- Punkte gibt es nicht. Öffnen setzt den Status auf **begonnen**, mit **✓ Ich bin fertig** meldet der Schüler selbst **abgegeben**.
+- Die Adresse muss mit `https://` erreichbar sein, sonst zeigt der Browser die App im Heft nicht an.
+- `alert()` und `confirm()` funktionieren im Rahmen nicht, die App braucht eigene Fenster dafür.
+
 ## Was die App tun muss
 
 Das Heft öffnet die App in einem Rahmen mit `?heft_token=<Token>`. Das Token ist ein JWT (HS256),

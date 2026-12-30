@@ -1927,7 +1927,8 @@ _Umzug.txt                                 → Liste der umbenannten Ordner und 
       h('p', { class: 'small' }, 'Lege eine Textdatei mit der Endung ', h('code', {}, '.webapp'), ' in den Ordner des Themas. Die App muss vorher auf der Startseite (Admin) registriert sein.'),
       h('pre', { class: 'tree' }, `name: Netzwerk-Rallye
 app: netzwerk-rally
-url: https://rallye.example.de/`)
+url: https://rallye.example.de/`),
+      h('p', { class: 'small' }, 'Apps ohne Anmeldung: Zeile ', h('code', {}, 'anmeldung: nein'), ' ergänzen. Dann ist keine Registrierung nötig, und die Schüler melden selbst, dass sie fertig sind.')
     ),
     h('h2', {}, 'Protokoll'),
     logBox);
@@ -1960,7 +1961,7 @@ async function viewPreview(sheetId) {
           toast(x.message, true);
         }
       } }, 'Webapp als Lehrkraft öffnen') : null,
-      s.webapp ? h('span', { class: 'muted small' }, `${s.webapp.app} · ${s.webapp.url}`) : null),
+      s.webapp ? h('span', { class: 'muted small' }, [s.webapp.app, s.webapp.url].filter(Boolean).join(' · ')) : null),
     s.webapp && !s.webapp.registered ? webappMissing(s) : null,
     s.fields.length ? h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, `Selbstkontrolle: ${s.fields.length} Lösungsfelder`),
       h('table', { class: 'list' }, h('tr', {}, h('th', {}, 'Seite'), h('th', {}, 'Art'), h('th', {}, 'Lösung'), h('th', {}, 'Punkte')),

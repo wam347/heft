@@ -253,6 +253,7 @@ function distributeToClass(classId) {
 //   name: Netzwerk-Rallye
 //   app: netzwerk-rally
 //   url: https://rallye.example.de/klasse
+//   anmeldung: nein        (nur für Apps ohne Anbindung: keine Registrierung, kein Token, keine Punkte)
 function parseWebapp(text) {
   const t = text.replace(/^\uFEFF/, '').trim();
   if (t.startsWith('{')) return JSON.parse(t);
@@ -331,12 +332,14 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
   if (kind === 'webapp') {
     meta = parseWebapp(buf.toString('utf8'));
     if (!meta.url) throw new Error('In der .webapp-Datei fehlt "url:".');
-    if (!meta.app) throw new Error('In der .webapp-Datei fehlt "app:" (Kennung der registrierten Webapp).');
-    if (!db.prepare('SELECT 1 FROM webapps WHERE key = ?').get(meta.app)) {
+    const offen = require('./webapp').ohneAnmeldung(meta);
+    if (offen && !/^https?:\/\/\S+$/i.test(meta.url)) throw new Error('In der .webapp-Datei muss "url:" eine vollständige Adresse sein (https://…).');
+    if (!offen && !meta.app) throw new Error('In der .webapp-Datei fehlt "app:" (Kennung der registrierten Webapp).');
+    if (!offen && !db.prepare('SELECT 1 FROM webapps WHERE key = ?').get(meta.app)) {
       log('warn', `${relPath}: Webapp "${meta.app}" ist noch nicht registriert (Startseite → Webapps).`);
     }
     if (meta.name) title = meta.name;
-    info = `Webapp ${meta.app}`;
+    info = offen ? 'Webapp ohne Anmeldung' : `Webapp ${meta.app}`;
   } else if (kind === 'vokabeln') {
     const entries = await vocab.readVocabFile(buf, ext);
     if (!entries.length) throw new Error('Keine Vokabeln gefunden – Spalten: Begriff; Bedeutung; Englisch; Ukrainisch; Türkisch; Sonstiges.');

@@ -495,7 +495,7 @@ api.get('/sheets/:id', auth.requireTeacher, (req, res) => {
     webapp: sheet.kind === 'webapp' ? (() => {
       const meta = JSON.parse(sheet.meta_json || '{}');
       const reg = webapp.getApp(meta.app);
-      return { ...meta, registered: !!reg, name: meta.name || sheet.title };
+      return { ...meta, registered: !!reg || webapp.ohneAnmeldung(meta), name: meta.name || sheet.title };
     })() : null,
     noSelfCheck: sheet.no_selfcheck,
     mustSubmit: sheet.must_submit,
@@ -783,7 +783,7 @@ api.get('/copies/:id', auth.requireUser, async (req, res) => {
     score: live ? live.score : evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.score : null,
     maxScore: live ? live.max : evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.max_score : null,
     resultAt: copy.result_at,
-    webapp: sheet.kind === 'webapp' && version ? { name: sheet.title } : null,
+    webapp: sheet.kind === 'webapp' && version ? { name: sheet.title, selbstFertig: webapp.ohneAnmeldung(JSON.parse(version.meta_json || '{}')) } : null,
     exam: isExam ? { state: exams.examState(sheet.id) } : null,
     download: sheet.kind === 'file' ? { url: `/api/copies/${copy.id}/download`, ...JSON.parse(version?.meta_json || '{}') } : null,
     htmlUrl: sheet.kind === 'pdf' && JSON.parse(version?.meta_json || '{}').html ? `/api/copies/${copy.id}/sheet.html` : null,
@@ -832,7 +832,11 @@ api.get('/copies/:id/launch', auth.requireUser, (req, res) => {
   try {
     // Lehrkräfte öffnen die App mit eigenem Token (Rolle teacher), Ergebnisse zählen dann nicht.
     const user = role === 'student' ? student : req.user;
-    res.json(webapp.launchUrl(req, { meta: JSON.parse(version.meta_json), user, copyId: role === 'student' ? copy.id : null, cls, role }));
+    const meta = JSON.parse(version.meta_json);
+    const start = webapp.launchUrl(req, { meta, user, copyId: role === 'student' ? copy.id : null, cls, role });
+    // Ohne Anmeldung meldet die App nie etwas zurück: Öffnen zählt als begonnen
+    if (role === 'student' && !copy.archived && copy.status === 'offen' && webapp.ohneAnmeldung(meta)) setStatus(copy.id, 'offen', 'begonnen', req.user.id);
+    res.json(start);
   } catch (e) {
     bad(res, 400, e.message);
   }
@@ -899,10 +903,10 @@ api.post('/copies/:id/submit', auth.requireUser, (req, res) => {
   if (role !== 'student') return bad(res, 403, 'Nur der Schüler kann abgeben.');
   if (copy.archived) return bad(res, 409, 'Das Lernportfolio ist im Archiv – nur lesen.');
   if (copy.sheet_kind === 'blank') return bad(res, 400, 'Eigene Seiten werden nicht abgegeben.');
-  if (copy.sheet_kind === 'webapp') return bad(res, 400, 'Webapps melden ihr Ergebnis selbst.');
+  const version = db.prepare('SELECT fields_json, meta_json FROM versions WHERE id = ?').get(copy.version_id);
+  if (copy.sheet_kind === 'webapp' && !webapp.ohneAnmeldung(JSON.parse(version?.meta_json || '{}'))) return bad(res, 400, 'Webapps melden ihr Ergebnis selbst.');
   if (!['offen', 'begonnen'].includes(copy.status)) return bad(res, 409, 'Schon abgegeben.');
   // Selbstkontrolle auswerten
-  const version = db.prepare('SELECT fields_json FROM versions WHERE id = ?').get(copy.version_id);
   const fields = JSON.parse(version?.fields_json || '[]');
   let result = null;
   if (fields.length) {

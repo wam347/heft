@@ -3173,6 +3173,19 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
   const $frame = h('div', { class: 'webapp-frame' });
   root.replaceChildren(h('div', { class: 'viewer' }, $bar, $banner, $frame));
 
+  // App ohne Anmeldung ("anmeldung: nein"): keine Punkte, der Schüler meldet selbst, dass er fertig ist
+  const selbst = !!data.webapp?.selbstFertig;
+  async function fertig(e) {
+    e.currentTarget.disabled = true;
+    try {
+      data.status = (await api(`/copies/${copyId}/submit`, { body: {} })).status;
+      toast('Als fertig gemeldet.');
+    } catch (x) {
+      toast(x.message, true);
+    }
+    renderBar();
+  }
+
   function renderBar() {
     const scoreText = data.score != null ? `${fmtNum(data.score)}${data.maxScore != null ? '/' + fmtNum(data.maxScore) : ''} Punkte` : 'noch kein Ergebnis';
     $bar.replaceChildren(
@@ -3181,8 +3194,11 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
         h('span', { class: 'title' }, data.sheet.title),
         data.role === 'teacher' ? h('span', { class: 'muted small' }, data.studentName) : null,
         h('span', { class: `badge ${data.status}` }, data.status),
-        h('span', { class: 'badge points' }, scoreText)),
+        selbst ? null : h('span', { class: 'badge points' }, scoreText)),
       h('div', { class: 'group' },
+        selbst && data.role === 'student' && !data.archived && ['offen', 'begonnen'].includes(data.status)
+          ? h('button', { class: 'primary', onclick: fertig, title: 'Diese App meldet nichts an JBS. Sag hier selbst Bescheid, wenn du fertig bist.' }, '✓ Ich bin fertig')
+          : null,
         h('button', { onclick: launch, title: 'App neu laden' }, '↻ Neu laden'),
         Array.isArray(data.results) && data.results.length
           ? h('button', { class: showDetails ? 'on' : '', onclick: () => { showDetails = !showDetails; renderBar(); } }, showDetails ? 'Auswertung ausblenden' : 'Auswertung ansehen')
@@ -3191,7 +3207,7 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
     );
     $banner.replaceChildren(
       data.role === 'teacher'
-        ? h('div', { class: 'banner info' }, 'Vorschau als Lehrkraft – deine Ergebnisse werden nicht gespeichert.')
+        ? h('div', { class: 'banner info' }, selbst ? 'Diese App läuft ohne Anmeldung und meldet keine Punkte.' : 'Vorschau als Lehrkraft – deine Ergebnisse werden nicht gespeichert.')
         : '',
       showDetails ? detailsTable(data.results) : ''
     );
@@ -3214,6 +3230,10 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
     try {
       const r = await api(`/copies/${copyId}/launch`);
       $frame.replaceChildren(h('iframe', { src: r.url, title: r.app.name, allow: 'fullscreen; clipboard-write', referrerpolicy: 'no-referrer' }));
+      if (selbst && data.role === 'student' && !data.archived && data.status === 'offen') {
+        data.status = 'begonnen';
+        renderBar();
+      }
     } catch (e) {
       $frame.replaceChildren(h('div', { class: 'card', style: 'margin:1.5rem' }, h('p', { class: 'error' }, e.message)));
     }
