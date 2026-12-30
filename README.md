@@ -289,11 +289,16 @@ TAI11/                            ← Ordnername = Klassenname im Heft
     mit derselben Kapitelnummer gehen mit.
   - **Erster Start:** Der bisherige Stand (Klassenordner und `_Verweis.txt`) wird je Klasse einmal als Kreuze übernommen.
     Danach gelten nur noch die Kreuze, auch wenn sich `_Verweis.txt` ändert.
-  - **Nummer je Klasse:** Vor jedem angekreuzten Thema und Blatt steht ein Feld für die Nummer in dieser Klasse. Leer gilt die
-    graue Nummer: beim Blatt die vom Thema abgeleitete, sonst die aus dem Material. Aus `2.4` → `4.3` wird bei `2.4.2` die `4.3.2`, auch bei
-    Lernkarten, Wortspeicher, Auftrag und Präsentation. Die Reihenfolge im Lernportfolio folgt dieser Nummer. Dateien und Ordner
-    heißen weiter wie im Material, Abgaben, Punkte und Versionen ändern sich nicht. Die Nummer im Dateinamen verbindet die Dateien
-    eines Blatts und muss deshalb innerhalb eines Themas einheitlich bleiben.
+  - **Nummer je Klasse:** Vor jedem Thema, jedem Ordner darin und jedem Blatt steht ein Feld für die Nummer in dieser Klasse
+    (bei Lehrkräften ohne Leitung nur, wo in ihrem Fach ein Kreuz sitzt). Leer gilt die graue Nummer: die vom Ordner darüber
+    abgeleitete, sonst die aus dem Material. Aus `2.4` → `4.3` wird bei `2.4.2` die `4.3.2`, auch bei Lernkarten, Wortspeicher,
+    Auftrag und Präsentation. Trägt der Ordner eine andere Nummer als seine Blätter (`2000 Digitaltechnik` mit `4.2.1`), zählt der
+    gemeinsame Anfang der Blätter (`4.2`). Die Taste „4.3.1, .2 …“ am aufgeklappten Thema zählt die Blätter der Reihe nach durch.
+    Die Reihenfolge im Lernportfolio folgt der Nummer. Dateien und Ordner heißen weiter wie im Material, Abgaben, Punkte und
+    Versionen ändern sich nicht. Die Nummer im Dateinamen verbindet die Dateien eines Blatts und muss deshalb innerhalb eines
+    Themas einheitlich bleiben.
+  - **Lernfeld-Ordner im Fach** (`Computersysteme/LF4 …/2000 Digitaltechnik`): Themen sind die Ordner darin. Im Lernportfolio
+    stehen sie direkt unter dem Lernfeld der Klasse.
   - **Lernfelder umbenennen:** Klick auf die Spalte. Der neue Name steht danach auch im Lernportfolio, in Excel und im Lernstand.
   - **Fach als Überschrift:** Das Fach einer Spalte steht in Notizbuch, Präsentationen, Prüfungen, Aufträgen, Lernkarten,
     Vokabeln und Lernstand fest über seinen Lernfeldern. Spalten ohne Fach (z. B. Mathematik) stehen darunter ohne Überschrift.

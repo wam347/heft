@@ -949,6 +949,11 @@ table.topics input.num { width: 4.6rem; min-height: 0; margin: .2rem 0 .2rem .5r
 table.topics input.num::placeholder { color: var(--quiet); opacity: 1; }
 table.topics .file input.num { margin-left: 0; margin-right: .5rem; }
 table.topics .file th { padding: .35rem .6rem .35rem 2.6rem; color: var(--quiet); }
+table.topics .file.in2 th { padding-left: 4.4rem; }
+table.topics .file.in3 th { padding-left: 6.2rem; }
+table.topics .file.sub th { color: inherit; font-weight: 600; }
+table.topics .file.sub.in1 th { padding-left: 2.6rem; }
+table.topics button.count { flex: none; min-height: 0; margin: 0 .5rem; padding: .15rem .5rem; font-size: .8rem; font-weight: 400; white-space: nowrap; }
 table.topics tr.add th, table.topics tr.add td { background: #e2f5e7; }
 table.topics tr.del th, table.topics tr.del td { background: var(--begonnen); }
 .tick { display: flex; width: 100%; min-height: 2.3rem; padding: 0; align-items: center; justify-content: center; border: 0; border-radius: 0; background: none; }

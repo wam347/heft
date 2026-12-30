@@ -181,6 +181,64 @@ console.info = () => {};
   user = chef;
   step('Lernfeld umbenennen, Lehrkräfte ändern nur Nummern im eigenen Fach');
 
+  // Lernfeld-Ordner im Fach: Themen sind die Ordner darin. Vorher war der Lernfeld-Ordner selbst das Thema.
+  const LF4 = 'Informatik/Computersysteme/LF4 Bereitstellen';
+  const DT = `${LF4}/2000 Digitaltechnik`;
+  const ET = `${LF4}/3000 Elektrotechnik`;
+  fill(DT, '4.2.1', 'Bits');
+  fill(DT, '4.2.2', 'Raten');
+  write(`${ET}/3000 AB Grundlagen.pdf`, pdf);
+  write(`${ET}/3100 AB Messen.pdf`, pdf);
+  write(`${ET}/Testboy-2200.pdf`, pdf);
+  await ok();
+  assert.ok(await topic(T, DT));
+  assert.equal(await topic(T, LF4), undefined);
+  await save(T, { [DT]: t.LF4, [ET]: t.LF4 });
+  const BITS = `${DT}/4.2.1 AB Bits.pdf`;
+  const old = copyOf(T, BITS);
+  const field = db.prepare("SELECT s.id, s.path, sec.id sec, sec.folder FROM sheets s JOIN sections sec ON sec.id = s.section_id WHERE s.class_id = ? AND s.src = ?").get(T, BITS);
+  assert.ok(field.folder.endsWith('/2000 Digitaltechnik'));
+  // Stand vor der Änderung nachstellen
+  const up = field.folder.replace('/2000 Digitaltechnik', '/LF4 Bereitstellen/2000 Digitaltechnik');
+  db.prepare('UPDATE sections SET folder = ?, sort = ? WHERE id = ?').run(up, up, field.sec);
+  db.prepare("UPDATE sheets SET path = replace(path, '/2000 Digitaltechnik', '/LF4 Bereitstellen/2000 Digitaltechnik') WHERE class_id = ? AND src LIKE ?").run(T, `${DT}/%`);
+  db.prepare("INSERT INTO vocab (class_id, term, meaning, folder) VALUES (?, 'Bit', 'kleinste Einheit', ?)").run(T, `${up}/#4.2.1`);
+  for (const table of ['topic_picks', 'topic_known']) db.prepare(`DELETE FROM ${table} WHERE class_id = ? AND src LIKE ?`).run(T, `${LF4}/%`);
+  db.prepare('INSERT INTO topic_picks (class_id, src, column_id) VALUES (?, ?, ?)').run(T, LF4, t.LF4);
+  db.prepare('INSERT INTO topic_known (class_id, src) VALUES (?, ?)').run(T, LF4);
+  await ok();
+  assert.equal((await topic(T, DT)).pick, t.LF4);
+  assert.equal((await topic(T, ET)).neu, false);
+  assert.deepEqual(copyOf(T, BITS), old, 'gleiche Kopie, gleiche Version');
+  assert.equal(db.prepare('SELECT path FROM sheets WHERE id = ?').get(field.id).path, field.path);
+  assert.equal(db.prepare("SELECT folder FROM vocab WHERE term = 'Bit'").get().folder, `${field.folder}/#4.2.1`);
+  assert.equal(shown(T, BITS), 'LF4 Computersysteme bereitstellen › Digitaltechnik › 4.2.1 AB Bits');
+  step('Lernfeld-Ordner im Fach: Themen darunter einzeln, Kreuz und Abgaben bleiben');
+
+  await save(T, {}, { [DT]: '4.5', [ET]: '4.6', [`${ET}/3000 AB Grundlagen.pdf`]: '4.6.2', [`${ET}/3100 AB Messen.pdf`]: '4.6.1', [`${ET}/Testboy-2200.pdf`]: '4.6.3' });
+  assert.equal(shown(T, BITS), 'LF4 Computersysteme bereitstellen › 4.5 Digitaltechnik › 4.5.1 AB Bits');
+  assert.equal(shown(T, `${DT}/_Lehrer/4.2.2 PR Raten.pdf`)?.split(' › ').pop(), '4.5.2 PR Raten');
+  assert.equal(job(T, /Bits/), '4.5.1 Hilfe bei Bits');
+  assert.equal(shown(T, `${ET}/3100 AB Messen.pdf`), 'LF4 Computersysteme bereitstellen › 4.6 Elektrotechnik › 4.6.1 AB Messen');
+  assert.equal(shown(T, `${ET}/Testboy-2200.pdf`)?.split(' › ').pop(), '4.6.3 Testboy-2200');
+  const order = db.prepare('SELECT s.title, s.sort FROM sheets s WHERE s.class_id = ? AND s.src LIKE ?').all(T, `${ET}/%`).sort((x, y) => x.sort.localeCompare(y.sort, 'de', { numeric: true })).map((x) => x.title);
+  assert.deepEqual(order, ['4.6.1 AB Messen', '4.6.2 AB Grundlagen', '4.6.3 Testboy-2200']);
+  step('Nummern auch für 2000 Digitaltechnik und 3000 Elektrotechnik, Reihenfolge folgt der Nummer');
+
+  // Ordner im Thema
+  const LX = `${BS}/2.6 Linux`;
+  const START = `${LX}/2.6.1 Terminal/2.6.1.1 AB Start.pdf`;
+  await save(T, { [LX]: t.LF2 }, { [LX]: '2.14', [`${LX}/2.6.1 Terminal`]: '' });
+  assert.equal(shown(T, START)?.split(' › ').slice(1).join(' › '), '2.14 Linux › 2.14.1 Terminal › 2.14.1.1 AB Start');
+  await save(T, {}, { [`${LX}/2.6.1 Terminal`]: '2.14.3' });
+  assert.equal(shown(T, START)?.split(' › ').slice(1).join(' › '), '2.14 Linux › 2.14.3 Terminal › 2.14.3.1 AB Start');
+  p = await call(`/classes/${T}/themen/vorschau`, 'POST', { changes: {}, nummern: { [`${LX}/2.6.1 Terminal`]: '2.14.4' } });
+  assert.deepEqual(p.aenderungen, [{ art: 'nummer', thema: 'Terminal', von: '2.14.3', nach: '2.14.4' }]);
+  user = luigi;
+  assert.equal((await call(`/classes/${T}/themen`, 'PUT', { changes: {}, nummern: { [`${LX}/2.6.1 Terminal`]: '2.14.5' } })).code, 403);
+  user = chef;
+  step('Eigene Nummer auch für Ordner in einem Thema');
+
   // Umzug im Material und nächstes Schuljahr
   fs.renameSync(path.join(M, T38), path.join(M, NT, '3.8 Schutz'));
   write('_Umzug.txt', `${T38} -> ${NT}/3.8 Schutz\n`);
