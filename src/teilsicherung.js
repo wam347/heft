@@ -165,7 +165,7 @@ class Teil {
     if (this.geloescht.has(`${c.id}:${c.created_at}`)) return; // als PDF gesichert und gelöscht (Prüfung)
     const sheet = this.blatt(c.sheet_id, neu);
     const kinder = Object.fromEntries(['layers', 'feedback', 'checks', 'questions', 'events'].map((t) => [t, this.rows(t, 'copy_id = ?', c.id)]));
-    const leer = c.status === 'offen' && c.score == null && !kinder.layers.length && !kinder.feedback.length && !kinder.checks.length && !kinder.questions.length;
+    const leer = c.status === 'offen' && c.score == null && !c.kompetenz && !kinder.layers.length && !kinder.feedback.length && !kinder.checks.length && !kinder.questions.length;
     if (!sheet) {
       if (!leer) this.zahl.ohneBlatt++; // Blatt oder Klasse gibt es heute nicht mehr
       return;
@@ -173,7 +173,7 @@ class Teil {
     const da = db.prepare('SELECT * FROM copies WHERE sheet_id = ? AND student_id = ?').get(sheet, student);
     const layers = (list) => JSON.stringify(list.map((l) => [l.kind, l.data]).sort());
     const heute = da && db.prepare('SELECT * FROM layers WHERE copy_id = ?').all(da.id);
-    const gleich = da && !leer && ['status', 'score', 'max_score', 'results_json', 'submitted_at', 'corrected_at', 'solution_at'].every((k) => (da[k] ?? null) === (c[k] ?? null))
+    const gleich = da && !leer && ['status', 'score', 'max_score', 'results_json', 'submitted_at', 'corrected_at', 'solution_at'].every((k) => (da[k] ?? null) === (c[k] ?? null)) && (da.kompetenz || 0) === (c.kompetenz || 0)
       && layers(heute) === layers(kinder.layers)
       && ['feedback', 'checks', 'questions'].every((t) => db.prepare(`SELECT COUNT(*) FROM ${t} WHERE copy_id = ?`).pluck().get(da.id) === kinder[t].length);
     if (da && (leer || gleich)) {

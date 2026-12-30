@@ -152,6 +152,7 @@ addColumn('copies', 'score', 'REAL');
 addColumn('copies', 'max_score', 'REAL');
 addColumn('copies', 'results_json', 'TEXT');
 addColumn('copies', 'result_at', 'TEXT');
+addColumn('copies', 'kompetenz', 'INTEGER NOT NULL DEFAULT 0'); // Urteil der Lehrkraft: 1 = Kompetenz bestätigt, -1 = zurückgestellt (kompetenzen.js)
 addColumn('layers', 'rev', 'INTEGER NOT NULL DEFAULT 0'); // Zähler für den Abgleich (offline, mehrere Geräte)
 
 // Eigene Webapps mit gemeinsamem Schlüssel

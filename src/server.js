@@ -1078,6 +1078,7 @@ require('./pizza').register(api);
 require('./methoden').register(api);
 require('./verpasst').register(api);
 require('./standblatt').register(api);
+require('./kompetenzen').register(api);
 require('./auftrag').register(api);
 require('./progress').register(api);
 require('./schoolyear').register(api);

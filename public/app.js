@@ -14,6 +14,7 @@ import { weatherBox } from './weather.js';
 import { themenView } from './themen-ui.js';
 import { teachersCard, staffRoles } from './rollen-ui.js';
 import { foldable, underSubjects } from './folds.js';
+import { kompetenzCard } from './kompetenz-ui.js';
 import { jobsView, viewJob } from './auftrag-ui.js';
 import { errorsView } from './fehler-ui.js';
 import { weekView } from './woche-ui.js';
@@ -1129,7 +1130,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
   if (tab === 'pruefungen' && nb.teacher) return $app.replaceChildren(...head, examsView(nb, () => viewClass(id, tab)));
   if (tab === 'unterricht' && nb.teacher) return $app.replaceChildren(...head, await toolsView(cls, { h, api, toast }));
   if (tab === 'auftraege' && (nb.teacher || !cls.examRunning)) return $app.replaceChildren(...head, await jobsView(cls, { h, api, toast }, nb.teacher));
-  if (tab === 'lernstand' && !cls.examRunning) return $app.replaceChildren(...head, await progressView(cls, { h, api }));
+  if (tab === 'lernstand' && !cls.examRunning) return $app.replaceChildren(...head, await kompetenzCard(cls, { h, api, toast }), await progressView(cls, { h, api }));
   if (tab === 'karten' && !cls.examRunning) return $app.replaceChildren(...head, await decksView(cls, { api, h, toast }));
   if (tab === 'vokabeln' && !cls.examRunning) return $app.replaceChildren(...head, await vocabView(cls, { api, h, toast }, sub || 'lehrkraft'));
   if (tab === 'mitglieder' && nb.teacher) return $app.replaceChildren(...head, await membersView(cls));

@@ -35,6 +35,7 @@ const TEXT = [
     'Karten, Zielscheibe, Lerntempoduett und Helfersystem werden nicht gespeichert. Sie verschwinden nach dem Beenden, spätestens nach 12 Stunden.',
     '„Das habe ich verpasst“ siehst nur du. Du erfährst dort nicht, wer aus der Klasse ein Blatt bearbeitet hat.',
     'Lehrkräfte können ein Blatt mit deinem Lernstand drucken, zum Beispiel für ein Gespräch mit dir. Darauf stehen Punkte, Stärken, Lücken und offene Blätter.',
+    'JBS zeigt dir und deinen Lehrkräften, welche Kompetenzen du erreicht hast. Dafür gelten feste Regeln, keine KI. Deine Lehrkraft kann eine Kompetenz bestätigen oder zurückstellen. Das Zertifikat könnt ihr beide drucken.',
     'Die Lehrkraft sieht, welche Aufgaben in der Klasse oft falsch sind. Namen stehen nicht dabei.',
     'Den Wochenrückblick siehst nur du.',
     'Die Klassen-Pizza zeigt, wie viele Blätter die ganze Klasse geschafft hat. Wer wie viel gemacht hat, steht dort nicht.',

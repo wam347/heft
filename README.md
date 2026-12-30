@@ -32,6 +32,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Unterrichtsmethoden | Kartenabfrage, Zielscheibe, Lerntempoduett und Helfersystem mit Beamer; nichts wird gespeichert |
 | Verpasst | Schüler sehen für die Tage, an denen sie gefehlt haben, was dran war und was noch offen ist |
 | Lernstand-Blatt | Eine Seite A4 je Schüler zum Drucken, für Gespräche |
+| Kompetenzen | Was jeder schon kann, mit Zertifikat als PDF |
 | Klassen-Pizza | Alle 16 erledigten Blätter der Klasse ein neuer Belag, ohne Namen |
 | Suche | Über Titel und Text aller Blätter, eigene Eintragungen, Seiten, Notizblock, ToDos, Termine, Links und Pinnwand |
 | Benachrichtigungen | Aufs iPad/Handy/PC: neues Blatt, Abgabe morgen, Korrektur oder Rückmeldung da, Pinnwand-Nachricht (je Art abschaltbar) |
@@ -737,6 +738,23 @@ sehen dort ihren eigenen Stand als Balken mit dem Durchschnitt der Klasse.
 Themen ab 80 % und unter 60 %, offene Blätter, Platz für Notizen und Unterschriften. Enthalten sind nur die Fächer, die die
 Lehrkraft sieht, und nur freigegebene Prüfungen. Technik: `src/standblatt.js`.
 
+### Kompetenzen und Zertifikat
+
+Reiter **Lernstand**, ganz oben: Schüler sehen, was sie schon können, nach Fächern und auch aus früheren Klassen.
+Lehrkräfte sehen die Klasse, tippen auf einen Namen und können einzelne Kompetenzen **bestätigen** oder **zurückstellen**.
+**Zertifikat drucken** gibt eine PDF im Format A4 mit allen erreichten Kompetenzen und Platz für Unterschrift und Stempel, für
+einen Schüler oder für die ganze Klasse. Schüler können ihr eigenes selbst drucken. Es wird keine KI verwendet.
+
+- **Sätze:** Datei `_Kompetenzen.txt` im Themenordner (oder in `_Zusatz`), je Zeile die Nummern der Blätter und ein Satz, der mit
+  „Ich kann“ beginnt und mit einem Verb endet: `2.4.2, 2.4.3: Ich kann Mainboard und Prozessor passend auswählen.`
+  Es gelten die Nummern im Dateinamen. Ohne Zeile zählt das ganze Thema als eine Kompetenz.
+- **Regel:** Eine Nummer ist geschafft, wenn Blatt, Lern-App oder Auftrag mindestens 70 % hat, das beste Ergebnis zählt. Beim
+  Auftrag ist es der Anteil der Punkte, die die Gruppe in der Kontrolle mit „ja“ beantwortet hat; er zählt erst nach dem Ende.
+  Erreicht ist eine Kompetenz, wenn zwei Drittel ihrer Nummern geschafft sind. Beide Zahlen stehen oben in `src/kompetenzen.js`.
+- **Freitext und Praxis** ohne automatische Punkte bestätigt die Lehrkraft. Ihr Urteil geht immer vor.
+- **Lernkarten** stehen als Zahl auf dem Zertifikat, entscheiden aber nichts. **Prüfungen** zählen nicht, sie haben eine Note.
+- Lehrkräfte sehen und bestätigen nur ihre Fächer. Steht nicht alles auf dem Zertifikat, steht das unten dabei.
+
 ### Schuljahreswechsel
 
 **Konto → Schuljahreswechsel** (ab Klassenleitung): je Klasse „hochstufen“ (z. B. IT10A → IT11A, neues Schuljahr) oder „Ausbildung
@@ -826,6 +844,7 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/chat.js` | Gruppen-Chat der Aufträge: Rechte, Löschen, nur im Arbeitsspeicher |
 | `src/fehler.js`, `src/textbausteine.js` | Fehlerübersicht je Blatt, Textbausteine der Lehrkräfte |
 | `src/methoden.js` | Kartenabfrage, Zielscheibe, Lerntempoduett, Helfersystem |
+| `src/kompetenzen.js`, `public/kompetenz-ui.js` | Kompetenzen und Zertifikat |
 | `src/verpasst.js`, `src/standblatt.js` | „Das habe ich verpasst“, Lernstand-Blatt als PDF |
 | `src/quiz.js`, `src/pizza.js`, `src/woche.js` | Live-Quiz, Klassen-Pizza, Wochenrückblick |
 | `src/wechsel.js` | Klassenwechsel eines Schülers mit seinem Stand |

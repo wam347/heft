@@ -1170,3 +1170,19 @@ body:has(#quiz-pill) #meth-pills { bottom: 4.2rem; }
 /* ---------- Das habe ich verpasst ---------- */
 .verpasst .row { align-items: center; } .verpasst input[type=date] { width: auto; }
 .mpins { padding-left: 1.2rem; }
+
+/* Kompetenzen (Reiter Lernstand) */
+.kompetenzen { margin-bottom: 1.2rem; }
+.kompetenzen h2 { margin: 0; }
+.kompbar { flex: 0 1 10rem; height: .55rem; margin-left: auto; border-radius: 99px; background: #e6eaf0; overflow: hidden; }
+.kompbar i { display: block; height: 100%; background: #1b8a3a; }
+.kompetenzen summary .small { white-space: nowrap; }
+.komplist { margin: .3rem 0 .8rem; }
+.komp { display: flex; gap: .7rem; align-items: flex-start; padding: .55rem .7rem; border-bottom: 1px solid var(--line); }
+.kompz { flex: none; width: 1.5rem; text-align: center; font-weight: 700; color: #667; }
+.komp.erreicht .kompz { color: #1b8a3a; }
+.komp.unterwegs .kompz { color: #9a6700; }
+.kompt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kompk { flex: none; }
+.kompname { display: flex; width: 100%; align-items: center; gap: .8rem; padding: .6rem .7rem; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; text-align: left; }
+.kompname b { flex: none; min-width: 5.5rem; text-align: right; }
