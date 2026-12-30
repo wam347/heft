@@ -712,6 +712,9 @@ td.nowrap input { padding: .2rem .3rem; }
 .exampanel .rest { font-variant-numeric: tabular-nums; font-weight: 600; }
 .exampanel .rest.over { color: var(--jbs-rot); }
 .sheet-list li:has(.exampanel) { flex-wrap: wrap; }
+.sheet-list li:has(.exampanel) .title { flex: 1 1 15rem; }
+.examsel { display: flex; flex-wrap: wrap; gap: .4rem; }
+.examsel select { width: auto; max-width: 17rem; text-overflow: ellipsis; }
 
 /* ---------- Lernkarten: Drucken, Teilen ---------- */
 details.printmenu { position: relative; display: inline-block; }

@@ -346,6 +346,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
     .sort((a, b) => (AREA[a.area] ?? 0) - (AREA[b.area] ?? 0) || natural(a.sort, b.sort));
   const result = [];
   const running = !frueher && exams.runningExam(cls.id);
+  const faecher = teacher ? rollen.faecherMitLernfeldern(cls.id) : [];
   for (const sec of sections) {
     if (sec.area === 'lehrer' && !teacher) continue;
     // Während einer Prüfung sehen Schüler nur die Prüfung
@@ -388,7 +389,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
       for (const it of items) {
         it.examState = exams.examState(it.id);
         it.examHidden = exams.isHidden(it.id);
-        if (teacher) it.examDeletedAt = exams.deletedAt(it.id);
+        if (teacher) Object.assign(it, { examDeletedAt: exams.deletedAt(it.id) }, exams.angaben(it.id, it.fach, faecher, sec.folder));
         if (!teacher && it.examState !== 'freigegeben') it.feedbackNew = 0;
       }
       if (!teacher) items = items.filter((it) => !it.examHidden);
@@ -396,7 +397,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
     }
     if (items.length || sec.area === 'eigene') result.push({ id: sec.id, title: sec.title, area: sec.area, folder: sec.folder, items });
   }
-  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, beruf: cls.beruf || '', berufGuess: require('./export').guessBeruf(cls.archived_name || cls.name), sharingLocked: !!cls.sharing_locked, examRunning: running || null, archived: !!cls.archived || frueher, frueher, lernfelder: themen.subjectsOf(cls.id), ...(teacher ? { themen: !staff.isStaffName(cls.name), neueThemen: themen.waiting(cls, req.user), leitung: lead, faecher: lead ? rollen.columnKeys(cls.id) : [] } : {}) }, teacher, sections: result });
+  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, beruf: cls.beruf || '', berufGuess: require('./export').guessBeruf(cls.archived_name || cls.name), sharingLocked: !!cls.sharing_locked, examRunning: running || null, archived: !!cls.archived || frueher, frueher, lernfelder: themen.subjectsOf(cls.id), ...(teacher ? { themen: !staff.isStaffName(cls.name), neueThemen: themen.waiting(cls, req.user), leitung: lead, faecher: lead ? rollen.columnKeys(cls.id) : [], pruefungsFaecher: faecher, pruefungsArten: exams.ARTEN } : {}) }, teacher, sections: result });
 });
 
 // Leere Seite (kariert/liniert/blanko) im eigenen Heft anlegen.

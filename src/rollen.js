@@ -16,6 +16,7 @@ const staff = require('./staff');
 
 db.addColumn('memberships', 'leader', 'INTEGER NOT NULL DEFAULT 0');
 db.addColumn('sheets', 'fach', 'TEXT');
+db.addColumn('sheets', 'lernfeld', 'TEXT'); // nur Prüfungen: gewähltes Lernfeld (Ordner der Spalte)
 db.exec(`
 CREATE TABLE IF NOT EXISTS departments (
   id INTEGER PRIMARY KEY,
@@ -171,6 +172,18 @@ function hintClasses(user) {
 
 // ---------- Fächer ----------
 const columnKeys = (classId) => [...new Set(db.prepare(`SELECT ${KEY('c')} AS k FROM topic_columns c WHERE c.class_id = ? ORDER BY c.sort, c.id`).all(classId).map((r) => r.k))];
+// Fächer der Klasse mit ihren Lernfeldern. Spalten ohne Überschrift (Deutsch, Mathematik …) sind selbst das Fach und haben keine.
+function faecherMitLernfeldern(classId) {
+  const out = new Map();
+  for (const c of db.prepare('SELECT fach, title, folder FROM topic_columns WHERE class_id = ? ORDER BY sort, id').all(classId)) {
+    const fach = c.fach || c.title;
+    if (!out.has(fach)) out.set(fach, []);
+    if (c.fach) out.get(fach).push({ folder: c.folder, title: c.title });
+  }
+  return [...out].map(([fach, lernfelder]) => ({ fach, lernfelder }));
+}
+// Ordner einer Spalte heißt anders: gewählte Lernfelder der Prüfungen mitnehmen
+const renameLernfeld = (classId, from, to) => from !== to && db.prepare('UPDATE sheets SET lernfeld = ? WHERE class_id = ? AND lernfeld = ?').run(to, classId, from);
 // Spalten, in denen der Benutzer ankreuzen darf (null = alle)
 function ownColumns(user, classId) {
   if (leadsClass(user, classId)) return null;
@@ -342,5 +355,5 @@ function register(api, auth) {
 
 module.exports = {
   ALLE, FACHBEREICHE, register, guessDepartment, departmentsOf, leadsDepartment, leadsClass, teachesClass, teachesSheet, subjectsOf, mayFach, mayFolder, fachOfFolder,
-  classesOf, fachSql, sichtSql, pflichtSql, ohneLehrkraftSql, hintClasses, columnKeys, ownColumns, renameFach, setTeacher,
+  classesOf, fachSql, sichtSql, pflichtSql, ohneLehrkraftSql, hintClasses, columnKeys, faecherMitLernfeldern, ownColumns, renameFach, renameLernfeld, setTeacher,
 };

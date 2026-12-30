@@ -28,6 +28,22 @@ try {
 // Als PDF gesichert und danach gelöscht: Fingerabdruck des zuletzt heruntergeladenen Stands
 db.addColumn('exams', 'gesichert_stand', 'TEXT');
 db.addColumn('exams', 'geloescht_am', 'TEXT');
+
+// Art des Leistungsnachweises: von der Lehrkraft gewählt, sonst aus dem Dateinamen („Schulaufgabe Linux praktisch“ → Schulaufgabe)
+db.addColumn('sheets', 'art', 'TEXT');
+const ARTEN = ['Schulaufgabe', 'Kurzarbeit', 'Stegreifaufgabe', 'Mündliche Note', 'Praktische Note'];
+const ART_IM_NAMEN = [/schulaufgabe/i, /kurzarbeit/i, /stegreif/i, /m(ü|ue)ndlich/i, /praktisch/i];
+const artAusName = (name) => ARTEN[ART_IM_NAMEN.findIndex((re) => re.test(String(name).normalize('NFC')))] || '';
+
+// Angaben für den Reiter „Prüfungen“. faecher: rollen.faecherMitLernfeldern, folder: Ordner des Abschnitts
+function angaben(sheetId, fach, faecher, folder) {
+  const s = db.prepare('SELECT title, art, fach, lernfeld FROM sheets WHERE id = ?').get(sheetId);
+  const felder = faecher.find((f) => f.fach === fach)?.lernfelder || [];
+  // Gewähltes Lernfeld gilt, solange es zum Fach gehört, sonst das, in dem die Prüfung im Lernportfolio liegt
+  const lernfeld = [s.lernfeld, folder.split('/')[0]].find((x) => x && felder.some((l) => l.folder === x)) || '';
+  return { art: s.art || artAusName(s.title), lernfeld, fachVonHand: !!s.fach };
+}
+
 function standVon(sheetId) {
   const h = require('crypto').createHash('sha256');
   for (const q of [
@@ -123,6 +139,24 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
     }
     return sheet;
   };
+
+  // Art und Lernfeld: wer die Prüfung in seinem Fach hat. Zur Wahl stehen nur die Lernfelder dieses Fachs.
+  api.put('/exams/:id/angaben', auth.requireTeacher, (req, res) => {
+    const sheet = teacherOf(req, res);
+    if (!sheet) return;
+    const { art, lernfeld } = req.body || {};
+    const rollen = require('./rollen');
+    if (db.prepare('SELECT archived FROM classes WHERE id = ?').pluck().get(sheet.class_id)) return res.status(409).json({ error: 'Die Klasse ist im Archiv – nur lesen.' });
+    if (art !== undefined && !ARTEN.includes(art)) return res.status(400).json({ error: 'Diese Art gibt es nicht.' });
+    if (lernfeld !== undefined) {
+      const fach = db.prepare(`SELECT ${rollen.fachSql('s')} FROM sheets s WHERE s.id = ?`).pluck().get(sheet.id);
+      const felder = rollen.faecherMitLernfeldern(sheet.class_id).find((f) => f.fach === fach)?.lernfelder || [];
+      if (!felder.some((l) => l.folder === lernfeld)) return res.status(400).json({ error: 'Dieses Lernfeld gehört nicht zum Fach der Prüfung.' });
+      db.prepare('UPDATE sheets SET lernfeld = ? WHERE id = ?').run(lernfeld, sheet.id);
+    }
+    if (art !== undefined) db.prepare('UPDATE sheets SET art = ? WHERE id = ?').run(art, sheet.id);
+    res.json({ ok: true });
+  });
 
   const ensureRow = (sheetId) => db.prepare('INSERT OR IGNORE INTO exams (sheet_id) VALUES (?)').run(sheetId);
 
@@ -324,4 +358,4 @@ function register(api, { evaluate, readLayer, setStatus, distributeSheet, export
   });
 }
 
-module.exports = { register, deletedAt, collectRunning, extraOf, extraMs, hasExtra, isExamFolder, isHidden, examState, runningExam, isExamSheet, studentBlock, hideResults };
+module.exports = { register, ARTEN, angaben, deletedAt, collectRunning, extraOf, extraMs, hasExtra, isExamFolder, isHidden, examState, runningExam, isExamSheet, studentBlock, hideResults };
