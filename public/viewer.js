@@ -3229,7 +3229,7 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
   async function launch() {
     try {
       const r = await api(`/copies/${copyId}/launch`);
-      $frame.replaceChildren(h('iframe', { src: r.url, title: r.app.name, allow: 'fullscreen; clipboard-write', referrerpolicy: 'no-referrer' }));
+      $frame.replaceChildren(h('iframe', { src: r.url, title: r.app.name, allow: 'fullscreen; clipboard-write; xr-spatial-tracking', referrerpolicy: 'no-referrer' }));
       if (selbst && data.role === 'student' && !data.archived && data.status === 'offen') {
         data.status = 'begonnen';
         renderBar();
