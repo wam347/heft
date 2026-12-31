@@ -1186,3 +1186,13 @@ body:has(#quiz-pill) #meth-pills { bottom: 4.2rem; }
 .kompk { flex: none; }
 .kompname { display: flex; width: 100%; align-items: center; gap: .8rem; padding: .6rem .7rem; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; text-align: left; }
 .kompname b { flex: none; min-width: 5.5rem; text-align: right; }
+
+/* Datei auf iPhone und iPad ansehen (datei-ui.js) */
+.dateiansicht { position: fixed; inset: 0; z-index: 90; background: var(--bg); display: flex; flex-direction: column; }
+.dleiste { flex: none; display: flex; align-items: center; gap: .6rem; padding: calc(.5rem + env(safe-area-inset-top)) calc(.7rem + env(safe-area-inset-right)) .5rem calc(.7rem + env(safe-area-inset-left)); background: var(--card); border-bottom: 1px solid var(--line); }
+.dleiste button { flex: none; min-height: 44px; }
+.dleiste .dname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
+.dinhalt { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; padding: .6rem .6rem calc(.6rem + env(safe-area-inset-bottom)); }
+.dinfo { max-width: 520px; margin: 2rem auto; text-align: center; overflow-wrap: anywhere; }
+.dseite { width: 100%; max-width: 900px; margin: 0 auto .6rem; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .2); }
+.dseite canvas { display: block; width: 100%; height: 100%; }

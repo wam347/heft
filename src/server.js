@@ -614,7 +614,7 @@ api.get('/sheets/:id/sheet.html', auth.requireTeacher, (req, res) => {
   if (!sheet || !auth.teachesSheet(req.user, sheet.id)) return bad(res, 404, 'Nicht gefunden.');
   const src = htmlSource(db.prepare('SELECT * FROM versions WHERE id = ?').get(sheet.current_version_id));
   if (!src) return bad(res, 404, 'Kein HTML-Arbeitsblatt.');
-  sendHtml(res, renderHtmlSheet(src, { solutions: true, editable: true, save: null, note: 'Vorschau Lehrkraft – wird nicht gespeichert' }));
+  sendHtml(res, renderHtmlSheet(src, { solutions: true, editable: true, save: null, back: `/#/vorschau/${sheet.id}`, note: 'Vorschau Lehrkraft – wird nicht gespeichert' }));
 });
 
 api.get('/copies/:id/sheet.html', auth.requireUser, (req, res) => {
@@ -690,7 +690,10 @@ api.put('/copies/:id/html-state', auth.requireUser, (req, res) => {
 // Original-PDF; mit ?felder=1 als ausfüllbares PDF (Formularfelder an den Stellen der Selbstkontrolle)
 async function sendOriginal(res, file, fieldsJson, title, withFields) {
   const fields = JSON.parse(fieldsJson || '[]');
-  if (!withFields || !fields.length) return res.sendFile(file);
+  if (!withFields || !fields.length) {
+    res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(`${title}.pdf`)}`);
+    return res.sendFile(file);
+  }
   const pdf = await require('./export').exportFillable(fs.readFileSync(file), fields);
   res.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${title} - zum Ausfüllen.pdf`)}`);
   res.type('application/pdf').send(pdf);

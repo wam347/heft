@@ -450,6 +450,13 @@ Gerät gespeichert und laufen nur online. Termine, ToDos, Links und Pinnwand-Nac
 nächsten Kontakt übertragen. Nur online: Abgleich mit dem Material-Repo, gemeinsame Seiten, Abgeben im 🌐-Browserfenster. Auf dem iPad das Heft über „Zum Home-Bildschirm“ als App anlegen, dann behält
 iOS die Daten.
 
+### PDFs und Downloads auf iPhone und iPad
+
+Vom Home-Bildschirm gestartet hat JBS nur ein Fenster ohne Zurück-Knopf. PDFs und andere Dateien öffnen sich auf iPhone und
+iPad deshalb in einer eigenen Ansicht mit **← Zurück** und **Teilen / Sichern** (drucken, in Dateien sichern, in einer anderen
+App öffnen). Das gilt automatisch für alle Links auf `/api/…`; per Skript öffnet man Dateien mit `oeffneDatei()` aus
+`public/datei-ui.js`. Höchstens 250 MB je Datei, größere Sicherungen am Computer herunterladen.
+
 ### Links, Geodreieck, Lineal, Zirkel
 
 Links im PDF (auch aus PowerPoint/Word) sind im Heft dezent blau unterlegt. Antippen mit dem Finger öffnet sie (Internet

@@ -2,6 +2,7 @@
 import { foldable, underSubjects } from './folds.js';
 import { beamer } from './classroom-ui.js';
 import { groupChat } from './chat-ui.js';
+import { oeffneDatei } from './datei-ui.js';
 
 const deDate = (d) => String(d).split('-').reverse().join('.');
 const ICON = ['🎫', '📖', '💡', '🔧', '✅', '📝'];
@@ -176,7 +177,7 @@ export async function viewJob(groupId, ctx) {
         before.map((f) => h('div', { class: 'jfield' }, h('div', { class: 'jl' }, f.label), h('div', { class: 'jv' + (d.values[f.key] ? '' : ' muted') }, d.values[f.key] || 'noch leer')))));
     }
     out.push(...rest.map(fieldEl));
-    if (p === 5) out.push(h('div', { class: 'row', style: 'margin-top:1rem' }, h('button', { onclick: async () => { await flush(); window.open(`/api/auftrag-gruppen/${groupId}/doku.pdf`, '_blank', 'noopener'); } }, '⤓ Dokumentation als PDF'), h('span', { class: 'muted small' }, 'Sie steht auch im Lernportfolio-PDF von jedem in der Gruppe.')));
+    if (p === 5) out.push(h('div', { class: 'row', style: 'margin-top:1rem' }, h('button', { onclick: async () => { await flush(); oeffneDatei(`/api/auftrag-gruppen/${groupId}/doku.pdf`, { neuesFenster: true }); } }, '⤓ Dokumentation als PDF'), h('span', { class: 'muted small' }, 'Sie steht auch im Lernportfolio-PDF von jedem in der Gruppe.')));
     return out;
   };
 

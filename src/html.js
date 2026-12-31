@@ -308,7 +308,7 @@ function renderHtmlSheet(buf, opts = {}) {
       .then(function(j){ if(j.score!=null&&j.maxScore) alert('Abgegeben: '+String(j.score).replace('.',',')+' von '+j.maxScore+' Punkten.'); else alert('Abgegeben.'); location.reload(); })
       .catch(function(e){ alert(/fetch|network|load failed/i.test(e.message)?'Keine Verbindung – Abgeben geht im Browserfenster nur online. Deine Eingaben sind auf dem Gerät gespeichert.':'Abgeben ging nicht: '+e.message); });
   });
-  if(C.back) btn('Zum Lernportfolio','',function(){ if(window.opener){ try{window.opener.focus();}catch(e){} window.close(); } else location.href=C.back; });
+  if(C.back) btn('Zum Lernportfolio','',function(){ if(window.opener){ try{window.opener.focus();}catch(e){} window.close(); setTimeout(function(){ location.href=C.back; },400); } else location.href=C.back; });
 })();
 </script>
 `;

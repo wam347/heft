@@ -22,6 +22,7 @@ import { pizzaKachel } from './pizza-ui.js';
 import { missedView } from './verpasst-ui.js';
 import { watchClassroom, stopClassroom, refreshPill, toolsView, progressView, schoolYearView, beamer } from './classroom-ui.js';
 import { openScanner, uploadScan, fitOnPage } from './scan.js';
+import { dateienAbfangen, oeffneDatei } from './datei-ui.js';
 
 const $app = document.getElementById('app');
 const $crumbs = document.getElementById('crumbs');
@@ -477,7 +478,7 @@ async function openOriginal(it, classId, again = false) {
   if (!again && solutions && !confirm('Im Original sind die Lösungen sichtbar. Trotzdem öffnen?')) return;
   try {
     const p = program();
-    if (p === 'datei') location.href = `/api/sheets/${it.id}/original`;
+    if (p === 'datei') oeffneDatei(`/api/sheets/${it.id}/original`);
     else {
       const r = await api(`/sheets/${it.id}/oeffnen`, { body: {} });
       location.href = `ms-powerpoint:ofv|u|${location.origin}${r.path}`;
@@ -2251,5 +2252,6 @@ async function route() {
   }
 }
 
+dateienAbfangen({ h, toast });
 window.addEventListener('hashchange', route);
 route();
