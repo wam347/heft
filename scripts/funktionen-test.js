@@ -198,10 +198,10 @@ const login = async (u) => { const c = client(); assert.equal((await c('/login',
   // ---------- Klassen-Pizza ----------
   const Z = `/classes/${T}/pizza`;
   let p = await peach(Z);
-  assert.deepEqual([p.blaetter, p.fertig, p.jeBelag, p.ganz, p.belaege.length], [2, 0, 16, 128, 8], 'zwei selbst kontrollierte Blätter, die Prüfung zählt nicht');
+  assert.deepEqual([p.blaetter, p.fertig, p.jeBelag, p.ganz, p.belaege.length], [2, 0, 16, 64, 4], 'zwei selbst kontrollierte Blätter, die Prüfung zählt nicht');
   assert.equal((await amir(Z)).code, 404);
   assert.equal((await client()(Z)).code, 401);
-  assert.deepEqual(Object.keys(p).sort(), ['belaege', 'blaetter', 'className', 'classId', 'code', 'fertig', 'ganz', 'jeBelag'].sort(), 'nur die Summe');
+  assert.deepEqual(Object.keys(p).sort(), ['belaege', 'blaetter', 'className', 'classId', 'code', 'fertig', 'ganz', 'jeBelag', 'karte', 'name', 'nr'].sort(), 'nur die Summe');
   assert.equal((await olena('/home')).classes[0].pizza.blaetter, 2);
   assert.equal((await peach('/home')).classes[0].pizza, undefined);
   const mine = (await items(mehmet)).filter((i) => i.kind === 'pdf' && i.id !== netz.id).slice(0, 14);
@@ -219,10 +219,20 @@ const login = async (u) => { const c = client(); assert.equal((await c('/login',
   sdb.prepare('DELETE FROM copies WHERE id = ?').run(mine[1].copyId);
   assert.equal((await peach(Z)).blaetter, 16, 'gelöscht: der Belag bleibt ohne Bezug');
   const fuellen = sdb.prepare('INSERT INTO pizza (class_id, copy_id) VALUES (?, NULL)');
-  for (let i = 16; i < 130; i++) fuellen.run(T);
-  p = await olena(Z);
-  assert.deepEqual([p.blaetter, p.fertig], [2, 1], 'nach 128 Blättern ins Regal');
-  step('Klassen-Pizza: Summe der Klasse, bleibt erhalten, Regal');
+  const bis = async (von, n) => { for (let i = von; i < n; i++) fuellen.run(T); return olena(Z); };
+  const auf = (x) => x.karte.filter((z) => z.mal).map((z) => z.name);
+  p = await bis(16, 63);
+  assert.deepEqual([p.name, p.blaetter, p.fertig, auf(p)], ['Margherita', 63, 0, []]);
+  p = await bis(63, 66);
+  assert.deepEqual([p.name, p.blaetter, p.fertig, auf(p)], ['Salami', 2, 1, ['Margherita']], 'nach 64 Blättern steht die erste auf der Karte');
+  p = await bis(66, 1023);
+  assert.deepEqual([p.name, p.blaetter, p.fertig, auf(p).length], ['Mario Spezial', 127, 11, 11]);
+  p = await bis(1023, 1024 + 65);
+  assert.deepEqual([p.name, p.blaetter, p.fertig, p.karte[0].mal, p.karte[1].mal], ['Salami', 1, 13, 2, 1], 'Karte voll: zweite Runde');
+  // Jeder Belag auf der Karte hat ein Bild
+  const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'pizza-ui.js'), 'utf8');
+  for (const z of p.karte) for (const b of z.belaege) assert.ok(ui.includes(`\n  '${b}': `), `Bild fehlt: ${b}`);
+  step('Klassen-Pizza: Summe der Klasse, bleibt erhalten, Speisekarte');
 
   sdb.close();
   await stop();
