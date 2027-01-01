@@ -3299,7 +3299,7 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
   const timer = setInterval(refresh, 10000);
   // Ergebnis aus einer Nachricht der Übung, sonst null
   // LearningApps: "AppSolved|<Kennung>|<Punkte>|<Sekunden>|<Ebene>", "AppChecked|<Kennung>|<Sekunden>|<Punkte>|<Ebene>", Punkte 0 bis 100.
-  // Ebene > 2 sind Übungen in einer Sammlung; eine Liste wie "1;0;1" ist keine Punktzahl (wie im SCORM-Paket von LearningApps)
+  // Ebene > 2 sind Übungen in einer Sammlung. Eine Liste wie "1;0;1" steht für richtig und falsch je Element: Anteil der richtigen.
   function punkteAus(e) {
     if (art === 'h5p') return e.source === $frame.querySelector('iframe')?.contentWindow && e.data?.type === 'heft-uebung' ? { score: e.data.score, max: e.data.max, fertig: !!e.data.fertig } : null;
     if (art !== 'learningapps' || e.origin !== 'https://learningapps.org' || typeof e.data !== 'string') return null;
@@ -3307,10 +3307,36 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
     const geloest = a[0] === 'AppSolved';
     if (!(geloest || a[0] === 'AppChecked') || !(Number(a.at(-1)) <= 2)) return null;
     const wert = geloest ? a[2] : a.at(-2);
+    if (!geloest && /^[01](;[01])+$/.test(wert)) {
+      const je = wert.split(';');
+      return { score: Math.floor((je.filter((x) => x === '1').length / je.length) * 100), max: 100, fertig: false };
+    }
     const score = /^\d+(\.\d+)?$/.test(wert || '') ? Number(wert) : null;
-    return score == null || score > 100 || (!geloest && score === 0) ? null : { score, max: 100, fertig: geloest };
+    return score == null || score > 100 || (!geloest && score <= 1) ? null : { score, max: 100, fertig: geloest };
+  }
+  // YouTube-Video aus einer H5P-Übung: läuft hier statt im abgeschotteten Rahmen, und erst nach einem Klick auf dieser Seite
+  let ytErlaubt = false;
+  let $video = null;
+  function zeigeVideo(id) {
+    $video?.close();
+    const d = $video = h('dialog', { class: 'yt-video', onclose: () => { d.remove(); if ($video === d) $video = null; } });
+    const link = h('a', { href: `https://www.youtube.com/watch?v=${id}`, target: '_blank', rel: 'noopener' }, 'Auf YouTube öffnen');
+    const zu = h('button', { type: 'button', onclick: () => d.close() }, 'Schließen');
+    const spielen = () => {
+      ytErlaubt = true;
+      d.replaceChildren(
+        h('iframe', { src: `https://www.youtube-nocookie.com/embed/${id}?rel=0`, title: 'YouTube-Video', allow: 'fullscreen; autoplay; encrypted-media; picture-in-picture', allowfullscreen: '', referrerpolicy: 'strict-origin-when-cross-origin' }),
+        h('div', { class: 'fuss' }, link, zu));
+    };
+    if (ytErlaubt) spielen();
+    else d.append(
+      h('p', {}, 'Das Video kommt von YouTube. Beim Abspielen erfährt Google die IP-Adresse deines Geräts.'),
+      h('div', { class: 'fuss' }, h('button', { type: 'button', class: 'primary', onclick: spielen }, '▶ Video laden'), zu));
+    document.body.append(d);
+    d.showModal();
   }
   const onMessage = (e) => {
+    if (art === 'h5p' && e.data?.type === 'heft-video' && e.source === $frame.querySelector('iframe')?.contentWindow && /^[\w-]{11}$/.test(e.data.id)) return zeigeVideo(e.data.id);
     if (e.data && e.data.type === 'heft-result') setTimeout(refresh, 300);
     const p = data.role === 'student' && !data.archived ? punkteAus(e) : null;
     if (p) api(`/copies/${copyId}/uebung`, { body: p }).then(refresh).catch((x) => toast(`Die Punkte wurden nicht gespeichert: ${x.message}`, true));
@@ -3319,6 +3345,7 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
   return async () => {
     clearInterval(timer);
     window.removeEventListener('message', onMessage);
+    $video?.close();
     return true;
   };
 }

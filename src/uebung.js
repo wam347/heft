@@ -177,8 +177,12 @@ const L10N = {
   copyrightsDescription: 'Urheber und Lizenz ansehen.', confirmDialogHeader: 'Bitte bestätigen', confirmDialogBody: 'Wirklich weiter? Das lässt sich nicht rückgängig machen.',
   cancelLabel: 'Abbrechen', confirmLabel: 'Bestätigen', showMore: 'Mehr', showLess: 'Weniger', by: 'von', startingOver: 'Du beginnst von vorne.',
 };
-// Dieselbe Regel wie in H5P: Es zählt nur das Ergebnis der ganzen Übung, nicht das einer Aufgabe darin
-// Ohne eigene Herkunft wirft der Browser schon beim Lesen von localStorage und Cookies einen Fehler: leerer Ersatz im Speicher
+// Läuft im abgeschotteten Rahmen:
+// - Ohne eigene Herkunft wirft der Browser schon beim Lesen von localStorage und Cookies einen Fehler: leerer Ersatz im Speicher.
+// - H5P legt einen Teil seiner Daten erst an, wenn jQuery „fertig“ meldet. Der Baustein wartet nicht darauf, dann bricht der Start
+//   je nach Ladezeit ab. Deshalb startet die Seite H5P selbst (preventH5PInit: false heißt dort: nicht starten).
+// - Es zählt das Ergebnis der ganzen Übung. Buch und Spalte melden es erst am Ende oder gar nicht, dort zählt nach jeder Aufgabe der Zwischenstand.
+// - YouTube läuft in einem abgeschotteten Rahmen nicht und soll ohne Klick nichts laden: Der Knopf bittet das Heft, das Video zu zeigen (viewer.js).
 const SKRIPT = `
 (function () {
   ['localStorage', 'sessionStorage'].forEach(function (n) {
@@ -189,25 +193,51 @@ const SKRIPT = `
   });
   Object.defineProperty(document, 'cookie', { configurable: true, get: function () { return ''; }, set: function () {} });
   var hier = location.pathname, el = document.getElementById('h5p');
-  var melden = function (d) { parent.postMessage(Object.assign({ type: 'heft-uebung' }, d), location.origin); };
+  var senden = function (type, d) { parent.postMessage(Object.assign({ type: type }, d), location.origin); };
   var kaputt = function (x) { console.error(x); el.textContent = 'Die Übung lässt sich nicht öffnen. Bitte neu laden oder der Lehrkraft Bescheid geben.'; };
+  var melden = function (score, max, fertig) { senden('heft-uebung', { score: max > 0 ? score : null, max: max > 0 ? max : null, fertig: fertig || (max > 0 && score >= max) }); };
+  var ergebnis = function (e) {
+    var verb = e.getVerb();
+    if (verb !== 'completed' && verb !== 'answered') return;
+    if (!e.getVerifiedStatementValue(['context', 'contextActivities', 'parent'])) return melden(e.getScore(), e.getMaxScore(), verb === 'completed');
+    if (verb !== 'answered' && !(e.getScore() > 0)) return; // ein Kapitel nur angesehen
+    var ganz = H5P.instances[0], art = ganz && ganz.libraryInfo && ganz.libraryInfo.machineName;
+    if ((art === 'H5P.InteractiveBook' || art === 'H5P.Column') && ganz.getMaxScore && ganz.getMaxScore() > 0) melden(ganz.getScore(), ganz.getMaxScore(), false);
+  };
+  var youtube = function (alt) {
+    var neu = function YouTube(quellen) {
+      var id = (/(?:youtu\\.be\\/|\\/embed\\/|\\/v\\/|\\/shorts\\/|[?&]v=)([\\w-]{11})/.exec(quellen[0].path) || [])[1], ich = this, nichts = function () {};
+      var zeigen = function () { if (id) senden('heft-video', { id: id }); };
+      ich.play = zeigen; // der Startknopf interaktiver Videos liegt über unserem Knopf
+      ['pause', 'seek', 'mute', 'unMute', 'setVolume', 'setPlaybackRate', 'setQuality', 'setCaptionsTrack', 'getCaptionsTrack', 'getQualities', 'getQuality', 'getPlaybackRates'].forEach(function (n) { ich[n] = nichts; });
+      ['getCurrentTime', 'getDuration', 'getBuffered', 'getVolume'].forEach(function (n) { ich[n] = function () { return 0; }; });
+      ich.isMuted = function () { return false; };
+      ich.getPlaybackRate = function () { return 1; };
+      ich.pressToPlay = false;
+      ich.appendTo = function (c) {
+        var k = document.createElement('button');
+        k.type = 'button'; k.className = 'heft-video'; k.textContent = id ? '▶ YouTube-Video ansehen' : 'Das YouTube-Video lässt sich nicht öffnen.'; k.disabled = !id;
+        k.onclick = function (e) { e.stopPropagation(); zeigen(); };
+        c.append(k);
+      };
+    };
+    neu.canPlay = alt.canPlay;
+    return neu;
+  };
   try {
     new H5PStandalone.H5P(el, {
-      id: '1', h5pJsonPath: hier + 'paket', embedType: 'div', icon: false, frame: true, copyright: true,
+      id: '1', h5pJsonPath: hier + 'paket', embedType: 'div', icon: false, frame: true, copyright: true, reportingIsEnabled: true, preventH5PInit: false,
       frameJs: '/h5p-baustein/frame.bundle.js', frameCss: '/h5p-baustein/styles/h5p.css', translations: { H5P: ${JSON.stringify(L10N)} }
     }).then(function () {
-      H5P.externalDispatcher.on('xAPI', function (e) {
-        var verb = e.getVerb();
-        if (verb !== 'completed' && verb !== 'answered') return;
-        if (e.getVerifiedStatementValue(['context', 'contextActivities', 'parent'])) return;
-        var max = e.getMaxScore(), score = e.getScore();
-        melden({ score: max > 0 ? score : null, max: max > 0 ? max : null, fertig: verb === 'completed' || (max > 0 && score >= max) });
-      });
+      H5P.externalDispatcher.on('xAPI', ergebnis);
+      (H5P.videoHandlers || []).forEach(function (v, i, alle) { if (v === H5P.VideoYouTube) alle[i] = youtube(v); }); // dieselbe Liste, H5P.Video hat sie schon
+      H5P.preventInit = true;
+      H5P.jQuery(function () { try { H5P.init(document.body); } catch (x) { kaputt(x); } });
     }).catch(kaputt);
   } catch (x) { kaputt(x); }
 })();`;
 const SEITE = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>H5P</title>
-<style>body{margin:0;padding:12px;background:#fff;font-family:Calibri,Arial,sans-serif}#h5p{max-width:1100px;margin:0 auto}</style></head>
+<style>body{margin:0;padding:12px;background:#fff;font-family:Calibri,Arial,sans-serif}#h5p{max-width:1100px;margin:0 auto}.heft-video{display:block;box-sizing:border-box;width:100%;min-height:180px;border:0;background:#1c2b3a;color:#fff;font:600 18px Calibri,Arial,sans-serif;cursor:pointer}.h5p-interactive-video .heft-video{font-size:0}</style></head>
 <body><div id="h5p"></div><script src="/h5p-baustein/main.bundle.js"></script><script>${SKRIPT}</script></body></html>`;
 
 function register(app) {

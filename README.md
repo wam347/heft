@@ -888,11 +888,15 @@ Fertige Übungen als Seite im Lernportfolio, mit Punkten in Statusmatrix, Lernst
   bekommt den Titel aus LearningApps. Im Ordner `Downloads` bleibt das Paket ein Download, ebenso SCORM-Pakete anderer Anbieter.
 - **Punkte:** Das beste Ergebnis zählt. Alles richtig, oder bei H5P die ganze Übung beendet: Status **abgegeben**. Sonst bleibt es
   bei **begonnen**, und der Schüler drückt **✓ Ich bin fertig**. Manche Übungen melden keine Punkte (z. B. Akkordeon, Pinnwand).
-  Zuordnungen in LearningApps melden erst dann 100 Punkte, wenn alles stimmt.
+  LearningApps meldet mit jedem Klick auf „Prüfen“: je Element richtig oder falsch, daraus wird der Anteil von 100 Punkten.
+  Bei H5P zählt das Ergebnis der ganzen Übung, im Buch (Interactive Book) und in der Spalte nach jeder Aufgabe der Zwischenstand.
 - **Nur Übung:** Die Punkte meldet der Browser, sie lassen sich fälschen. Im Ordner `00_Prüfungen` lehnt das Heft solche Dateien ab.
 - **Neue Fassung:** Ersetzen gilt sofort für alle, Punkte bleiben. Ein Zwischenstand in der Übung wird nicht gespeichert.
 - **Abschottung (H5P):** Pakete enthalten fremden Code. Er läuft in einem Rahmen ohne Cookie und ohne Zugriff auf das Heft und lädt
-  nichts von fremden Servern. Ein eingebettetes YouTube-Video bleibt deshalb leer; Videos gehören als Datei ins Paket.
+  nichts von fremden Servern.
+- **YouTube in H5P:** Im Paket steht nur ein Link. Statt des Videos erscheint ein Knopf, das Heft zeigt das Video dann in einem eigenen
+  Fenster (youtube-nocookie.com), und erst nach dem Hinweis, dass Google die IP-Adresse erfährt. In interaktiven Videos fehlen dabei die
+  eingebauten Fragen und Texte; dafür das Video als Datei ins Paket legen. Andere fremde Videos bleiben leer.
 - **Fehlende Bausteine:** Pakete von h5p.org sind manchmal unvollständig. Das Heft sagt das beim Hochladen; in Lumi öffnen und neu speichern.
 - Das Abspielprogramm liegt in `public/h5p-baustein/` ([h5p-standalone](https://github.com/tunapanda/h5p-standalone) 3.8.2, MIT; der
   enthaltene H5P-Kern von H5P Group steht unter GPL-3.0). Aktualisieren: Ordner `dist` des npm-Pakets hierher kopieren.
