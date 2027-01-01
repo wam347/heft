@@ -413,6 +413,12 @@ Beim Abgleich wird das Textfeld aus dem Blatt entfernt und durch ein Eingabefeld
 | `4 Steckplätze`, `256 GB (…)` | Zahl mit Einheit, auch als Wort; Klammerzusatz zählt nicht |
 | `?Musterlösung` | Freitext ohne Prüfung, Lösung nach der Abgabe aufdeckbar |
 
+**Freitexte durchsehen:** Nach der Abgabe öffnet die Lehrkraft im Blatt **💬 Freitexte**. Dort stehen alle Freitexte neben der
+Musterlösung, und sie tippt richtig, teilweise oder falsch an. Lernende sehen das Zeichen, sobald das Blatt korrigiert ist.
+Mit `KI_URL`, `KI_KEY` und `KI_MODELL` kommt dort der Knopf **🤖 KI-Vorschlag holen** dazu (jede OpenAI-Schnittstelle, für IONOS
+`KI_URL=https://openai.inference.de-txl.ionos.com/v1`). Die KI bekommt Aufgabe, Musterlösung und Antwort, aber weder Name noch
+Klasse. Sie vergibt keine Punkte, und bei Prüfungen gibt es sie nicht. Ohne `KI_URL` ist sie aus. Technik: `src/ki.js`.
+
 In alle Eingabefelder (auch Freitext) tippen die Schüler direkt hinein. Auf dem iPad kann man mit dem Apple Pencil
 auch direkt ins Feld schreiben: iPadOS wandelt die Handschrift automatisch in Text um (Funktion „Handschrift“/Scribble,
 Einstellungen → Apple Pencil).

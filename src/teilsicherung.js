@@ -164,7 +164,7 @@ class Teil {
     if (!student || this.map.copies?.has(c.id)) return;
     if (this.geloescht.has(`${c.id}:${c.created_at}`)) return; // als PDF gesichert und gelöscht (Prüfung)
     const sheet = this.blatt(c.sheet_id, neu);
-    const kinder = Object.fromEntries(['layers', 'feedback', 'checks', 'questions', 'events'].map((t) => [t, this.rows(t, 'copy_id = ?', c.id)]));
+    const kinder = Object.fromEntries(['layers', 'feedback', 'checks', 'questions', 'events', 'ki_urteile'].map((t) => [t, this.rows(t, 'copy_id = ?', c.id)]));
     const leer = c.status === 'offen' && c.score == null && !c.kompetenz && !kinder.layers.length && !kinder.feedback.length && !kinder.checks.length && !kinder.questions.length;
     if (!sheet) {
       if (!leer) this.zahl.ohneBlatt++; // Blatt oder Klasse gibt es heute nicht mehr
@@ -194,6 +194,7 @@ class Teil {
     for (const l of kinder.layers) this.insert('layers', { ...l, copy_id: id, updated_by: this.user(l.updated_by), rev: Math.max(l.rev || 0, heute?.find((x) => x.kind === l.kind)?.rev || 0) + 1 });
     for (const f of kinder.feedback) this.insert('feedback', { ...f, copy_id: id, author_id: this.user(f.author_id) });
     for (const x of kinder.checks) this.insert('checks', { ...x, copy_id: id });
+    for (const k of kinder.ki_urteile) db.prepare('INSERT INTO ki_urteile (copy_id, field_id, version_id, antwort_hash, vorschlag, hinweis, urteil, urteil_von, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, k.field_id, version, k.antwort_hash, k.vorschlag, k.hinweis, k.urteil, this.user(k.urteil_von) ?? null, k.at);
     for (const e of kinder.events) this.insert('events', { ...e, copy_id: id, by_user: this.user(e.by_user) });
     for (const q of kinder.questions) {
       const u = this.user(q.user_id);

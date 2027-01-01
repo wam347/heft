@@ -20,6 +20,11 @@ module.exports = {
     process.env.MATERIAL_DIR ||
       (process.env.MATERIAL_REPO_URL ? path.join(DATA_DIR, 'material') : path.join(__dirname, '..', 'beispiel-material'))
   ),
+  // KI-Vorschlag für Freitexte (OpenAI-Schnittstelle, z. B. IONOS AI Model Hub); ohne KI_URL ausgeschaltet
+  KI_URL: /^(aus|off|none)$/i.test(process.env.KI_URL || '') ? '' : (process.env.KI_URL || '').trim().replace(/\/+$/, ''),
+  KI_KEY: (process.env.KI_KEY || '').trim(),
+  KI_MODELL: (process.env.KI_MODELL || 'Qwen/Qwen3.5-9B').trim(),
+  KI_TIMEOUT: Math.max(5, Number(process.env.KI_TIMEOUT) || 60),
   SYNC_INTERVAL_MIN: Number(process.env.SYNC_INTERVAL_MIN || 5),
   WEBHOOK_SECRET: process.env.WEBHOOK_SECRET || '',
 

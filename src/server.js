@@ -782,6 +782,8 @@ api.get('/copies/:id', auth.requireUser, async (req, res) => {
     mustSubmit: isExam || cfgS.mustSubmit,
     runs: isExam ? [] : selfcheck.runsOf(copy.id),
     solutionAt: copy.solution_at,
+    // Urteile der Lehrkraft zu Freitexten: Schüler sehen sie erst, wenn das Blatt korrigiert ist
+    freitext: !isExam && sheet.kind === 'pdf' && (role === 'teacher' || copy.status === 'korrigiert') ? require('./ki').urteile(copy) : {},
     results: live ? live.results : evaluated || role === 'teacher' || sheet.kind === 'webapp' ? JSON.parse(copy.results_json || 'null') : null,
     score: live ? live.score : evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.score : null,
     maxScore: live ? live.max : evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.max_score : null,
@@ -1075,6 +1077,7 @@ require('./ocr').register(api);
 require('./classroom').register(api);
 require('./quiz').register(api);
 require('./fehler').register(api);
+require('./ki').register(api);
 require('./textbausteine').register(api);
 require('./woche').register(api);
 require('./pizza').register(api);

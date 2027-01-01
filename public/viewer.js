@@ -889,6 +889,14 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         : h('button', { title: 'Freiwillig: Deine Lehrkraft schaut sich das Blatt an.', onclick: submit }, 'Freiwillig abgeben'));
     }
     if (data.runs?.length) actions.push(runsMenu());
+    if (role === 'teacher' && !board && !data.exam && data.sheet.kind === 'pdf' && ['abgegeben', 'korrigiert'].includes(status) && fields.some((f) => f.type === 'frei' && f.solution)) {
+      actions.push(h('button', { title: 'Alle Freitexte dieses Blatts neben der Musterlösung durchsehen', onclick: async () => {
+        try {
+          const { freitexte } = await import('/ki-ui.js');
+          await freitexte({ h, api, toast, copyId, name: data.studentName, onChange: (u) => { data.freitext = u; pageEls.forEach((_, i) => renderFields(i)); } });
+        } catch (e) { toast(e.message, true); }
+      } }, '💬 Freitexte'));
+    }
     if (role === 'teacher' && !board) {
       if (status === 'abgegeben' || status === 'korrigiert') {
         actions.push(h('button', { onclick: () => changeStatus('return', 'Zurückgegeben – der Schüler kann wieder bearbeiten.') }, 'Zurückgeben'));
@@ -2018,6 +2026,8 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         });
       }
       wrap.append(input);
+      const urteil = f.type === 'frei' ? data.freitext?.[f.id] : null;
+      if (urteil) wrap.append(h('span', { class: `mark urteil ${urteil}`, title: { r: 'richtig', t: 'teilweise richtig', f: 'falsch' }[urteil] }, { r: '✓', t: '≈', f: '✗' }[urteil]));
       if (ok === true || ok === false) wrap.append(h('span', { class: 'mark' }, ok ? '✓' : '✗'));
       if (showSolutions && f.type === 'check') {
         // Ankreuzfeld: farbiger Rahmen = muss angekreuzt sein

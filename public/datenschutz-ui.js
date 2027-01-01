@@ -45,6 +45,7 @@ const TEXT = [
     'Benachrichtigungen sind freiwillig. Sie kommen über den Dienst deines Geräts, zum Beispiel von Apple oder Google. Der Inhalt ist auf dem Weg verschlüsselt. Du kannst sie unter „Konto“ ausschalten.',
     'Das Wetter holt der Server. Der Wetterdienst erfährt nichts über dich.',
     'Andere Lern-Apps, die du in JBS öffnest, bekommen deinen Vornamen, deine Klasse und eine Kennnummer. Außerdem sehen sie, ob du Schüler oder Lehrkraft bist.',
+    'Die Schule kann für Übungsblätter eine KI-Hilfe einschalten. Dann gehen die Aufgabe, die Musterlösung und dein getippter Freitext an einen KI-Dienst. Dein Name und deine Klasse gehen nicht mit. Schreibe deshalb keine persönlichen Dinge in die Felder. Die KI macht der Lehrkraft nur einen Vorschlag. Die Lehrkraft entscheidet. Bei Prüfungen gibt es keine KI.',
     'Öffnest du einen Link zu einer fremden Seite, gelten deren Regeln.',
   ]],
   ['Wie lange bleiben die Daten?', [
