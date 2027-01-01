@@ -33,6 +33,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Verpasst | Schüler sehen für die Tage, an denen sie gefehlt haben, was dran war und was noch offen ist |
 | Lernstand-Blatt | Eine Seite A4 je Schüler zum Drucken, für Gespräche |
 | Kompetenzen | Was jeder schon kann, mit Zertifikat als PDF |
+| Pfad und Karte | Dasselbe Lernportfolio als Liste, Lernpfad oder Lernkarte, je Klasse einschaltbar; die Schüler wählen selbst |
 | Klassen-Pizza | Alle 16 erledigten Blätter der Klasse ein neuer Belag, ohne Namen |
 | Suche | Über Titel und Text aller Blätter, eigene Eintragungen, Seiten, Notizblock, ToDos, Termine, Links und Pinnwand |
 | Benachrichtigungen | Aufs iPad/Handy/PC: neues Blatt, Abgabe morgen, Korrektur oder Rückmeldung da, Pinnwand-Nachricht (je Art abschaltbar) |
@@ -772,6 +773,19 @@ einen Schüler oder für die ganze Klasse. Schüler können ihr eigenes selbst d
 - **Lernkarten** stehen als Zahl auf dem Zertifikat, entscheiden aber nichts. **Prüfungen** zählen nicht, sie haben eine Note.
 - Lehrkräfte sehen und bestätigen nur ihre Fächer. Steht nicht alles auf dem Zertifikat, steht das unten dabei.
 
+### Liste, Pfad und Karte
+
+Lehrkräfte schalten es im Notizbuch der Klasse mit **🧭 Pfad und Karte einschalten** frei (am Anfang aus, zieht beim Hochstufen mit
+um). Dann steht in „Mein Lernportfolio“ ein Umschalter. Die Schüler wählen selbst, am Anfang steht die Liste; gemerkt wird die Wahl
+je Klasse auf dem Gerät. Lehrkräfte sehen immer zuerst die Liste, Pfad und Karte zeigen ihnen eine Vorschau ohne Lernstand.
+
+- **Gleiche Blätter:** Pfad und Karte sind nur andere Ansichten der Liste. Nichts ist gesperrt, niemand muss etwas anlegen.
+- **Station = Kompetenz** aus `_Kompetenzen.txt`, mit allen Blättern und Lern-Apps dieser Nummern. Die Reihenfolge ist die
+  der Liste, also nach den Nummern der Klasse. Blätter ohne Station stehen darunter bei „Dazu in diesem Thema“.
+- **Geschafft** ist eine Station nach derselben Regel wie im Reiter Lernstand, auch mit dem Urteil der Lehrkraft.
+- **Hier weiter** zeigt auf das erste Blatt der ersten offenen Station: zuerst, was noch nicht bearbeitet ist, dann Blätter unter 70 %.
+- **Karte:** ein Kreis je Thema des Lernfelds. Antippen öffnet das Thema im Pfad.
+
 ### Schuljahreswechsel
 
 **Konto → Schuljahreswechsel** (ab Klassenleitung): je Klasse „hochstufen“ (z. B. IT10A → IT11A, neues Schuljahr) oder „Ausbildung
@@ -862,6 +876,7 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/fehler.js`, `src/textbausteine.js` | Fehlerübersicht je Blatt, Textbausteine der Lehrkräfte |
 | `src/methoden.js` | Kartenabfrage, Zielscheibe, Lerntempoduett, Helfersystem |
 | `src/kompetenzen.js`, `public/kompetenz-ui.js` | Kompetenzen und Zertifikat |
+| `src/lernpfad.js`, `public/lernpfad-ui.js` | Lernportfolio als Pfad oder Karte |
 | `src/verpasst.js`, `src/standblatt.js` | „Das habe ich verpasst“, Lernstand-Blatt als PDF |
 | `src/quiz.js`, `src/pizza.js`, `src/woche.js` | Live-Quiz, Klassen-Pizza, Wochenrückblick |
 | `src/wechsel.js` | Klassenwechsel eines Schülers mit seinem Stand |

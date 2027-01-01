@@ -397,7 +397,7 @@ api.get('/classes/:id/notebook', auth.requireUser, (req, res) => {
     }
     if (items.length || sec.area === 'eigene') result.push({ id: sec.id, title: sec.title, area: sec.area, folder: sec.folder, items });
   }
-  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, beruf: cls.beruf || '', berufGuess: require('./export').guessBeruf(cls.archived_name || cls.name), sharingLocked: !!cls.sharing_locked, examRunning: running || null, archived: !!cls.archived || frueher, frueher, lernfelder: themen.subjectsOf(cls.id), ...(teacher ? { themen: !staff.isStaffName(cls.name), neueThemen: themen.waiting(cls, req.user), leitung: lead, faecher: lead ? rollen.columnKeys(cls.id) : [], pruefungsFaecher: faecher, pruefungsArten: exams.ARTEN } : {}) }, teacher, sections: result });
+  res.json({ class: { id: cls.id, name: cls.name, schoolYear: cls.school_year, beruf: cls.beruf || '', berufGuess: require('./export').guessBeruf(cls.archived_name || cls.name), sharingLocked: !!cls.sharing_locked, lernpfad: !!cls.lernpfad, examRunning: running || null, archived: !!cls.archived || frueher, frueher, lernfelder: themen.subjectsOf(cls.id), ...(teacher ? { themen: !staff.isStaffName(cls.name), neueThemen: themen.waiting(cls, req.user), leitung: lead, faecher: lead ? rollen.columnKeys(cls.id) : [], pruefungsFaecher: faecher, pruefungsArten: exams.ARTEN } : {}) }, teacher, sections: result });
 });
 
 // Leere Seite (kariert/liniert/blanko) im eigenen Heft anlegen.
@@ -552,6 +552,7 @@ api.get('/offline/list', auth.requireUser, (req, res) => {
   for (const c of classes) {
     urls.add(`/api/classes/${c.id}/notebook`);
     urls.add(`/api/classes/${c.id}/boards`);
+    if (c.lernpfad && !exams.runningExam(c.id)) urls.add(`/api/classes/${c.id}/lernpfad`);
   }
   const addCopy = (c) => {
     urls.add(`/api/copies/${c.id}`);
@@ -1087,6 +1088,7 @@ require('./methoden').register(api);
 require('./verpasst').register(api);
 require('./standblatt').register(api);
 require('./kompetenzen').register(api);
+require('./lernpfad').register(api);
 require('./auftrag').register(api);
 require('./progress').register(api);
 require('./schoolyear').register(api);

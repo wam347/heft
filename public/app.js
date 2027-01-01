@@ -15,6 +15,7 @@ import { themenView } from './themen-ui.js';
 import { teachersCard, staffRoles } from './rollen-ui.js';
 import { foldable, underSubjects } from './folds.js';
 import { kompetenzCard } from './kompetenz-ui.js';
+import { ansichten } from './lernpfad-ui.js';
 import { jobsView, viewJob } from './auftrag-ui.js';
 import { errorsView } from './fehler-ui.js';
 import { weekView } from './woche-ui.js';
@@ -1165,7 +1166,15 @@ async function viewClass(id, tab = 'heft', sub = '') {
             viewClass(id, tab);
           },
         }, bd.locked ? '🔒 Teilen gesperrt – entsperren' : '🔓 Teilen sperren'),
-        h('button', { title: 'Leere Tafel zeigen – die Schüler folgen live. Ein Arbeitsblatt präsentierst du über seine Vorschau.', onclick: () => startPresent({ classId: cls.id }) }, '▶ Tafel präsentieren')
+        h('button', { title: 'Leere Tafel zeigen – die Schüler folgen live. Ein Arbeitsblatt präsentierst du über seine Vorschau.', onclick: () => startPresent({ classId: cls.id }) }, '▶ Tafel präsentieren'),
+        cls.archived || !cls.themen ? null : h('button', {
+          title: 'Die Schüler können ihr Lernportfolio dann auch als Pfad oder Karte ansehen. Jeder wählt selbst, am Anfang steht die Liste.',
+          onclick: async () => {
+            await api(`/classes/${cls.id}/lernpfad`, { method: 'PUT', body: { an: !cls.lernpfad } });
+            toast(cls.lernpfad ? 'Die Klasse sieht nur noch die Liste.' : 'Die Klasse kann jetzt zwischen Liste, Pfad und Karte wählen.');
+            viewClass(id, tab);
+          },
+        }, cls.lernpfad ? '🧭 Pfad und Karte ausschalten' : '🧭 Pfad und Karte einschalten')
       )
     );
     const pizza = cls.archived ? null : await api(`/classes/${cls.id}/pizza`).catch(() => null);
@@ -1262,6 +1271,7 @@ async function viewClass(id, tab = 'heft', sub = '') {
     body.push(h('div', { class: 'section' + (sec.title.includes(' › ') ? ' sub' : '') }, sectionHead(sec.title), list));
   }
   if (treeSlot) treeSlot.append(...underSubjects(h, cls, [...tree.children.values()], treeNames, (n) => renderFolder(n, cls.id, nb.teacher, 0)));
+  if (treeSlot && cls.lernpfad && !examMode) body.splice(body.indexOf(treeSlot), 0, ...ansichten(nb, treeSlot, { h, api, toast, me }));
 
   if (examMode) return $app.replaceChildren(...head, ...body);
 

@@ -1209,3 +1209,44 @@ body:has(#quiz-pill) #meth-pills { bottom: 4.2rem; }
 .field .mark.urteil { top: auto; bottom: 2px; font-size: 15px; background: #fff; border-radius: 4px; padding: 0 2px; }
 .field .mark.urteil.r { color: #1b8a3a; } .field .mark.urteil.t { color: #b25e00; } .field .mark.urteil.f { color: #c62828; }
 .ki-hinweis.r b { color: #1b8a3a; } .ki-hinweis.t b { color: #b25e00; } .ki-hinweis.f b { color: #c62828; }
+
+/* Liste, Pfad oder Karte (lernpfad-ui.js) */
+.lansicht { display: inline-flex; margin-bottom: .8rem; border: 1px solid var(--line); border-radius: 99px; overflow: hidden; background: var(--card); }
+.lansicht button { border: 0; border-radius: 0; background: none; padding: .45rem 1rem; min-height: 40px; }
+.lansicht button[aria-pressed=true] { background: var(--jbs-blau); color: #fff; }
+.lpfad .kompbar { flex: 0 1 8rem; }
+.lpfad .kompbar + .finfo { margin-left: 0; }
+.lweiter { margin: .6rem .7rem; }
+.lweiter .btn { white-space: normal; }
+.lstationen { list-style: none; margin: .5rem 0 .3rem 1.1rem; padding: 0; }
+.lstation { position: relative; display: flex; gap: .8rem; padding: .5rem .6rem .7rem; border: 2px solid transparent; border-radius: var(--radius); }
+.lstation:not(:last-child)::before { content: ''; position: absolute; left: calc(.6rem + 1.05rem); top: 2.5rem; bottom: -.8rem; width: .3rem; background: #d3d6da; }
+.lstation.erreicht:not(:last-child)::before { background: #1b8a3a; }
+.lstation.hier { background: var(--accent-soft); border-color: var(--jbs-blau); }
+.lpunkt { position: relative; z-index: 1; flex: none; width: 2.4rem; height: 2.4rem; display: grid; place-items: center; border-radius: 50%; border: 3px solid #b9bdc2; background: var(--card); font-weight: 700; }
+.lstation.erreicht .lpunkt { background: #1b8a3a; border-color: #1b8a3a; color: #fff; }
+.lstation.hier .lpunkt { background: var(--jbs-blau); border-color: var(--jbs-blau); color: #fff; }
+.ltext { flex: 1; min-width: 0; padding-top: .35rem; overflow-wrap: anywhere; }
+.lblaetter { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .45rem; }
+.lblatt { padding: .4rem .7rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); overflow-wrap: anywhere; }
+.lblatt.fertig { background: var(--korrigiert); border-color: var(--korrigiert); }
+.lblatt.nochmal { background: var(--begonnen); border-color: var(--begonnen); }
+.lrest { margin: .4rem 0 .8rem 1.1rem; padding: 0 .6rem; }
+.lkarte { display: grid; row-gap: 1.6rem; padding: .8rem 0 1rem; }
+.lknoten { position: relative; display: flex; flex-direction: column; align-items: center; gap: .4rem; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--ink); white-space: normal; }
+.lknoten[data-zu]:not([data-zu=''])::before { content: ''; position: absolute; background: #d3d6da; }
+.lknoten[data-zu=rechts]::before, .lknoten[data-zu=links]::before { top: 2.1rem; width: 100%; height: .5rem; }
+.lknoten[data-zu=rechts]::before { left: 50%; } .lknoten[data-zu=links]::before { right: 50%; }
+.lknoten[data-zu=unten]::before { top: 2.3rem; bottom: -3.9rem; left: calc(50% - .25rem); width: .5rem; }
+.lknoten.voll::before { background: #1b8a3a !important; }
+.lkreis { position: relative; z-index: 1; width: 4.7rem; height: 4.7rem; display: grid; place-items: center; border-radius: 50%; background: conic-gradient(var(--jbs-blau) var(--anteil, 0%), #b9bdc2 0); }
+.lkreis > span { width: 3.7rem; height: 3.7rem; display: grid; place-items: center; border-radius: 50%; background: var(--card); font-size: 1.15rem; font-weight: 700; }
+.lknoten.voll .lkreis { background: #1b8a3a; } .lknoten.voll .lkreis > span { background: var(--korrigiert); }
+.lknoten.hier .lkreis { outline: 3px solid var(--jbs-blau); outline-offset: 3px; } .lknoten.hier .lkreis > span { background: var(--accent-soft); }
+.lname { position: relative; z-index: 1; max-width: 92%; padding: .15rem .3rem; background: var(--bg); text-align: center; font-weight: 600; overflow-wrap: anywhere; }
+.lname small { display: block; color: var(--jbs-blau); }
+@media (max-width: 560px) { .lansicht { display: flex; } .lansicht button { flex: 1; padding: .45rem .3rem; } .lstationen, .lrest { margin-left: 0; } }
+.lansicht button { text-align: center; justify-content: center; }
+.lpfad .finfo { white-space: nowrap; }
+.lpfad details.folder { scroll-margin-top: calc(var(--topbar-h) + .8rem); }
+@media (max-width: 560px) { .lpfad .kompbar { display: none; } .lpfad .finfo { margin-left: auto !important; } .lpfad details.folder details.folder { margin-left: 0; } }
