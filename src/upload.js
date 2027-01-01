@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const db = require('./db');
 const cfg = require('./config');
@@ -14,6 +15,7 @@ const auth = require('./auth');
 const rollen = require('./rollen');
 const verweis = require('./verweis');
 const { isExamFolder } = require('./exams');
+const uebung = require('./uebung');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS uploads (
@@ -63,6 +65,16 @@ function themaName(raw) {
   return name;
 }
 
+// Link zu LearningApps: Heft legt dafür dieselbe .webapp-Datei an, die man auch ins Material-Repo legen kann
+function ausLink(link, titel) {
+  const id = uebung.learningappsId(link);
+  if (!id) throw new Hinweis('Das ist kein Link zu einer Übung auf learningapps.org. Bitte in LearningApps unter der Übung den Link kopieren.');
+  const name = sauber(titel).replace(/\.webapp$/i, '');
+  if (!name) throw new Hinweis('Bitte einen Namen angeben, am besten mit Nummer.');
+  dateiName(`${name}.pdf`); // dieselben Regeln für den Namen
+  return { name: `${name}.webapp`, inhalt: Readable.from([Buffer.from(`url: ${uebung.learningappsUrl(id)}\nanmeldung: nein\n`)]) };
+}
+
 // ---------- Ablage ----------
 // Datei aus der Anfrage ablegen. Zwischenstand in tmp/, das ist in keiner Sicherung.
 async function ablegen(req, name) {
@@ -87,6 +99,7 @@ async function ablegen(req, name) {
     const head = Buffer.concat(kopf);
     const ok = !art || (art === 'pdf' ? head.subarray(0, 5).toString('latin1') === '%PDF-' : art === 'zip' ? head.subarray(0, 2).toString('latin1') === 'PK' : head.readUInt32BE(0) === 0xd0cf11e0);
     if (!ok) throw new Hinweis(head.length > 3 && head.readUInt32BE(0) === 0xd0cf11e0 ? 'Die Datei hat ein Kennwort oder ein altes Format. Bitte ohne Kennwort neu speichern.' : 'Die Datei ist beschädigt oder hat die falsche Endung.');
+    if (/\.h5p$/i.test(name)) await uebung.oeffnen(fs.readFileSync(tmp)).catch((e) => { throw e instanceof uebung.PaketFehler ? new Hinweis(e.message) : e; });
     const ablage = `${hash.digest('hex').slice(0, 40)}/${name}`;
     const ziel = path.join(DIR, ablage);
     fs.mkdirSync(path.dirname(ziel), { recursive: true });
@@ -191,12 +204,13 @@ function register(api) {
         t = [...cat.topics.values()].find((x) => x.src.toLowerCase() === home.toLowerCase()) || null;
       }
       if (t) home = t.src.replace(/\/\.$/, '');
-      const name = dateiName(q('name'));
+      const link = q('link') ? ausLink(q('link'), q('name')) : null;
+      const name = link ? link.name : dateiName(q('name'));
       const src = [home, q('lehrer') === '1' ? '_Lehrer' : '', name].filter(Boolean).join('/');
       const da = () => [...themen.catalog().sources, ...all().map((u) => u.src)].some((s) => s.toLowerCase() === src.toLowerCase());
       const doppelt = () => new Hinweis(`„${name}“ gibt es in diesem Thema schon. Zum Ändern „Ersetzen“ nehmen, sonst die Datei anders nennen.`);
       if (da()) throw doppelt();
-      const d = await ablegen(req, name);
+      const d = await ablegen(link ? link.inhalt : req, name);
       if (da()) { aufraeumen(d.ablage); throw doppelt(); }
       db.transaction(() => {
         const eigen = !t || (t.files.length > 0 && t.files.every((f) => f.upload?.eigenes_thema));
@@ -221,8 +235,9 @@ function register(api) {
     try {
       const name = path.posix.basename(x.u.src);
       const ext = path.extname(name).toLowerCase();
-      if (path.extname(String(req.query.name || '')).toLowerCase() !== ext) throw new Hinweis(`Bitte wieder eine Datei mit der Endung ${ext} wählen.`);
-      const d = await ablegen(req, name);
+      const link = ext === '.webapp' ? ausLink(String(req.query.link || ''), name) : null;
+      if (!link && path.extname(String(req.query.name || '')).toLowerCase() !== ext) throw new Hinweis(`Bitte wieder eine Datei mit der Endung ${ext} wählen.`);
+      const d = await ablegen(link ? link.inhalt : req, name);
       const jetzt = db.prepare('SELECT ablage FROM uploads WHERE id = ?').get(x.u.id);
       if (!jetzt) { aufraeumen(d.ablage); return bad(res, 404, 'Die Datei wurde inzwischen gelöscht.'); }
       db.prepare("UPDATE uploads SET ablage = ?, bytes = ?, at = datetime('now') WHERE id = ?").run(d.ablage, d.bytes, x.u.id);

@@ -1947,7 +1947,8 @@ _Umzug.txt                                 → Liste der umbenannten Ordner und 
       h('pre', { class: 'tree' }, `name: Netzwerk-Rallye
 app: netzwerk-rally
 url: https://rallye.example.de/`),
-      h('p', { class: 'small' }, 'Apps ohne Anmeldung: Zeile ', h('code', {}, 'anmeldung: nein'), ' ergänzen. Dann ist keine Registrierung nötig, und die Schüler melden selbst, dass sie fertig sind.')
+      h('p', { class: 'small' }, 'Apps ohne Anmeldung: Zeile ', h('code', {}, 'anmeldung: nein'), ' ergänzen. Dann ist keine Registrierung nötig, und die Schüler melden selbst, dass sie fertig sind.'),
+      h('p', { class: 'small' }, 'LearningApps und H5P: das SCORM-Paket (ZIP) oder die .h5p-Datei in den Ordner des Themas legen, oder im Reiter „Themen“ hochladen. Die Punkte erscheinen von selbst.')
     ),
     h('h2', {}, 'Protokoll'),
     logBox);
@@ -1979,7 +1980,7 @@ async function viewPreview(sheetId) {
         } catch (x) {
           toast(x.message, true);
         }
-      } }, 'Webapp als Lehrkraft öffnen') : null,
+      } }, s.webapp.art ? 'Übung öffnen' : 'Webapp als Lehrkraft öffnen') : null,
       s.webapp ? h('span', { class: 'muted small' }, [s.webapp.app, s.webapp.url].filter(Boolean).join(' · ')) : null),
     s.webapp && !s.webapp.registered ? webappMissing(s) : null,
     s.fields.length ? h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, `Selbstkontrolle: ${s.fields.length} Lösungsfelder`),

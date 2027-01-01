@@ -21,11 +21,13 @@ const db = require('./db');
 const themen = require('./themen');
 const { extractSolutions, placeFieldsFromPdf } = require('./pptx');
 const { extractHtmlSheet, placeHtmlFields } = require('./html');
+const uebung = require('./uebung');
 const cfg = require('./config');
 
 const PDF_EXT = ['.pdf'];
 const OFFICE_EXT = ['.pptx', '.ppt', '.docx', '.doc', '.odt', '.odp', '.xlsx', '.ods'];
 const WEBAPP_EXT = ['.webapp'];
+const H5P_EXT = ['.h5p'];
 const HTML_EXT = ['.html', '.htm'];
 // "…_Lösung.pdf", "Lösungen.docx" usw.: nur für Lehrkräfte (kommt automatisch in den Lehrerbereich)
 const isSolutionFile = (file) => /(^|[\s_.-])l(ö|oe|o)sung(en)?$/i.test(path.basename(file.normalize('NFC'), path.extname(file)).trim());
@@ -135,7 +137,7 @@ const isSheetFile = (file) => !file.startsWith('_') && !IGNORE_FILES.test(file) 
 function isDownload(folder, file) {
   const ext = path.extname(file).toLowerCase();
   if (require('./cards').isCardFile(file) || require('./vocab').isVocabFile(file)) return false;
-  return (isDownloadFolder(folder) && !WEBAPP_EXT.includes(ext)) || ![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT, ...HTML_EXT].includes(ext);
+  return (isDownloadFolder(folder) && !WEBAPP_EXT.includes(ext)) || ![...PDF_EXT, ...OFFICE_EXT, ...WEBAPP_EXT, ...H5P_EXT, ...HTML_EXT].includes(ext);
 }
 
 async function convertToPdf(file, buf) {
@@ -231,6 +233,12 @@ function distributeSheet(sheetId) {
 // Arbeitsblatt), wird sie sofort umgestellt – auf der alten Version gibt es nichts, was verloren gehen könnte.
 function healCopyVersion(copy, sheet) {
   if (!copy || !sheet || !copy.version_id || copy.version_id === sheet.current_version_id || !sheet.current_version_id) return false;
+  // H5P und LearningApps: Auf der Seite selbst steht nichts vom Schüler, die Punkte hängen an der Kopie
+  if (sheet.kind === 'webapp' && uebung.art(JSON.parse(db.prepare('SELECT meta_json FROM versions WHERE id = ?').pluck().get(sheet.current_version_id) || '{}'))) {
+    db.prepare('UPDATE copies SET version_id = ?, update_available = 0 WHERE id = ?').run(sheet.current_version_id, copy.id);
+    copy.version_id = sheet.current_version_id;
+    return true;
+  }
   const old = db.prepare('SELECT pages_json, pdf_file FROM versions WHERE id = ?').get(copy.version_id);
   const wasDownload = !old || old.pages_json === '[]' || !old.pdf_file || !String(old.pdf_file).toLowerCase().endsWith('.pdf');
   if (sheet.kind === 'pdf' && wasDownload) {
@@ -288,14 +296,18 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
   const buf = fs.readFileSync(fullPath);
   const name = path.basename(fullPath);
   const ext = path.extname(name).toLowerCase();
-  if (asDownload) return importDownload(cls, section, buf, name, ext, relPath, commit, label);
+  // SCORM-Paket aus LearningApps: eine Seite statt eines Downloads (nicht im Ordner „Downloads“)
+  const paket = asDownload && ext === '.zip' && !isDownloadFolder(section.folder) ? await uebung.scorm(buf) : null;
+  if (asDownload && !paket) return importDownload(cls, section, buf, name, ext, relPath, commit, label);
+  const h5p = H5P_EXT.includes(ext);
+  if ((h5p || paket) && section.area === 'pruefung') throw new Error('Übungen aus H5P und LearningApps gehen nicht als Prüfung. Die Punkte sind nicht fälschungssicher.');
   // Bei PowerPoint zählt auch die Version der Lösungserkennung: wird sie verbessert, werden die Blätter neu eingelesen.
-  const EXTRACTOR = ext === '.pptx' ? `${cfg.LOESUNGSFARBE}:5` : HTML_EXT.includes(ext) ? 'html:2' : '';
+  const EXTRACTOR = ext === '.pptx' ? `${cfg.LOESUNGSFARBE}:5` : HTML_EXT.includes(ext) ? 'html:2' : h5p || paket ? 'uebung:1' : '';
   const hash = crypto.createHash('sha256').update(buf).update(EXTRACTOR).digest('hex');
   const base = label.slice(0, label.length - ext.length);
   const cards = require('./cards');
   const vocab = require('./vocab');
-  const kind = ext === '.webapp' ? 'webapp' : cards.isCardFile(name) ? 'karten' : vocab.isVocabFile(name) ? 'vokabeln' : 'pdf';
+  const kind = ext === '.webapp' || h5p || paket ? 'webapp' : cards.isCardFile(name) ? 'karten' : vocab.isVocabFile(name) ? 'vokabeln' : 'pdf';
 
   let sheet = db.prepare('SELECT * FROM sheets WHERE path = ?').get(relPath);
   const unlisted = name.startsWith('_') ? 1 : 0;
@@ -315,7 +327,9 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
     ? db.prepare('SELECT * FROM versions WHERE id = ?').get(sheet.current_version_id)
     : null;
   if (current && current.hash === hash) {
-    setLabel(sheet, kind === 'webapp' ? sheet.title : displayTitle(base), label);
+    const alt = kind === 'webapp' ? JSON.parse(current.meta_json || '{}') : {};
+    setLabel(sheet, alt.name ? sheet.title : displayTitle(base), label);
+    if (alt.h5p) uebung.sichern(buf, alt.h5p);
     // Abschnitt kann sich ändern, ohne dass die Datei sich ändert (z. B. Lösungsdatei → Lehrerbereich)
     if (sheet.section_id !== section.id) db.prepare('UPDATE sheets SET section_id = ? WHERE id = ?').run(section.id, sheet.id);
     if (kind === 'pdf' && current.pdf_file && !fs.existsSync(path.join(cfg.PDF_DIR, current.pdf_file))) await ensurePdf(current, fullPath, buf, ext, relPath);
@@ -329,9 +343,17 @@ async function importFile(cls, section, fullPath, relPath, commit, asDownload = 
   let meta = {};
   let info = '';
 
-  if (kind === 'webapp') {
+  if (h5p) {
+    meta = { h5p: await uebung.ablegen(buf, hash) };
+    info = 'H5P';
+  } else if (paket) {
+    meta = { url: uebung.learningappsUrl(paket.id), ...(uebung.ohneNamen(name) && paket.title ? { name: paket.title } : {}) };
+    if (meta.name) title = meta.name;
+    info = 'LearningApps';
+  } else if (kind === 'webapp') {
     meta = parseWebapp(buf.toString('utf8'));
     if (!meta.url) throw new Error('In der .webapp-Datei fehlt "url:".');
+    if (section.area === 'pruefung' && uebung.art(meta)) throw new Error('Übungen aus LearningApps gehen nicht als Prüfung. Die Punkte sind nicht fälschungssicher.');
     const offen = require('./webapp').ohneAnmeldung(meta);
     if (offen && !/^https?:\/\/\S+$/i.test(meta.url)) throw new Error('In der .webapp-Datei muss "url:" eine vollständige Adresse sein (https://…).');
     if (!offen && !meta.app) throw new Error('In der .webapp-Datei fehlt "app:" (Kennung der registrierten Webapp).');

@@ -794,6 +794,7 @@ function view(cls, user) {
   const classes = hoch.size ? db.prepare('SELECT * FROM classes WHERE themen = 1 AND archived = 0 ORDER BY name COLLATE NOCASE').all().map((c) => ({ cls: c, picks: picksOf(c.id) })) : [];
   const worked = db.prepare(`SELECT COUNT(DISTINCT c.student_id) FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.src = ? AND s.removed = 0 AND ${workedSql('c')}`).pluck();
   const uploadInfo = (t, u) => hoch.has(`${t.dir}/${t.lf}`) && u ? { id: u.id, name: u.src.split('/').pop(), von: u.von, am: u.at, bytes: u.bytes, lehrer: u.src.split('/').some(isTeacherPart), verdeckt: cat.verdeckt.has(u.src), fehlt: !fs.existsSync(upload.ort(u)), darf: upload.darfAendern(user, u, receivers(cat, u.src, classes)), bearbeitet: worked.get(u.src) } : null;
+  const pakete = new Set(db.prepare("SELECT DISTINCT src FROM sheets WHERE kind = 'webapp' AND src LIKE '%.zip'").pluck().all()); // SCORM-Pakete aus LearningApps sind Seiten
   const weitere = new Map(); // Lösungen, Dateien für Lehrkräfte und verdeckte Dateien haben keine eigene Zeile mit Kreuz
   for (const u of cat.uploads.values()) {
     const t = topicOf(cat, u.src);
@@ -827,7 +828,7 @@ function view(cls, user) {
       files: t.files
         .filter((f) => f.sheet)
         .sort((a, b) => collator.compare(a.file, b.file))
-        .map((f) => ({ src: f.src, title: displayTitle(f.file.replace(/\.[^.]+$/, '')), download: isDownload(f.folder, f.file), upload: uploadInfo(t, f.upload), no: f.number, nummer: numbers.get(f.src) || null, in: t.folders.filter((d) => inside(f.rest, d.rel)).map((d) => d.src), pick: picks.has(f.src) ? picks.get(f.src) : 'erben' })),
+        .map((f) => ({ src: f.src, title: displayTitle(f.file.replace(/\.[^.]+$/, '')), download: isDownload(f.folder, f.file) && !pakete.has(f.src), upload: uploadInfo(t, f.upload), no: f.number, nummer: numbers.get(f.src) || null, in: t.folders.filter((d) => inside(f.rest, d.rel)).map((d) => d.src), pick: picks.has(f.src) ? picks.get(f.src) : 'erben' })),
     });
   }
   const list = [...groups.values()].sort((a, b) => a.allgemein - b.allgemein || b.own - a.own || collator.compare(a.dir, b.dir) || collator.compare(a.sort, b.sort));

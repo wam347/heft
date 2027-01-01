@@ -3214,6 +3214,8 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
 
   // App ohne Anmeldung ("anmeldung: nein"): keine Punkte, der Schüler meldet selbst, dass er fertig ist
   const selbst = !!data.webapp?.selbstFertig;
+  // Übung aus LearningApps oder H5P: ebenso, aber sie meldet Punkte an diese Seite (src/uebung.js)
+  const art = data.webapp?.art || null;
   async function fertig(e) {
     e.currentTarget.disabled = true;
     try {
@@ -3233,10 +3235,10 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
         h('span', { class: 'title' }, data.sheet.title),
         data.role === 'teacher' ? h('span', { class: 'muted small' }, data.studentName) : null,
         h('span', { class: `badge ${data.status}` }, data.status),
-        selbst ? null : h('span', { class: 'badge points' }, scoreText)),
+        selbst && !art ? null : h('span', { class: 'badge points' }, scoreText)),
       h('div', { class: 'group' },
         selbst && data.role === 'student' && !data.archived && ['offen', 'begonnen'].includes(data.status)
-          ? h('button', { class: 'primary', onclick: fertig, title: 'Diese App meldet nichts an JBS. Sag hier selbst Bescheid, wenn du fertig bist.' }, '✓ Ich bin fertig')
+          ? h('button', { class: 'primary', onclick: fertig, title: art ? 'Hast du alles richtig, meldet sich die Übung selbst als fertig. Sonst sag hier Bescheid.' : 'Diese App meldet nichts an JBS. Sag hier selbst Bescheid, wenn du fertig bist.' }, '✓ Ich bin fertig')
           : null,
         h('button', { onclick: launch, title: 'App neu laden' }, '↻ Neu laden'),
         Array.isArray(data.results) && data.results.length
@@ -3246,7 +3248,7 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
     );
     $banner.replaceChildren(
       data.role === 'teacher'
-        ? h('div', { class: 'banner info' }, selbst ? 'Diese App läuft ohne Anmeldung und meldet keine Punkte.' : 'Vorschau als Lehrkraft – deine Ergebnisse werden nicht gespeichert.')
+        ? h('div', { class: 'banner info' }, selbst && !art ? 'Diese App läuft ohne Anmeldung und meldet keine Punkte.' : 'Vorschau als Lehrkraft – deine Ergebnisse werden nicht gespeichert.')
         : '',
       showDetails ? detailsTable(data.results) : ''
     );
@@ -3268,7 +3270,7 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
   async function launch() {
     try {
       const r = await api(`/copies/${copyId}/launch`);
-      $frame.replaceChildren(h('iframe', { src: r.url, title: r.app.name, allow: 'fullscreen; clipboard-write; xr-spatial-tracking', referrerpolicy: 'no-referrer' }));
+      $frame.replaceChildren(h('iframe', { ...(art === 'h5p' ? { sandbox: 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox', allow: 'fullscreen; autoplay' } : { allow: `fullscreen; clipboard-write; xr-spatial-tracking${art ? '; autoplay' : ''}` }), src: r.url, title: r.app.name, referrerpolicy: 'no-referrer' }));
       if (selbst && data.role === 'student' && !data.archived && data.status === 'offen') {
         data.status = 'begonnen';
         renderBar();
@@ -3295,8 +3297,23 @@ async function openWebapp(root, data, { api, h, toast, crumbs, fmt }) {
     }
   };
   const timer = setInterval(refresh, 10000);
+  // Ergebnis aus einer Nachricht der Übung, sonst null
+  // LearningApps: "AppSolved|<Kennung>|<Punkte>|<Sekunden>|<Ebene>", "AppChecked|<Kennung>|<Sekunden>|<Punkte>|<Ebene>", Punkte 0 bis 100.
+  // Ebene > 2 sind Übungen in einer Sammlung; eine Liste wie "1;0;1" ist keine Punktzahl (wie im SCORM-Paket von LearningApps)
+  function punkteAus(e) {
+    if (art === 'h5p') return e.source === $frame.querySelector('iframe')?.contentWindow && e.data?.type === 'heft-uebung' ? { score: e.data.score, max: e.data.max, fertig: !!e.data.fertig } : null;
+    if (art !== 'learningapps' || e.origin !== 'https://learningapps.org' || typeof e.data !== 'string') return null;
+    const a = e.data.split('|');
+    const geloest = a[0] === 'AppSolved';
+    if (!(geloest || a[0] === 'AppChecked') || !(Number(a.at(-1)) <= 2)) return null;
+    const wert = geloest ? a[2] : a.at(-2);
+    const score = /^\d+(\.\d+)?$/.test(wert || '') ? Number(wert) : null;
+    return score == null || score > 100 || (!geloest && score === 0) ? null : { score, max: 100, fertig: geloest };
+  }
   const onMessage = (e) => {
     if (e.data && e.data.type === 'heft-result') setTimeout(refresh, 300);
+    const p = data.role === 'student' && !data.archived ? punkteAus(e) : null;
+    if (p) api(`/copies/${copyId}/uebung`, { body: p }).then(refresh).catch((x) => toast(`Die Punkte wurden nicht gespeichert: ${x.message}`, true));
   };
   window.addEventListener('message', onMessage);
   return async () => {

@@ -30,7 +30,7 @@ anmeldung: nein
 ```
 
 - Keine Registrierung, kein Secret. Die App bekommt kein Token und keine Schülerdaten. `app:` darf fehlen.
-- Punkte gibt es nicht. Öffnen setzt den Status auf **begonnen**, mit **✓ Ich bin fertig** meldet der Schüler selbst **abgegeben**.
+- Punkte gibt es nicht (Ausnahme: Adressen auf learningapps.org, siehe README „LearningApps und H5P“). Öffnen setzt den Status auf **begonnen**, mit **✓ Ich bin fertig** meldet der Schüler selbst **abgegeben**.
 - Die Adresse muss mit `https://` erreichbar sein, sonst zeigt der Browser die App im Heft nicht an.
 - `alert()` und `confirm()` funktionieren im Rahmen nicht, die App braucht eigene Fenster dafür.
 
