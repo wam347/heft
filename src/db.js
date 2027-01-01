@@ -225,6 +225,8 @@ addColumn('classes', 'in_apps', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('classes', 'app_id', 'TEXT');
 // Ausbildungsberuf (Deckblatt des Heft-PDFs)
 addColumn('classes', 'beruf', 'TEXT');
+// 1 = Schüler dürfen zwischen Liste, Pfad und Karte wählen (lernpfad.js)
+addColumn('classes', 'lernpfad', 'INTEGER NOT NULL DEFAULT 0');
 
 db.addColumn = addColumn;
 

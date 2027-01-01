@@ -305,4 +305,4 @@ function register(api) {
   });
 }
 
-module.exports = { register, daten, parse, zertifikat };
+module.exports = { register, daten, inKlasse, zuordnen, pruefbar, GUT, parse, zertifikat };
