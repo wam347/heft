@@ -225,6 +225,14 @@ const warte = async (c, id) => { for (let i = 0; i < 60; i++) { const r = await 
   assert.equal((await admin(`/copies/${B}/ki`, {})).code, 409);
   assert.equal(anfragen.length, n);
   assert.deepEqual((await admin(`/copies/${B}/ki/a`, { urteil: 'r' }, 'PUT')).urteile, { a: 'r' });
+  // Aufgabentext: „aus Aufgabe 5.“ am Zeilenanfang ist keine Überschrift, und die Frage ist der ganze Absatz
+  const z = (y, s) => ({ y, s, teile: [{ s, x: 50, y, w: 300 }] });
+  const blatt = [z(100, 'Aufgabe 6: Davor'), z(200, '7 Aufgabe 7: Antwort an Mario'), z(226, 'Begründe für Mario: Nutze eine Zahl aus'), z(243, 'Aufgabe 5. Nenne auch einen Grund, warum es'), z(260, 'noch länger dauert.'), z(500, 'Aufgabe 8, Tipp 1: Denk an Bit')];
+  process.env.DATA_DIR = path.join(tmp, 'data2');
+  const au = require('../src/ki').aufgabeZu(blatt, { x: 50, y: 270, w: 400, h: 120 });
+  assert.equal(au.stelle, 'Begründe für Mario: Nutze eine Zahl aus Aufgabe 5. Nenne auch einen Grund, warum es noch länger dauert.');
+  assert.ok(au.aufgabe.startsWith('7 Aufgabe 7') && !/Davor|Tipp/.test(au.aufgabe));
+  step('Ganze Aufgabe statt nur der letzten Zeile');
   step('Ohne KI_URL ausgeschaltet, Durchsehen von Hand geht trotzdem');
   await stop();
   ki.close();
