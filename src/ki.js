@@ -48,6 +48,7 @@ const SCHEMA = {
   type: 'json_schema',
   json_schema: {
     name: 'urteil',
+    strict: true,
     schema: {
       type: 'object',
       properties: { urteil: { type: 'string', enum: ['richtig', 'teilweise', 'falsch'] }, hinweis: { type: 'string' } },
@@ -142,6 +143,7 @@ async function seiten(pdfFile) {
 // ---------- Anfrage an das Modell ----------
 class KiFehler extends Error {}
 const FEHLER = {
+  400: 'Der KI-Dienst lehnt die Anfrage ab. Bitte Modell und Guthaben prüfen.',
   401: 'Der KI-Dienst lehnt den Schlüssel ab. Bitte KI_KEY prüfen.',
   402: 'Beim KI-Dienst fehlt das Guthaben oder eine Zahlungsart.',
   403: 'Der Schlüssel darf den KI-Dienst nicht benutzen. Dem Benutzer fehlt dort das Recht.',
@@ -197,11 +199,14 @@ async function pruefen({ aufgabe, stelle, loesung, antwort }) {
     `Musterlösung: ${loesung}`,
     `Antwort: <<<${antwort.slice(0, MAX_ANTWORT).replace(/<<<|>>>/g, '')}>>>`,
   ].filter(Boolean).join('\n\n');
-  const body = { model: cfg.KI_MODELL, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }], temperature: 0, max_tokens: 300, reasoning_effort: 'none', response_format: SCHEMA };
+  const body = { model: cfg.KI_MODELL, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }], response_format: SCHEMA };
+  // Claude lehnt temperature ab und denkt vor der Antwort nach, das zählt zu max_tokens
+  if (/^claude-/i.test(cfg.KI_MODELL)) body.max_tokens = 4000;
+  else Object.assign(body, { temperature: 0, max_tokens: 300, reasoning_effort: 'none' });
   let res = await anfrage(body);
   // Nicht jedes Modell kennt alle Zusätze
   if (res.status === 400 || res.status === 422) { delete body.response_format; res = await anfrage(body); }
-  if (res.status === 400 || res.status === 422) { delete body.reasoning_effort; body.max_tokens = 2000; res = await anfrage(body); }
+  if ((res.status === 400 || res.status === 422) && body.reasoning_effort) { delete body.reasoning_effort; body.max_tokens = 2000; res = await anfrage(body); }
   if (!res.ok) {
     console.warn('[ki] Antwort', res.status); // ohne Inhalt: dort könnte die Antwort des Schülers stehen
     throw new KiFehler(FEHLER[res.status] || `Der KI-Dienst meldet einen Fehler (${res.status}).`);

@@ -416,7 +416,8 @@ Beim Abgleich wird das Textfeld aus dem Blatt entfernt und durch ein Eingabefeld
 **Freitexte durchsehen:** Nach der Abgabe öffnet die Lehrkraft im Blatt **💬 Freitexte**. Dort stehen alle Freitexte neben der
 Musterlösung, und sie tippt richtig, teilweise oder falsch an. Lernende sehen das Zeichen, sobald das Blatt korrigiert ist.
 Mit `KI_URL`, `KI_KEY` und `KI_MODELL` vergleicht eine **KI** die getippten Freitexte mit der Musterlösung (jede
-OpenAI-Schnittstelle, für IONOS `KI_URL=https://openai.inference.de-txl.ionos.com/v1`). Das läuft beim Kontrollieren und
+OpenAI-Schnittstelle, für IONOS `KI_URL=https://openai.inference.de-txl.ionos.com/v1`, zum Ausprobieren mit
+erfundenen Antworten auch Claude: `KI_URL=https://api.anthropic.com/v1`, `KI_MODELL=claude-haiku-5-5`). Das läuft beim Kontrollieren und
 Abgeben von selbst. Lernende sehen dann 🤖 ✓, ≈ oder ✗ am Feld und unter **💬 Freitexte** einen kurzen Hinweis. Das Urteil der
 Lehrkraft geht vor. Die KI bekommt Aufgabe, Musterlösung und Antwort, aber weder Name noch Klasse. Sie vergibt keine Punkte,
 und bei Prüfungen gibt es sie nicht. Ohne `KI_URL` ist sie aus. Gleiche Antworten werden nicht zweimal geschickt, je Schüler

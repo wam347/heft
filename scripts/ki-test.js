@@ -30,6 +30,7 @@ const ki = http.createServer((req, res) => {
     anfragen.push({ body, auth: req.headers.authorization, url: req.url });
     if (modus === '401') { res.writeHead(401); return res.end('{}'); }
     if (modus === '429') { modus = 'ok'; res.writeHead(429, { 'Retry-After': '1' }); return res.end('{}'); }
+    if (/^claude/.test(body.model) && ('temperature' in body || body.max_tokens < 2000 || body.response_format?.json_schema.strict !== true)) { res.writeHead(400); return res.end('{}'); }
     if (modus === 'ohneschema' && body.response_format) { res.writeHead(400); return res.end('{}'); }
     const t = body.messages[1].content;
     const urteil = modus === 'unsinn' ? null : /GPT/.test(t.split('Antwort:')[1]) ? 'richtig' : 'falsch';
@@ -202,6 +203,18 @@ const warte = async (c, id) => { for (let i = 0; i < 60; i++) { const r = await 
   assert.equal(hoch, 1);
   assert.match(r.fehler, /heute schon viele/);
   step('Tagesgrenze und Warteschlange');
+
+  // Claude lehnt temperature ab und verlangt strict: muss beim ersten Versuch klappen
+  await stop();
+  await start({ ...KI, KI_MODELL: 'claude-haiku-5-5' });
+  olena = await login(kids[0]);
+  await schreibe(olena, A, { a: 'vier GPT' });
+  const vorClaude = anfragen.length;
+  await olena(`/copies/${A}/kontrolle`, {});
+  r = await warte(olena, A);
+  assert.equal(anfragen.length - vorClaude, 1);
+  assert.equal(f('a').vorschlag, 'r');
+  step('Claude-Modell ohne unzulässige Angaben');
 
   await stop();
   await start({});
