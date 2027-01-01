@@ -12,6 +12,7 @@ const themen = require('./themen');
 const { renderHtmlSheet } = require('./html');
 const { exportCopy, exportHeft, exportBoard } = require('./export');
 const webapp = require('./webapp');
+const uebung = require('./uebung');
 const { evaluate, publicFields } = require('./pptx');
 const boards = require('./boards');
 const selfcheck = require('./selfcheck');
@@ -49,6 +50,9 @@ app.post('/demo-webapp/api/result', express.json(), (req, res) => {
   const { code, ...rest } = r;
   res.status(code).json(rest);
 });
+
+// H5P-Übungen laufen ohne Cookie und ohne Zugriff auf das Heft, deshalb vor der Anmeldung
+uebung.register(app);
 
 app.use(cookieParser());
 app.use(auth.loadUser);
@@ -495,7 +499,7 @@ api.get('/sheets/:id', auth.requireTeacher, (req, res) => {
     webapp: sheet.kind === 'webapp' ? (() => {
       const meta = JSON.parse(sheet.meta_json || '{}');
       const reg = webapp.getApp(meta.app);
-      return { ...meta, registered: !!reg || webapp.ohneAnmeldung(meta), name: meta.name || sheet.title };
+      return { ...meta, art: uebung.art(meta), registered: !!reg || webapp.ohneAnmeldung(meta), name: meta.name || sheet.title };
     })() : null,
     noSelfCheck: sheet.no_selfcheck,
     mustSubmit: sheet.must_submit,
@@ -790,7 +794,7 @@ api.get('/copies/:id', auth.requireUser, async (req, res) => {
     score: live ? live.score : evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.score : null,
     maxScore: live ? live.max : evaluated || role === 'teacher' || sheet.kind === 'webapp' ? copy.max_score : null,
     resultAt: copy.result_at,
-    webapp: sheet.kind === 'webapp' && version ? { name: sheet.title, selbstFertig: webapp.ohneAnmeldung(JSON.parse(version.meta_json || '{}')) } : null,
+    webapp: sheet.kind === 'webapp' && version ? { name: sheet.title, selbstFertig: webapp.ohneAnmeldung(JSON.parse(version.meta_json || '{}')), art: uebung.art(JSON.parse(version.meta_json || '{}')) } : null,
     exam: isExam ? { state: exams.examState(sheet.id) } : null,
     download: sheet.kind === 'file' ? { url: `/api/copies/${copy.id}/download`, ...JSON.parse(version?.meta_json || '{}') } : null,
     htmlUrl: sheet.kind === 'pdf' && JSON.parse(version?.meta_json || '{}').html ? `/api/copies/${copy.id}/sheet.html` : null,
@@ -847,6 +851,18 @@ api.get('/copies/:id/launch', auth.requireUser, (req, res) => {
   } catch (e) {
     bad(res, 400, e.message);
   }
+});
+
+// Punkte einer Übung aus LearningApps oder H5P, gemeldet vom Browser des Schülers
+api.post('/copies/:id/uebung', auth.requireUser, (req, res) => {
+  const { copy, role } = copyOr404(req, res);
+  if (!copy) return;
+  const version = db.prepare('SELECT meta_json FROM versions WHERE id = ?').get(copy.version_id);
+  if (copy.sheet_kind !== 'webapp' || !uebung.art(JSON.parse(version?.meta_json || '{}')) || exams.isExamSheet(copy.sheet_id)) return bad(res, 400, 'Keine Übung mit Punkten.');
+  if (role !== 'student') return bad(res, 403, 'Nur der Schüler sammelt Punkte.');
+  if (copy.archived) return bad(res, 409, 'Das Lernportfolio ist im Archiv – nur lesen.');
+  const { code, ...rest } = uebung.ergebnis(copy, req.body, setStatus, req.user.id);
+  res.status(code).json(rest);
 });
 
 api.get('/copies/:id/file.pdf', auth.requireUser, async (req, res) => {

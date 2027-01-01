@@ -396,7 +396,8 @@ Für Lehrkräfte ohne GitHub: im Reiter *Themen* ein Thema aufklappen und **⬆ 
   übernehmen, ohne Abgaben zu verlieren. Die hochgeladene Datei kann danach weg.
 - **Ordner im Repo umbenannt oder verschoben:** Hochgeladene Dateien ziehen mit (gleiche Kapitelnummer oder `_Umzug.txt`).
 - Höchstens 200 MB je Datei; ein Proxy davor muss das auch erlauben. Nicht im Browser: Lernkarten, Wortspeicher, Aufträge,
-  HTML-Blätter, Webapps und Prüfungen.
+  HTML-Blätter, eigene Webapps und Prüfungen.
+- Übungen aus LearningApps (Paket oder Link) und H5P gehen: siehe [LearningApps und H5P](#learningapps-und-h5p).
 
 ### Selbstkorrektur und Abgabepflicht
 
@@ -870,6 +871,30 @@ app: netzwerk-rally
 url: https://rallye.example.de/
 ```
 
+### LearningApps und H5P
+
+Fertige Übungen als Seite im Lernportfolio, mit Punkten in Statusmatrix, Lernstand und Kompetenzen.
+
+| | LearningApps | H5P |
+| --- | --- | --- |
+| Erstellen | auf learningapps.org | woanders, z. B. mit Lumi |
+| Hochladen (Reiter *Themen*) | SCORM-Paket (ZIP) oder Link | `.h5p`-Datei |
+| Material-Repo | SCORM-Paket, oder `Name.webapp` mit `url: https://learningapps.org/…` | `.h5p`-Datei |
+| Läuft | auf learningapps.org, nur mit Internet | auf dem Server des Hefts |
+
+- **Name:** „2.4.9 PC Wartung“ mit Nummer, wie bei Blättern. Ein Paket mit dem Namen aus dem Download (`LearningApp_SCORM_….zip`)
+  bekommt den Titel aus LearningApps. Im Ordner `Downloads` bleibt das Paket ein Download, ebenso SCORM-Pakete anderer Anbieter.
+- **Punkte:** Das beste Ergebnis zählt. Alles richtig, oder bei H5P die ganze Übung beendet: Status **abgegeben**. Sonst bleibt es
+  bei **begonnen**, und der Schüler drückt **✓ Ich bin fertig**. Manche Übungen melden keine Punkte (z. B. Akkordeon, Pinnwand).
+  Zuordnungen in LearningApps melden erst dann 100 Punkte, wenn alles stimmt.
+- **Nur Übung:** Die Punkte meldet der Browser, sie lassen sich fälschen. Im Ordner `00_Prüfungen` lehnt das Heft solche Dateien ab.
+- **Neue Fassung:** Ersetzen gilt sofort für alle, Punkte bleiben. Ein Zwischenstand in der Übung wird nicht gespeichert.
+- **Abschottung (H5P):** Pakete enthalten fremden Code. Er läuft in einem Rahmen ohne Cookie und ohne Zugriff auf das Heft und lädt
+  nichts von fremden Servern. Ein eingebettetes YouTube-Video bleibt deshalb leer; Videos gehören als Datei ins Paket.
+- **Fehlende Bausteine:** Pakete von h5p.org sind manchmal unvollständig. Das Heft sagt das beim Hochladen; in Lumi öffnen und neu speichern.
+- Das Abspielprogramm liegt in `public/h5p-baustein/` ([h5p-standalone](https://github.com/tunapanda/h5p-standalone) 3.8.2, MIT; der
+  enthaltene H5P-Kern von H5P Group steht unter GPL-3.0). Aktualisieren: Ordner `dist` des npm-Pakets hierher kopieren.
+
 ## Lokal entwickeln
 
 ```bash
@@ -907,6 +932,7 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/export.js` | PDF-Export von Blatt und Heft |
 | `src/kopf.js` | Name, Datum, Klasse im Blattkopf: Lage im PDF, Eintrag beim ersten Öffnen |
 | `src/pptx.js` | Lösungsfelder aus PowerPoint lesen, Auswertung |
+| `src/uebung.js`, `public/h5p-baustein/` | Übungen aus LearningApps und H5P: erkennen, abspielen, Punkte |
 | `src/webapp.js` | Token und Ergebnis-Schnittstelle für eigene Webapps |
 | `src/app-klassen.js` | Angekreuzte Klassen an die Webapps schicken |
 | `integration/heft-connect.js` | Zum Kopieren in eigene Webapps |

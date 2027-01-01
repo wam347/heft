@@ -1,7 +1,7 @@
 // Service Worker: Heft auch ohne Verbindung öffnen.
 // App-Dateien: erst Netz, sonst Gerät. Daten (Hefte, Blätter, PDFs): erst Netz, sonst der zuletzt gespeicherte Stand.
 // PDFs von Versionen und Bilder ändern sich nie: vom Gerät, falls vorhanden.
-const VERSION = 'v52';
+const VERSION = 'v53';
 const SHELL = `heft-shell-${VERSION}`;
 const DATA = 'heft-data-v1';
 // Klein halten, damit der Service Worker schnell aktiv ist (wichtig auf dem iPad)
@@ -68,6 +68,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
+
+  if (path.startsWith('/h5p')) return; // H5P-Übungen laufen abgeschottet und nur online
 
   if (path.startsWith('/api/')) {
     if (!DATA_PATTERNS.some((p) => p.test(path))) return; // alles andere nur online

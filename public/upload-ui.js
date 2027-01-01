@@ -29,6 +29,22 @@ export function uploadUi(cls, { h, api, toast }, refresh) {
   // t: Thema; ohne t ein neues Thema im Fach g
   function dialog(g, t) {
     const files = h('input', { type: 'file', multiple: '', required: '' });
+    // LearningApps: Link statt Datei
+    const link = h('input', { type: 'text', placeholder: 'https://learningapps.org/watch?v=…' });
+    // Name im Lernportfolio: beim Link immer, bei einer einzelnen Übung (SCORM-Paket, H5P) statt des Dateinamens
+    const titel = h('input', { maxlength: 100, placeholder: 'z. B. 2.4.9 PC Wartung' });
+    const titelZeile = h('label', { hidden: true }, 'Name im Lernportfolio, am besten mit Nummer', titel);
+    const einzeln = () => (files.files.length === 1 ? /\.(zip|h5p)$/i.exec(files.files[0].name)?.[0] || '' : '');
+    const felder = () => {
+      const l = link.value.trim();
+      files.required = !l;
+      files.disabled = !!l;
+      link.disabled = files.files.length > 0;
+      titelZeile.hidden = !(l || einzeln());
+      titel.required = !!l || /^_*LearningApp_SCORM_/i.test(files.files[0]?.name || '') && files.files.length === 1;
+    };
+    link.oninput = felder;
+    files.onchange = () => { titel.value = einzeln() && !/^_*LearningApp_SCORM_/i.test(files.files[0].name) ? files.files[0].name.slice(0, -einzeln().length) : ''; felder(); };
     const neu = t ? null : h('input', { required: '', maxlength: 80, placeholder: 'z. B. 3.10 Glasfaser' });
     const lehrer = h('input', { type: 'checkbox' });
     const stand = h('p', { class: 'small', 'aria-live': 'polite' });
@@ -47,7 +63,7 @@ export function uploadUi(cls, { h, api, toast }, refresh) {
     let laeuft = false;
     const d = h('dialog', { class: 'vdlg', oncancel: (e) => { if (laeuft) e.preventDefault(); } }, h('form', { onsubmit: async (e) => {
       e.preventDefault();
-      const list = [...files.files];
+      const list = link.value.trim() ? [{ name: titel.value.trim(), size: 0, link: link.value.trim() }] : [...files.files];
       const gross = list.find((f) => f.size > MAX);
       if (gross) { stand.textContent = `„${gross.name}“ ist zu groß (höchstens 200 MB).`; return; }
       laeuft = los.disabled = zu.disabled = true;
@@ -55,11 +71,12 @@ export function uploadUi(cls, { h, api, toast }, refresh) {
       const fehler = [];
       let thema = t?.src || null;
       for (const [i, f] of list.entries()) {
-        const q = new URLSearchParams({ name: f.name, lehrer: lehrer.checked ? '1' : '0', ...(thema ? { thema } : { fach: g.key, neu: neu.value }) });
+        const name = !f.link && einzeln() && titel.value.trim() ? titel.value.trim() + einzeln() : f.name;
+        const q = new URLSearchParams({ name, ...(f.link ? { link: f.link } : {}), lehrer: lehrer.checked ? '1' : '0', ...(thema ? { thema } : { fach: g.key, neu: neu.value }) });
         const text = (p) => { stand.textContent = `${i + 1} von ${list.length}: ${f.name} (${Math.round(p * 100)} %)`; };
         text(0);
         try {
-          const r = await senden('POST', `${base}?${q}`, f, text);
+          const r = await senden('POST', `${base}?${q}`, f.link ? null : f, text);
           thema = r.thema;
           fertig.push(r.src);
         } catch (x) { fehler.push(x.message.includes(f.name) ? x.message : `${f.name}: ${x.message}`); }
@@ -73,12 +90,15 @@ export function uploadUi(cls, { h, api, toast }, refresh) {
       if (!fehler.length) { d.close(); return; }
       zu.textContent = 'Schließen';
       los.disabled = false;
-      files.value = '';
+      if (!list[0].link) { files.value = ''; titel.value = ''; }
+      felder();
       stand.replaceChildren(...fehler.map((x) => h('div', { class: 'error' }, x)));
     } },
     h('h3', {}, t ? `Hochladen in „${t.title}“` : `Neues Thema in „${g.title}“`),
     neu ? h('label', {}, 'Name des Themas, am besten mit Nummer', neu) : null,
-    h('label', {}, 'Dateien (PowerPoint, Word, PDF und andere, je höchstens 200 MB)', files),
+    h('label', {}, 'Dateien (PowerPoint, Word, PDF, H5P, SCORM-Paket aus LearningApps und andere, je höchstens 200 MB)', files),
+    h('label', {}, 'Oder Link zu einer Übung auf LearningApps', link),
+    titelZeile,
     h('label', { class: 'chk', style: 'margin-top:.6rem' }, lehrer, ' Nur für Lehrkräfte, zum Beispiel Präsentation oder Lösung'),
     wer, stand,
     h('div', { class: 'row', style: 'margin-top:.9rem;justify-content:flex-end' }, zu, los)));
@@ -87,11 +107,22 @@ export function uploadUi(cls, { h, api, toast }, refresh) {
     d.showModal();
   }
 
+  async function linkAendern(u) {
+    const link = prompt(`Neuer Link zu LearningApps für „${u.name.replace(/\.webapp$/, '')}“:\n\nAlle bekommen die neue Übung. Punkte bleiben.`);
+    if (!link) return;
+    try {
+      const r = await senden('PUT', `${base}/${u.id}?${new URLSearchParams({ link })}`, null, () => {});
+      await verteilen([r.src]);
+      await refresh();
+    } catch (x) { toast(x.message, true); }
+  }
+
   function ersetzen(u) {
     const ext = /\.[^.]+$/.exec(u.name)[0];
+    if (ext === '.webapp') return void linkAendern(u);
     const inp = h('input', { type: 'file', accept: ext, onchange: async () => {
       const f = inp.files[0];
-      if (!f || !confirm(`„${u.name}“ durch „${f.name}“ ersetzen?\n\nDer Name bleibt. Wer noch nicht angefangen hat, bekommt die neue Fassung. Alle anderen behalten ihre und sehen einen Hinweis.`)) return;
+      if (!f || !confirm(`„${u.name}“ durch „${f.name}“ ersetzen?\n\nDer Name bleibt. ${ext === '.h5p' ? 'Alle bekommen die neue Fassung. Punkte bleiben.' : 'Wer noch nicht angefangen hat, bekommt die neue Fassung. Alle anderen behalten ihre und sehen einen Hinweis.'}`)) return;
       try {
         toast('Wird hochgeladen …');
         const r = await senden('PUT', `${base}/${u.id}?${new URLSearchParams({ name: f.name })}`, f, () => {});
@@ -115,7 +146,7 @@ export function uploadUi(cls, { h, api, toast }, refresh) {
 
   const knoepfe = (u) => h('span', { class: 'hoch-tasten' },
     u.fehlt ? null : h('a', { class: 'btn', href: `${base}/${u.id}/original`, title: `Original herunterladen (${mb(u.bytes)})`, 'aria-label': `Original herunterladen: ${u.name}` }, '⬇ Original'),
-    u.darf ? h('button', { onclick: () => ersetzen(u), 'aria-label': `Ersetzen: ${u.name}` }, 'Ersetzen') : null,
+    u.darf ? h('button', { onclick: () => ersetzen(u), 'aria-label': `Ersetzen: ${u.name}` }, u.name.endsWith('.webapp') ? 'Link ändern' : 'Ersetzen') : null,
     u.darf ? h('button', { class: 'danger', onclick: () => loeschen(u), 'aria-label': `Löschen: ${u.name}` }, 'Löschen') : null);
   const info = (u) => h('small', {}, [u.von ? `hochgeladen von ${u.von}` : 'hochgeladen', u.lehrer ? 'nur für Lehrkräfte' : '', u.verdeckt ? 'es gilt die Datei aus dem Material-Repo' : '', u.fehlt ? 'Datei fehlt auf dem Server' : ''].filter(Boolean).join(' · '));
   return { dialog, knoepfe, info };

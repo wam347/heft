@@ -9,6 +9,7 @@
 const crypto = require('crypto');
 const db = require('./db');
 const cfg = require('./config');
+const uebung = require('./uebung');
 
 const b64url = (buf) => Buffer.from(buf).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 const fromB64url = (s) => Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
@@ -83,10 +84,13 @@ function publicBase(req) {
 
 // "anmeldung: nein" in der .webapp-Datei: Die App kennt das Heft nicht. Sie wird ohne Registrierung und ohne Token geöffnet,
 // bekommt also keine Schülerdaten und meldet nichts zurück. Fertig meldet der Schüler selbst.
-const ohneAnmeldung = (meta) => String(meta?.anmeldung ?? '').trim().toLowerCase() === 'nein' || meta?.anmeldung === false;
+// LearningApps und H5P laufen genauso, nur nimmt das Heft ihre Punkte im Browser entgegen (uebung.js).
+const ohneAnmeldung = (meta) => !!uebung.art(meta) || String(meta?.anmeldung ?? '').trim().toLowerCase() === 'nein' || meta?.anmeldung === false;
 
 // Startadresse für eine Kopie (Schüler) bzw. eine Vorschau (Lehrkraft).
 function launchUrl(req, { meta, user, copyId, cls, role }) {
+  const art = uebung.art(meta);
+  if (art) return { url: art === 'h5p' ? uebung.startUrl(meta.h5p) : uebung.learningappsUrl(uebung.learningappsId(meta.url)), app: { key: null, name: meta.name || (art === 'h5p' ? 'H5P' : 'LearningApps') } };
   if (ohneAnmeldung(meta)) return { url: meta.url, app: { key: meta.app || null, name: meta.name || 'Webapp' } };
   const app = getApp(meta.app);
   if (!app) throw new Error(`Webapp "${meta.app}" ist nicht registriert.`);
