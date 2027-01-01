@@ -1288,3 +1288,34 @@ body:has(#quiz-pill) #meth-pills { bottom: 4.2rem; }
 .lpfad .finfo { white-space: nowrap; }
 .lpfad details.folder { scroll-margin-top: calc(var(--topbar-h) + .8rem); }
 @media (max-width: 560px) { .lpfad .kompbar { display: none; } .lpfad .finfo { margin-left: auto !important; } .lpfad details.folder details.folder { margin-left: 0; } }
+
+/* ---------- Eigene Stifte ---------- */
+.swatch { flex: none; }
+.toolbar .swatch.neu { background: var(--card); color: var(--accent); border: 0; box-shadow: 0 0 0 1px var(--accent); font-size: 1.15rem; font-weight: 700; line-height: 1; }
+.stiftwahl { max-width: 22rem; }
+.stiftliste { display: flex; flex-wrap: wrap; gap: .8rem; }
+.stiftwahl .swatch { width: 2.3rem; height: 2.3rem; }
+.stiftwahl .andere { display: flex; align-items: center; gap: .7rem; margin: 1rem 0; cursor: pointer; color: var(--ink); }
+.stiftwahl .andere input { width: 3.4rem; height: 2.4rem; padding: .15rem; cursor: pointer; }
+.stiftprobe { height: .5rem; border-radius: 99px; box-shadow: 0 0 0 1px var(--line); }
+.meinstift { display: inline-flex; align-items: center; gap: .25rem; }
+.meinstift button { padding: .3rem .6rem; }
+
+/* ---------- Menü ausblenden (iPhone und andere kleine Bildschirme, auch quer) ---------- */
+.menu-zu, .menu-an { display: none; }
+@media (max-width: 700px), (max-height: 500px) {
+  .toolbar .group { flex-wrap: wrap; }
+  .toolbar .group:first-child { flex: 1 1 100%; border-right: 0; margin-right: 0; padding-right: 0; }
+  .toolbar .menu-zu { display: inline-flex; margin-left: auto; }
+  body:has(.viewer.menu-aus) .topbar { display: none; }
+  .viewer.menu-aus { top: env(safe-area-inset-top); }
+  .viewer.menu-aus > .toolbar, .viewer.menu-aus > .rueckmeldung, .viewer.menu-aus .banner.info { display: none; }
+  .viewer.menu-aus > .pages { padding-top: 3.1rem; }
+  .viewer.menu-aus > .menu-an {
+    display: inline-flex; position: absolute; right: calc(.5rem + env(safe-area-inset-right)); top: .4rem; z-index: 12;
+    background: rgba(255, 255, 255, .92); border-radius: 99px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+  }
+  /* Speichern klappt nicht: auch ohne Menü sichtbar */
+  .viewer.menu-aus:has(.savestate.err) > .menu-an { border-color: var(--danger); color: var(--danger); }
+  .viewer.menu-aus:has(.savestate.err) > .menu-an::after { content: "!"; font-weight: 700; }
+}

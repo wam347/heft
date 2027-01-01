@@ -560,6 +560,10 @@ dazu Aufträge, Leistungsnachweise (nur der Tag) und Pinnwand. Technik: `src/ver
 - **Formerkennung:** Nach dem Zeichnen den Stift kurz still halten – aus der Linie wird eine gerade Linie (rastet bei 0°/45°/90° ein,
   das Ende folgt dem Stift weiter), ein Kreis, eine Ellipse, ein Rechteck, Dreieck, Vieleck oder ein Linienzug (z. B. Pfeil).
   Mit dem Textmarker gibt es gerade Linien. ◯△ in der Werkzeugleiste schaltet die Formerkennung ab (je Gerät).
+- **Eigene Stifte (+):** Das + neben den Farben legt einen Stift mit beliebiger Farbe an (höchstens 12, je Konto auf diesem Gerät
+  gemerkt). Löschen im selben Fenster unter „Meine Stifte“.
+- **Menü ausblenden:** Auf kleinen Bildschirmen (iPhone) blendet „▴ Menü ausblenden“ Kopfzeile und Werkzeuge aus, „▾ Menü“ oben
+  rechts holt sie zurück. Der gewählte Stift schreibt weiter.
 - **Lasso:** Markiertes verschieben, mit dem blauen Punkt vergrößern, mit dem roten Punkt drehen (Striche), mit einer Farbe umfärben.
   Menü über der Auswahl: Kopieren, Ausschneiden, Duplizieren, ★ Sticker, 🃏 Lernkarte, Löschen. „⎀ Einfügen“ setzt Kopiertes auf
   jeder Seite und in jedem Blatt ein (auch Strg+C/X/V/D).
