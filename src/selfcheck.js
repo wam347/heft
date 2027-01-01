@@ -106,7 +106,7 @@ function register(api, { evaluate, readLayer, setStatus }) {
     const fresh = record(x.copy, x.fields, answers, r, 'kontrolle');
     db.prepare('UPDATE copies SET score = ?, max_score = ?, results_json = ?, result_at = ? WHERE id = ?').run(r.score, r.max, JSON.stringify(r.results), now(), x.copy.id);
     if (x.copy.status === 'offen') setStatus(x.copy.id, 'offen', 'begonnen', req.user.id);
-    res.json({ ok: true, score: r.score, maxScore: r.max, results: r.results, fresh, runs: runsOf(x.copy.id) });
+    res.json({ ok: true, score: r.score, maxScore: r.max, results: r.results, fresh, runs: runsOf(x.copy.id), ki: require('./ki').automatisch(x.copy) });
   });
 
   // Lösung ansehen: erst nach einer Kontrolle; spätere Durchgänge sind als „nach Lösung“ gekennzeichnet

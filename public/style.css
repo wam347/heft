@@ -1196,3 +1196,16 @@ body:has(#quiz-pill) #meth-pills { bottom: 4.2rem; }
 .dinfo { max-width: 520px; margin: 2rem auto; text-align: center; overflow-wrap: anywhere; }
 .dseite { width: 100%; max-width: 900px; margin: 0 auto .6rem; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .2); }
 .dseite canvas { display: block; width: 100%; height: 100%; }
+
+/* Freitexte durchsehen (ki-ui.js) */
+.modal.ki { max-width: 760px; width: 100%; max-height: 88vh; overflow: auto; }
+.ki-item { border-top: 1px solid var(--line, #d8dde6); padding: .8rem 0; display: grid; gap: .35rem; }
+.ki-antwort { white-space: pre-line; font-size: 1.05rem; overflow-wrap: anywhere; }
+.ki-loesung { white-space: pre-line; overflow-wrap: anywhere; }
+.ki-btn.vor { outline: 2px dashed #7a869a; outline-offset: 1px; }
+.ki-btn.on.r { background: #1b8a3a; border-color: #1b8a3a; color: #fff; }
+.ki-btn.on.t { background: #b25e00; border-color: #b25e00; color: #fff; }
+.ki-btn.on.f { background: #c62828; border-color: #c62828; color: #fff; }
+.field .mark.urteil { top: auto; bottom: 2px; font-size: 15px; background: #fff; border-radius: 4px; padding: 0 2px; }
+.field .mark.urteil.r { color: #1b8a3a; } .field .mark.urteil.t { color: #b25e00; } .field .mark.urteil.f { color: #c62828; }
+.ki-hinweis.r b { color: #1b8a3a; } .ki-hinweis.t b { color: #b25e00; } .ki-hinweis.f b { color: #c62828; }
