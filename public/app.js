@@ -1271,7 +1271,13 @@ async function viewClass(id, tab = 'heft', sub = '') {
     body.push(h('div', { class: 'section' + (sec.title.includes(' › ') ? ' sub' : '') }, sectionHead(sec.title), list));
   }
   if (treeSlot) treeSlot.append(...underSubjects(h, cls, [...tree.children.values()], treeNames, (n) => renderFolder(n, cls.id, nb.teacher, 0)));
-  if (treeSlot && cls.lernpfad && !examMode) body.splice(body.indexOf(treeSlot), 0, ...ansichten(nb, treeSlot, { h, api, toast, me }));
+  if (treeSlot && cls.lernpfad && !examMode) {
+    // Umschalter in die Knopfzeile: Schüler ganz links, Lehrkräfte ganz rechts
+    const [umschalter, platz] = ansichten(nb, treeSlot, { h, api, toast, me });
+    const zeile = body.find((x) => x.classList.contains('row'));
+    if (nb.teacher) zeile.append(umschalter); else zeile.prepend(umschalter);
+    body.splice(body.indexOf(treeSlot), 0, platz);
+  }
 
   if (examMode) return $app.replaceChildren(...head, ...body);
 
