@@ -8,7 +8,23 @@ const staff = require('./staff');
 const { doneSql } = require('./selfcheck');
 
 const JE_BELAG = 16;
-const BELAEGE = ['Tomatensoße', 'Käse', 'Salami', 'Pilze', 'Paprika', 'Oliven', 'Mais', 'Basilikum'];
+// Die Speisekarte: Die Klasse backt die Pizzen in dieser Reihenfolge, jede fertige bleibt auf der Karte stehen.
+// Ist die Karte voll, beginnt die nächste Runde. Neue Pizzen nur hinten anfügen, sonst ändern sich schon fertige.
+// Jeder Belag braucht ein Bild mit genau diesem Namen in public/pizza-ui.js.
+const KARTE = [
+  { name: 'Margherita', belaege: ['Tomatensoße', 'Käse', 'Tomaten', 'Basilikum'] },
+  { name: 'Salami', belaege: ['Tomatensoße', 'Käse', 'Salami', 'Oregano'] },
+  { name: 'Funghi', belaege: ['Tomatensoße', 'Käse', 'Pilze', 'Petersilie'] },
+  { name: 'Hawaii', belaege: ['Tomatensoße', 'Käse', 'Schinken', 'Ananas'] },
+  { name: 'Tonno', belaege: ['Tomatensoße', 'Käse', 'Thunfisch', 'Zwiebeln', 'Oliven'] },
+  { name: 'Spinaci', belaege: ['Tomatensoße', 'Käse', 'Spinat', 'Feta', 'Knoblauch'] },
+  { name: 'Quattro Formaggi', belaege: ['Sahnesoße', 'Käse', 'Gorgonzola', 'Feta', 'Parmesan'] },
+  { name: 'Verdura', belaege: ['Tomatensoße', 'Käse', 'Zucchini', 'Paprika', 'Zwiebeln', 'Mais'] },
+  { name: 'Diavolo', belaege: ['Tomatensoße', 'Käse', 'Salami', 'Zwiebeln', 'Peperoni', 'Oliven'] },
+  { name: 'Pollo', belaege: ['Grillsoße', 'Käse', 'Hähnchen', 'Paprika', 'Mais', 'Petersilie'] },
+  { name: 'Frutti di Mare', belaege: ['Tomatensoße', 'Käse', 'Tintenfisch', 'Garnelen', 'Muscheln', 'Zitrone', 'Petersilie'] },
+  { name: 'Mario Spezial', belaege: ['Tomatensoße', 'Käse', 'Salami', 'Schinken', 'Pilze', 'Paprika', 'Oliven', 'Basilikum'] },
+];
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS pizza (
@@ -25,13 +41,26 @@ const nachtragen = db.prepare(`
   WHERE s.class_id = ? AND s.kind IN ('pdf', 'webapp') AND sec.area = 'bibliothek'
     AND NOT EXISTS (SELECT 1 FROM pizza p WHERE p.copy_id = c.id) AND ${doneSql}`);
 
+// Aus der Summe aller Blätter: welche Pizza gerade im Ofen ist und wie oft jede schon fertig wurde
+function verteilen(n) {
+  const runde = JE_BELAG * KARTE.reduce((a, z) => a + z.belaege.length, 0);
+  const voll = Math.floor(n / runde);
+  let rest = n % runde;
+  let nr = 0;
+  while (rest >= KARTE[nr].belaege.length * JE_BELAG) rest -= KARTE[nr++].belaege.length * JE_BELAG;
+  return {
+    nr, name: KARTE[nr].name, belaege: KARTE[nr].belaege, blaetter: rest, ganz: KARTE[nr].belaege.length * JE_BELAG,
+    fertig: voll * KARTE.length + nr,
+    karte: KARTE.map((z, i) => ({ ...z, mal: voll + (i < nr ? 1 : 0) })),
+  };
+}
+
 function stand(classId) {
   const c = db.prepare('SELECT name, archived FROM classes WHERE id = ?').get(classId);
   if (!c || staff.isStaffName(c.name)) return null;
   if (!c.archived) nachtragen.run(classId);
   const n = db.prepare('SELECT COUNT(*) FROM pizza WHERE class_id = ?').pluck().get(classId);
-  const ganz = JE_BELAG * BELAEGE.length;
-  return { classId, className: c.name, blaetter: n % ganz, ganz, fertig: Math.floor(n / ganz), jeBelag: JE_BELAG, belaege: BELAEGE };
+  return { classId, className: c.name, jeBelag: JE_BELAG, ...verteilen(n) };
 }
 
 function register(api) {
@@ -43,4 +72,4 @@ function register(api) {
   });
 }
 
-module.exports = { register, stand };
+module.exports = { register, stand, verteilen, KARTE, JE_BELAG };

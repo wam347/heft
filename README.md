@@ -34,7 +34,7 @@ in einer eigenen Ebene und sehen in einer Statusmatrix, wer was erledigt hat.
 | Lernstand-Blatt | Eine Seite A4 je Schüler zum Drucken, für Gespräche |
 | Kompetenzen | Was jeder schon kann, mit Zertifikat als PDF |
 | Pfad und Karte | Dasselbe Lernportfolio als Liste, Lernpfad oder Lernkarte, je Klasse einschaltbar; die Schüler wählen selbst |
-| Klassen-Pizza | Alle 16 erledigten Blätter der Klasse ein neuer Belag, ohne Namen |
+| Klassen-Pizza | Alle 16 erledigten Blätter der Klasse ein neuer Belag, zwölf Pizzen füllen nach und nach die Speisekarte, ohne Namen |
 | Suche | Über Titel und Text aller Blätter, eigene Eintragungen, Seiten, Notizblock, ToDos, Termine, Links und Pinnwand |
 | Benachrichtigungen | Aufs iPad/Handy/PC: neues Blatt, Abgabe morgen, Korrektur oder Rückmeldung da, Pinnwand-Nachricht (je Art abschaltbar) |
 | Themen | Je Klasse ankreuzen, welches Thema in welchem Fach oder Lernfeld drankommt; Stand gilt im nächsten Schuljahr als Standard |
@@ -540,10 +540,12 @@ Material-Repo, Prüfungen eigener Reiter) mit Punkten je Blatt, Summe und Prozen
 
 ### Klassen-Pizza und Wochenrückblick
 
-**Klassen-Pizza:** links im Kopfband der Schüler, bei Lehrkräften auf der Klassenseite (dort auch für den Beamer). Alle 16
-erledigten Blätter kommt ein Belag dazu, nach acht Belägen (128 Blätter) wandert die Pizza ins Regal und die nächste beginnt.
+**Klassen-Pizza:** als eigene Zeile im Kopfband der Schüler, bei Lehrkräften auf der Klassenseite (dort auch für den Beamer).
+Alle 16 erledigten Blätter kommt ein Belag dazu. Ist die Pizza fertig, steht sie auf der Speisekarte und die nächste kommt in
+den Ofen: zwölf Pizzen von Margherita (4 Beläge, 64 Blätter) bis Mario Spezial (8 Beläge, 128 Blätter), zusammen 1024 Blätter.
+Danach beginnt die nächste Runde. Ein Klick auf die Kachel öffnet die Speisekarte, jede Pizza lässt sich dort ansehen.
 Es zählt jedes Blatt einmal, das abgegeben oder ohne Abgabepflicht selbst kontrolliert ist, auch rückwirkend; Prüfungen nicht.
-Einmal gezählt bleibt gezählt, auch wenn das Blatt zurückgegeben oder ein Konto gelöscht wird. Anzahl und Beläge stehen oben
+Einmal gezählt bleibt gezählt, auch wenn das Blatt zurückgegeben oder ein Konto gelöscht wird. Pizzen und Beläge stehen oben
 in `src/pizza.js` (Bilder dazu in `public/pizza-ui.js`), der Platz ist je eine Zeile mit `pizzaKachel` in `public/app.js`.
 
 **Wochenrückblick:** 🗓 auf der Klassenseite der Schüler. Blätter, Aufträge und Lernkarten der Woche nach Fach, zum Ändern und
