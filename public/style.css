@@ -954,6 +954,11 @@ table.topics .file.in3 th { padding-left: 6.2rem; }
 table.topics .file.sub th { color: inherit; font-weight: 600; }
 table.topics .file.sub.in1 th { padding-left: 2.6rem; }
 table.topics button.count { flex: none; min-height: 0; margin: 0 .5rem; padding: .15rem .5rem; font-size: .8rem; font-weight: 400; white-space: nowrap; }
+table.topics .hoch-tasten { flex: none; display: flex; gap: .3rem; margin-left: .5rem; }
+table.topics .withnum > .hoch-tasten { flex: none; }
+table.topics .hoch-tasten > *, table.topics button.hoch { min-height: 0; padding: .15rem .5rem; font-size: .8rem; font-weight: 400; white-space: nowrap; }
+table.topics th > button.hoch { margin: .35rem .6rem; }
+table.topics .file th > button.hoch { margin: 0; }
 table.topics tr.add th, table.topics tr.add td { background: #e2f5e7; }
 table.topics tr.del th, table.topics tr.del td { background: var(--begonnen); }
 .tick { display: flex; width: 100%; min-height: 2.3rem; padding: 0; align-items: center; justify-content: center; border: 0; border-radius: 0; background: none; }
@@ -964,7 +969,7 @@ table.topics tr.del th, table.topics tr.del td { background: var(--begonnen); }
 .tick.teil i { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .topics-form input { width: 100%; }
 .topics-save { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin-top: 1rem; position: sticky; bottom: .5rem; z-index: 5; box-shadow: 0 2px 12px rgb(0 0 0 / .12); }
-.topics-save[hidden] { display: none; }
+.topics-save[hidden], .topics-page a.btn[hidden] { display: none; }
 .topics-save > div:first-child { flex: 1; min-width: 16rem; }
 .topics-save ul { margin: .3rem 0 0; padding-left: 1.1rem; line-height: 1.5; max-height: 9rem; overflow: auto; }
 

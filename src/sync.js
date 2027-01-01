@@ -455,6 +455,7 @@ function importDownload(cls, section, buf, name, ext, relPath, commit, label = n
 }
 
 let running = null;
+const gemeldet = new Set(); // fehlende hochgeladene Dateien: nur einmal ins Protokoll
 
 // Schutz: Ist das Material leer oder fehlt plötzlich mehr als die Hälfte der Blätter (ab 20), ist eher das Repo kaputt
 // als alles gelöscht. Dann bleibt alles sichtbar, bis das Material wieder da ist oder der Admin es bestätigt.
@@ -482,8 +483,7 @@ async function syncAll({ ausblenden = false } = {}) {
     const fresh = new Map(); // Klasse → neue Blätter (für Benachrichtigungen)
     const usedDirs = new Set();
     const classDirs = listDir(cfg.MATERIAL_DIR).filter((d) => d.isDirectory() && !d.name.startsWith('_'));
-    const cat = themen.catalog(true);
-    themen.applyMoves(cat, log);
+    const cat = themen.applyMoves(themen.catalog(true), log);
 
     for (const cls of classes) {
       if (themen.inUse(cls) && themen.prepare(cls, cat, legacyEntries, log)) {
@@ -533,6 +533,15 @@ async function syncAll({ ausblenden = false } = {}) {
         if (IGNORE_FILES.test(file)) continue;
         usedDirs.add(src.split('/')[0]);
         const asDownload = isDownload(folder, file);
+        // Hochgeladene Datei fehlt auf der Platte (nur die Datenbank eingespielt): Das Blatt bleibt, wie es ist
+        const fehlt = cat.uploads.has(src) && !cat.verdeckt.has(src) && !fs.existsSync(full);
+        if (fehlt) {
+          for (const r of db.prepare('SELECT path FROM sheets WHERE class_id = ? AND src = ?').all(cls.id, src)) seen.add(r.path);
+          if (!gemeldet.has(src)) log('warn', `${src}: Die hochgeladene Datei fehlt auf dem Server. Bitte aus der Sicherung holen oder im Reiter „Themen“ ersetzen.`);
+          gemeldet.add(src);
+          continue;
+        }
+        gemeldet.delete(src);
         if (asDownload && fs.statSync(full).size > MAX_DOWNLOAD) {
           log('warn', `${src}: größer als 200 MB, wird nicht angeboten.`);
           continue;
@@ -561,7 +570,7 @@ async function syncAll({ ausblenden = false } = {}) {
           const secLabel = label && (secFolder === folder ? label.folder : [label.folder, '_Lehrer'].filter(Boolean).join('/'));
           const section = ensureSection(cls.id, secFolder, secLabel || secFolder, label?.head);
           const existed = db.prepare('SELECT 1 FROM sheets WHERE path = ? AND current_version_id IS NOT NULL').get(relPath);
-          const r = await importFile(cls, section, full, relPath, summary.commit, asDownload, label?.file);
+          const r = await importFile(cls, section, full, relPath, cat.uploads.has(src) && !cat.verdeckt.has(src) ? null : summary.commit, asDownload, label?.file);
           db.prepare('UPDATE sheets SET src = ? WHERE id = ? AND src IS NOT ?').run(src, r.sheetId, src);
           if (r.changed) existed ? summary.aktualisiert++ : summary.neu++;
           const created = distributeSheet(r.sheetId);
@@ -584,9 +593,10 @@ async function syncAll({ ausblenden = false } = {}) {
     // Aus dem Repo entfernte Blätter ausblenden (Schülerkopien bleiben erhalten).
     const stale = db.prepare("SELECT id, path, class_id, src FROM sheets WHERE kind != 'blank' AND removed = 0 AND path IS NOT NULL AND class_id NOT IN (SELECT id FROM classes WHERE archived = 1)").all();
     const abgewaehlt = (s) => !!(s.src && off.has(`${s.class_id}|${s.src}`));
-    const pflicht = stale.filter((s) => !abgewaehlt(s));
+    // Der Schutz gilt dem Repo: Hochgeladene Dateien zählen nicht mit, sonst verdecken sie ein leeres Repo
+    const pflicht = stale.filter((s) => !abgewaehlt(s) && !(cat.uploads.has(s.src) && !cat.verdeckt.has(s.src)));
     const fehlen = pflicht.filter((s) => !seen.has(s.path)).length;
-    const verdacht = fehlen > 0 && !ausblenden && (!cat.sources.size || (fehlen >= SCHUTZ_AB && fehlen > pflicht.length / 2));
+    const verdacht = fehlen > 0 && !ausblenden && (!cat.repo || (fehlen >= SCHUTZ_AB && fehlen > pflicht.length / 2));
     if (verdacht && zurueckgehalten?.fehlen !== fehlen) log('warn', `Im Material fehlen plötzlich ${fehlen} von ${pflicht.length} Blättern. Zur Sicherheit bleiben sie sichtbar. Bitte das Material-Repo prüfen.`);
     zurueckgehalten = verdacht ? { fehlen, von: pflicht.length } : null;
     if (!verdacht) jobs.hideMissing(seen);
@@ -635,7 +645,11 @@ function verifyWebhook(rawBody, signature) {
 
 // Datei im Material zu einem Blatt
 function materialFile(src) {
-  const dir = src && verweis.findDir(cfg.MATERIAL_DIR, path.posix.dirname(src));
+  if (!src) return null;
+  return repoFile(src) || require('./upload').fileOf(src);
+}
+function repoFile(src) {
+  const dir = verweis.findDir(cfg.MATERIAL_DIR, path.posix.dirname(src));
   if (!dir) return null;
   for (const at of [dir, ...listDir(dir).filter((d) => d.isDirectory() && verweis.isExtraDir(d.name)).map((d) => path.join(dir, d.name))]) {
     const hit = listDir(at).find((d) => d.isFile() && d.name.normalize('NFC') === path.posix.basename(src));

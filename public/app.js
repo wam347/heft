@@ -1876,7 +1876,7 @@ async function materialView(cls, topics, reload) {
       const frei = rem.filter((r) => !r.worked).length;
       removedCard = h('div', { class: 'card' },
         h('h3', { style: 'margin-top:0' }, `Nicht mehr im Material (${rem.length})`),
-        h('p', { class: 'muted small' }, 'Diese Blätter liegen nicht mehr im Material-Repo. Schüler sehen sie nur noch, wenn sie schon daran gearbeitet haben. Blätter mit Schülerarbeit lassen sich hier nicht löschen.'),
+        h('p', { class: 'muted small' }, 'Diese Blätter liegen nicht mehr im Material-Repo oder wurden nach dem Hochladen gelöscht. Schüler sehen sie nur noch, wenn sie schon daran gearbeitet haben. Blätter mit Schülerarbeit lassen sich hier nicht löschen.'),
         h('ul', { class: 'small', style: 'max-height:12rem;overflow:auto' }, rem.map((r) => h('li', {}, `${r.className}: ${r.path}`, r.worked ? h('b', {}, ` – ${r.worked} mit Schülerarbeit`) : null))),
         !frei ? '' : h('button', { class: 'danger', onclick: async () => {
           if (!confirm(`${frei} ${frei === 1 ? 'unbearbeitetes Blatt' : 'unbearbeitete Blätter'} endgültig löschen? Das lässt sich nicht rückgängig machen.`)) return;
@@ -1918,6 +1918,7 @@ Informatik/                                → Bereich
         └── _Lehrer/                       → Präsentationen, Lösungen (nur Lehrkräfte)
 _Umzug.txt                                 → Liste der umbenannten Ordner und Dateien`),
       h('ul', { class: 'small' },
+        h('li', {}, h('b', {}, 'Im Browser hochladen: '), 'Klappe in der Tabelle ein Thema auf und nimm „⬆ Datei hochladen“. Die Datei liegt auf dem Server und steht neben dem Material aus dem Repo. Ersetzen und löschen geht nur bei hochgeladenen Dateien.'),
         h('li', {}, h('b', {}, 'Neues Blatt in einem angekreuzten Thema: '), 'Die Klasse bekommt es beim nächsten Abgleich von selbst.'),
         h('li', {}, h('b', {}, 'Neues Thema: '), 'Es wartet auf dein Kreuz und ist in der Tabelle mit „neu“ markiert.'),
         h('li', {}, h('b', {}, 'Geändertes Blatt: '), 'Wer noch nicht angefangen hat, bekommt die neue Version automatisch. Alle anderen sehen einen Hinweis.'),

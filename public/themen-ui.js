@@ -1,5 +1,7 @@
 // Reiter „Themen“: Tabelle Thema × Fach/Lernfeld zum Ankreuzen, mit Vorschau vor dem Speichern.
 // Noch nicht gespeicherte Kreuze bleiben erhalten, solange die App läuft (z. B. beim Wechsel in einen anderen Reiter).
+import { uploadUi } from './upload-ui.js';
+
 const drafts = new Map(); // Klasse → Map(src → Spalten-id | null | 'erben')
 const numDrafts = new Map(); // Klasse → Map(src → Nummer, '' = wie im Material)
 const opened = new Set(); // beim Start der App ist alles zugeklappt, Geöffnetes bleibt offen (wie in folds.js)
@@ -13,8 +15,15 @@ export async function themenView(cls, { h, api, toast }, reload) {
   if (!numDrafts.has(cls.id)) numDrafts.set(cls.id, new Map());
   const nums = numDrafts.get(cls.id);
   const table = h('table', { class: 'topics' });
+  const alle = h('a', { class: 'btn', hidden: true, href: `/api/classes/${cls.id}/hochgeladen.zip`, title: 'Alle im Browser hochgeladenen Dateien deiner Fächer als ZIP, in Ordnern wie im Material' }, '⬇ Hochgeladene Originale');
   const bar = h('div', { class: 'card topics-save', hidden: true, 'aria-live': 'polite' });
   const form = h('div');
+  // Nach dem Hochladen: Tabelle neu laden, Ungespeichertes bleibt; das Thema steht danach offen
+  const hoch = uploadUi(cls, { h, api, toast }, async (src, group) => {
+    if (src) opened.add(`${cls.id}:${src}`).add(`${cls.id}:${group}`);
+    data = await api(`/classes/${cls.id}/themen`);
+    render();
+  });
   const topics = () => data.groups.flatMap((g) => g.topics);
 
   const topicPick = (t) => (draft.has(t.src) ? draft.get(t.src) : t.pick);
@@ -79,6 +88,7 @@ export async function themenView(cls, { h, api, toast }, reload) {
   const arrow = (open, label, onclick) => h('button', { class: 'arrow', 'aria-expanded': String(open), onclick }, h('span', { 'aria-hidden': 'true' }, open ? '▾' : '▸'), label);
 
   function render() {
+    alle.hidden = !topics().some((t) => t.weitere.length || t.files.some((f) => f.upload));
     const focus = document.activeElement?.dataset?.key;
     // Lehrkräfte ohne Leitung: nur die Spalten ihrer Fächer
     const cols = data.columns.filter((c) => c.eigen);
@@ -120,13 +130,13 @@ export async function themenView(cls, { h, api, toast }, reload) {
         const num = t.benannt && (data.leitung || is.some((x) => x !== null));
         const name = h('span', {}, num ? plain(t) : t.title, h('small', {}, info), t.unter ? h('small', {}, `aus ${t.unter}`) : null, t.neu ? h('span', { class: 'badge neu' }, 'neu') : null, taken ? h('small', {}, `in „${taken.title}“`) : null);
         rows.push(h('tr', { class: cl }, h('th', { scope: 'row' }, h('div', { class: 'withnum' }, num ? numInput(t, t.title, t.no, taken) : null,
-          t.files.length ? arrow(tOpen, name, () => { tOpen ? opened.delete(tKey) : opened.add(tKey); render(); }) : h('span', { class: 'arrow' }, name), tOpen ? countButton(t, t, taken) : null)),
+          t.files.length || t.hoch || t.weitere.length ? arrow(tOpen, name, () => { tOpen ? opened.delete(tKey) : opened.add(tKey); render(); }) : h('span', { class: 'arrow' }, name), tOpen ? countButton(t, t, taken) : null)),
           cols.map((c) => { const st = state(t, c.id); return box(`${t.src}|${c.id}`, st, `${t.title}: ${c.title}`, () => { setTopic(t, st === 'an' ? null : c.id); changedNow(); }, taken); })));
         if (!tOpen) continue;
         const fileRow = (f) => {
           const field = data.leitung || fileCol(t, f) !== null;
           const lock = other(fileCol(t, f));
-          rows.push(h('tr', { class: `file in${f.in.length}` }, h('th', { scope: 'row' }, h('div', { class: 'withnum' }, field ? numInput(f, f.title, inherited(t, f), lock) : null, h('span', {}, field ? plain(f) : f.title, f.download ? h('small', {}, 'Download') : null))),
+          rows.push(h('tr', { class: `file in${f.in.length}` }, h('th', { scope: 'row' }, h('div', { class: 'withnum' }, field ? numInput(f, f.title, inherited(t, f), lock) : null, h('span', {}, field ? plain(f) : f.title, f.download ? h('small', {}, 'Download') : null, f.upload ? hoch.info(f.upload) : null), f.upload ? hoch.knoepfe(f.upload) : null)),
             cols.map((c) => { const on = fileCol(t, f) === c.id; return box(`${f.src}|${c.id}`, on ? 'an' : '', `${f.title}: ${c.title}`, () => { setFile(t, f, on ? null : c.id); changedNow(); }, lock); })));
         };
         // Erst die Blätter direkt im Thema, dann Ordner für Ordner
@@ -148,7 +158,10 @@ export async function themenView(cls, { h, api, toast }, reload) {
           }
         };
         sub(t.src);
+        for (const u of t.weitere) rows.push(h('tr', { class: 'file in1' }, h('th', { scope: 'row', colspan: cols.length + 1 }, h('div', { class: 'withnum' }, h('span', {}, u.name, hoch.info(u)), hoch.knoepfe(u)))));
+        if (t.hoch) rows.push(h('tr', { class: 'file in1' }, h('th', { colspan: cols.length + 1 }, h('button', { class: 'hoch', onclick: () => hoch.dialog(g, t) }, '⬆ Datei hochladen'))));
       }
+      if (g.hoch) rows.push(h('tr', {}, h('th', { colspan: cols.length + 1 }, h('button', { class: 'hoch', onclick: () => hoch.dialog(g, null) }, '⬆ Neues Thema hochladen'))));
     }
     table.replaceChildren(
       h('thead', {}, h('tr', {}, h('th', { scope: 'col', rowspan: anyFach ? 2 : 1, class: 'first' }, 'Thema'), top), anyFach ? h('tr', {}, cols.filter((c) => c.fach).map((c) => colHead(c, 1))) : null),
@@ -261,6 +274,7 @@ export async function themenView(cls, { h, api, toast }, reload) {
     h('div', { class: 'row', style: 'margin-bottom:.75rem' },
       h('p', { class: 'muted', style: 'flex:1;min-width:16rem;margin:0' }, 'Ein Kreuz gibt der Klasse das Thema mit Blättern, Lernkarten, Vokabeln und Aufträgen. Themen ohne Kreuz bekommt sie nicht. Über den Pfeil lassen sich einzelne Blätter weglassen. Im Feld vor dem Namen steht die Nummer für diese Klasse, grau ist die aus dem Material. Danach richtet sich auch die Reihenfolge.'),
       data.others.length && !data.readOnly ? pick : null,
+      alle,
       data.readOnly || !data.leitung ? null : h('button', { onclick: () => columnForm() }, '+ Fach oder Lernfeld')),
     waiting && !data.readOnly ? h('div', { class: 'banner info', style: 'margin-bottom:.75rem;border-radius:6px' }, `${plural(waiting, 'neues Thema wartet', 'neue Themen warten')} auf dein Kreuz. `,
       h('button', { onclick: async () => { try { await api(`/classes/${cls.id}/themen`, { method: 'PUT', body: { changes: {} } }); reload(); } catch (x) { toast(x.message, true); } } }, 'Als gesehen markieren')) : null,

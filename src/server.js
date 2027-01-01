@@ -1067,6 +1067,7 @@ boards.register(api);
 require('./home').register(api);
 require('./wetter').register(api, auth);
 themen.register(api);
+require('./upload').register(api);
 rollen.register(api, auth);
 require('./feedback').register(api);
 require('./search').register(api);

@@ -88,7 +88,7 @@ Jede Nacht um `BACKUP_TIME` (Standard 02:30, Zeitzone `TZ`, Standard Europe/Berl
   Aufbewahrt werden die letzten 7 Tage, 4 Wochen (je eine) und 6 Monate (je eine).
 - `db/heft-JJJJ-MM-TT_HHMMSS-von-hand.sqlite.gz` und `…-vor-einspielen.sqlite.gz` – Sicherungen über „Jetzt sichern“ und vor dem
   Einspielen. Sie überschreiben die Nachtsicherung nicht. Es bleiben je die 5 neuesten, höchstens 30 Tage.
-- `dateien/` – Spiegel aller Dateien (PDFs, Bilder, Downloads, Sprachnachrichten). Da sie sich nie ändern, wird nur Neues kopiert.
+- `dateien/` – Spiegel aller Dateien (PDFs, Bilder, Downloads, Sprachnachrichten, im Browser hochgeladene Originale). Da sie sich nie ändern, wird nur Neues kopiert.
 - `letzte-sicherung.json` – Ergebnis der letzten Sicherung.
 
 Ohne Angabe ist `/backup` ein eigenes Docker-Volume (`heft-backup`). Besser auf eine andere Platte legen: in Portainer
@@ -375,6 +375,28 @@ TAI11/                            ← Ordnername = Klassenname im Heft
   im Heft erscheint das Material als aufklappbarer Ordnerbaum (LF › Kapitel › …). Beim Start der App sind alle Ordner
   zugeklappt; was man öffnet, bleibt offen, bis die App neu geladen wird. Ordnungsnummern wie `01_` werden nicht angezeigt, Kapitelnummern wie
   `2.4` oder `2.4.3_` bleiben bei Ordnern, Blättern und Dateien stehen (`2.4.3_AB_Prozessor_LSG.pptx` → „2.4.3 AB Prozessor“). Ein Unterordner `_Lehrer` ist auch dort nur für Lehrkräfte sichtbar.
+
+### Material im Browser hochladen
+
+Für Lehrkräfte ohne GitHub: im Reiter *Themen* ein Thema aufklappen und **⬆ Datei hochladen** wählen, oder unter einem Fach
+**⬆ Neues Thema hochladen**. Der Weg über das Material-Repo bleibt daneben unverändert.
+
+- **Wo die Datei liegt:** im Datenordner unter `hochgeladen/` (Original, nicht im Klon des Repos). Der Ordner gehört zur
+  nächtlichen Sicherung und zur „Sicherung des gesamten Lernportfolios“. In der Tabelle `uploads` steht, an welchem Platz im
+  Material die Datei gilt. Der Abgleich behandelt sie, als läge sie dort im Repo.
+- **Wer darf:** Lehrkräfte in ihren Fächern (Fach mit eigenem Kreuz oder mit gleichem Namen), Leitungen in allen Fächern der Tabelle.
+- **Wer bekommt ein neues Blatt?** In einem angekreuzten Thema sofort die Klassen, in denen die Lehrkraft das Fach unterrichtet.
+  In anderen Klassen steht es ohne Kreuz in der Tabelle, bis die Lehrkraft dort es ankreuzt. Ein neues Thema wartet überall auf ein Kreuz.
+- **Nur für Lehrkräfte** (Häkchen beim Hochladen): wie im Ordner `_Lehrer`. Dateien mit „…Lösung“ am Ende kommen von selbst dorthin.
+- **Ersetzen und löschen** geht nur bei hochgeladenen Dateien: wer sie hochgeladen hat, der Admin, und wer in allen Klassen, die sie
+  haben, das Fach unterrichtet. Ersetzen wirkt wie eine geänderte Datei im Repo. Nach dem Löschen bleiben Abgaben erhalten; dieselbe
+  Datei mit gleichem Namen im selben Thema bringt das Blatt zurück.
+- **Herunterladen:** *⬇ Original* an jeder Datei, *⬇ Hochgeladene Originale* oben als ZIP mit Ordnern wie im Material.
+- **Gleicher Platz im Repo:** Liegt dort eine Datei mit gleichem Namen, gilt die aus dem Repo. So lässt sich Hochgeladenes ins Repo
+  übernehmen, ohne Abgaben zu verlieren. Die hochgeladene Datei kann danach weg.
+- **Ordner im Repo umbenannt oder verschoben:** Hochgeladene Dateien ziehen mit (gleiche Kapitelnummer oder `_Umzug.txt`).
+- Höchstens 200 MB je Datei; ein Proxy davor muss das auch erlauben. Nicht im Browser: Lernkarten, Wortspeicher, Aufträge,
+  HTML-Blätter, Webapps und Prüfungen.
 
 ### Selbstkorrektur und Abgabepflicht
 
@@ -868,6 +890,7 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `src/db.js` | Datenmodell (SQLite) |
 | `src/auth.js` | Anmeldung, Sitzungen, Rechte |
 | `src/sync.js` | git-Abgleich, Umwandlung, Verteilung, Versionen |
+| `src/upload.js`, `public/upload-ui.js` | Material im Browser hochladen |
 | `src/auftrag.js` | Aufträge: Ticketdatei, Anwesenheit, Gruppen, Phasen, Doku |
 | `src/loeschen.js` | Konten, Klassen und Archive löschen, Löschfrist, unbenutzte Dateien |
 | `src/lldap-abgleich.js` | In LLDAP gelöschte Konten abmelden |
@@ -889,7 +912,7 @@ Ohne Gotenberg funktionieren nur PDF-Dateien; für PPTX/DOCX lokal z. B.
 | `integration/heft-connect.js` | Zum Kopieren in eigene Webapps |
 | `public/` | Oberfläche ohne Framework; `viewer.js` ist die Blattansicht mit PDF.js |
 
-Alle Daten liegen im Volume `/data`: `heft.sqlite` (Datenbank) und `pdf/` (umgewandelte Blätter).
+Alle Daten liegen im Volume `/data`: `heft.sqlite` (Datenbank), `pdf/` (umgewandelte Blätter) und `hochgeladen/` (Originale aus dem Browser).
 Für ein Backup reicht es, dieses Volume zu sichern.
 
 ### Abweichungen vom Konzept
