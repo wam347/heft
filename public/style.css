@@ -1216,7 +1216,7 @@ body:has(#quiz-pill) #meth-pills { bottom: 4.2rem; }
 .ki-hinweis.r b { color: #1b8a3a; } .ki-hinweis.t b { color: #b25e00; } .ki-hinweis.f b { color: #c62828; }
 
 /* Liste, Pfad oder Karte (lernpfad-ui.js) */
-.lansicht { display: inline-flex; margin-bottom: .8rem; border: 1px solid var(--line); border-radius: 99px; overflow: hidden; background: var(--card); }
+.lansicht { display: inline-flex; border: 1px solid var(--line); border-radius: 99px; overflow: hidden; background: var(--card); }
 .lansicht button { border: 0; border-radius: 0; background: none; padding: .45rem 1rem; min-height: 40px; }
 .lansicht button[aria-pressed=true] { background: var(--jbs-blau); color: #fff; }
 .lpfad .kompbar { flex: 0 1 8rem; }
@@ -1250,7 +1250,7 @@ body:has(#quiz-pill) #meth-pills { bottom: 4.2rem; }
 .lknoten.hier .lkreis { outline: 3px solid var(--jbs-blau); outline-offset: 3px; } .lknoten.hier .lkreis > span { background: var(--accent-soft); }
 .lname { position: relative; z-index: 1; max-width: 92%; padding: .15rem .3rem; background: var(--bg); text-align: center; font-weight: 600; overflow-wrap: anywhere; }
 .lname small { display: block; color: var(--jbs-blau); }
-@media (max-width: 560px) { .lansicht { display: flex; } .lansicht button { flex: 1; padding: .45rem .3rem; } .lstationen, .lrest { margin-left: 0; } }
+@media (max-width: 560px) { .lansicht { display: flex; flex: 1 1 100%; } .lansicht button { flex: 1; padding: .45rem .3rem; } .lstationen, .lrest { margin-left: 0; } }
 .lansicht button { text-align: center; justify-content: center; }
 .lpfad .finfo { white-space: nowrap; }
 .lpfad details.folder { scroll-margin-top: calc(var(--topbar-h) + .8rem); }
