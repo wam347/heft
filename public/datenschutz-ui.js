@@ -47,6 +47,7 @@ const TEXT = [
     'Andere Lern-Apps, die du in JBS öffnest, bekommen deinen Vornamen, deine Klasse und eine Kennnummer. Außerdem sehen sie, ob du Schüler oder Lehrkraft bist.',
     'Übungen von LearningApps lädt dein Gerät direkt von learningapps.org. Die Seite erfährt deine IP-Adresse, setzt ein Cookie und nutzt die Dienste Matomo (Statistik) und Cloudflare. Deinen Namen und deine Klasse gibt JBS nicht weiter. Deine Punkte speichert JBS.',
     'H5P-Übungen laufen auf dem Server von JBS. Sie bekommen keine Daten über dich.',
+    'In manchen H5P-Übungen gibt es ein Video von YouTube. Es lädt erst, wenn du auf „Video laden“ klickst. Dann erfährt Google die IP-Adresse deines Geräts und die Adresse von JBS. Deinen Namen und deine Klasse gibt JBS nicht weiter.',
     'Die Schule kann für Übungsblätter eine KI einschalten. Kontrollierst du ein Blatt oder gibst es ab, gehen dann die Aufgabe, die Musterlösung und deine getippten Freitexte an einen KI-Dienst. Dein Name und deine Klasse gehen nicht mit. Schreibe deshalb keine persönlichen Dinge in die Felder. Die KI vergleicht deinen Text mit der Lösung und gibt dir einen Hinweis. Sie kann sich irren und vergibt keine Punkte. Das Urteil deiner Lehrkraft geht vor. Bei Prüfungen gibt es keine KI.',
     'Öffnest du einen Link zu einer fremden Seite, gelten deren Regeln.',
   ]],

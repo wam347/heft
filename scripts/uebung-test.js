@@ -101,6 +101,18 @@ const h5pZip = (text, mehr = {}) => zip({
   assert.equal((await melden(blatt, { score: 1, max: 1 })).code, 400, 'nur Übungen');
   step('Punkte: bestes Ergebnis zählt, nur vom Schüler, nur bei Übungen');
 
+  // Nachrichten von LearningApps auswerten (punkteAus in public/viewer.js)
+  const quelle = /  function punkteAus\(e\) \{[\s\S]*?\n  \}\n/.exec(fs.readFileSync(path.join(__dirname, '../public/viewer.js'), 'utf8'))[0];
+  const punkteAus = new Function('art', '$frame', `${quelle}; return punkteAus;`)('learningapps', null);
+  const aus = (data, origin = 'https://learningapps.org') => { const x = punkteAus({ data, origin }); return x && [x.score, x.fertig]; };
+  assert.deepEqual(aus('AppSolved|p1|100|9|1'), [100, true]);
+  assert.deepEqual(aus('AppChecked|p1|10|1;1;1;0;1;1;1;1;1;1;1;1|1'), [91, false]);
+  assert.deepEqual(aus('AppChecked|p1|10|0;0|1'), [0, false]);
+  assert.deepEqual(aus('AppChecked|p1|10|75|1'), [75, false]);
+  for (const t of ['AppChecked|p1|10|1|1', 'AppChecked|p1|10|a;b|1', 'AppSolved|p1|100|9|3', 'AppCompleted|p1|10|1']) assert.equal(aus(t), null, t);
+  assert.equal(aus('AppSolved|p1|100|9|1', 'https://example.org'), null);
+  step('LearningApps: auch Teilpunkte');
+
   // ---------- H5P ----------
   const quiz = (await von('2.4.7 Quiz')).copyId;
   const url = (await P(`/copies/${quiz}/launch`)).url;
@@ -110,9 +122,15 @@ const h5pZip = (text, mehr = {}) => zip({
   const roh = (p) => new Promise((ok, nein) => require('http').get({ host: '127.0.0.1', port: PORT, path: p }, (x) => { x.resume(); ok(x.statusCode); }).on('error', nein));
   let r = await hole(url);
   assert.equal(r.status, 200);
+  const seite = await r.text();
+  const skript = /<script>([\s\S]*)<\/script><\/body>/.exec(seite)[1];
+  new (require('vm').Script)(skript); // die Vorlage ergibt gültiges JavaScript
+  for (const s of ['preventH5PInit: false', 'reportingIsEnabled: true', 'H5P.jQuery(function ()']) assert.ok(skript.includes(s), s);
+  const yt = new RegExp(/var id = \(\/(.+)\/\.exec\(quellen/.exec(skript)[1]);
+  for (const a of ['https://www.youtube.com/watch?v=l4o8qTg4iRQ', 'https://youtu.be/l4o8qTg4iRQ?t=5', 'https://www.youtube.com/watch?app=desktop&v=l4o8qTg4iRQ', 'https://www.youtube.com/embed/l4o8qTg4iRQ']) assert.equal(yt.exec(a)?.[1], 'l4o8qTg4iRQ', a);
   const csp = r.headers.get('content-security-policy');
   assert.match(csp, /^sandbox allow-scripts /);
-  assert.ok(!csp.includes('allow-same-origin'));
+  assert.ok(!csp.includes('allow-same-origin') && !/youtube/.test(csp));
   assert.equal(r.headers.get('set-cookie'), null);
   r = await hole(`${url}paket/content/content.json`);
   assert.deepEqual([(await r.json()).text, r.headers.get('access-control-allow-origin')], ['eins', '*']);
