@@ -24,6 +24,9 @@ module.exports = {
   KI_URL: /^(aus|off|none)$/i.test(process.env.KI_URL || '') ? '' : (process.env.KI_URL || '').trim().replace(/\/+$/, ''),
   KI_KEY: (process.env.KI_KEY || '').trim(),
   KI_MODELL: (process.env.KI_MODELL || 'Qwen/Qwen3.5-9B').trim(),
+  // Anfragen zugleich (alle zusammen) und Antworten je Schüler und Tag, die von selbst verglichen werden
+  KI_GLEICHZEITIG: Math.max(1, Number(process.env.KI_GLEICHZEITIG) || 6),
+  KI_MAX_TAG: Math.max(1, Number(process.env.KI_MAX_TAG) || 100),
   KI_TIMEOUT: Math.max(5, Number(process.env.KI_TIMEOUT) || 60),
   SYNC_INTERVAL_MIN: Number(process.env.SYNC_INTERVAL_MIN || 5),
   WEBHOOK_SECRET: process.env.WEBHOOK_SECRET || '',

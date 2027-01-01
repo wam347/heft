@@ -311,6 +311,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
   // Selbstkontrolle
   const fields = data.fields || [];
   let results = data.results || null;
+  const kiErgebnis = {}; // Feld → Ergebnis der KI (nur beim Schüler)
   // Selbstkorrektur: Lösungen liegen erst nach „Lösung ansehen“ (oder der Abgabe) auf dem Gerät
   const hasSolutions = () => fields.some((f) => f.solution !== undefined || f.expected !== undefined);
   const canCheck = () => role === 'student' && !board && !!data.selfCheck && editable();
@@ -889,11 +890,12 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         : h('button', { title: 'Freiwillig: Deine Lehrkraft schaut sich das Blatt an.', onclick: submit }, 'Freiwillig abgeben'));
     }
     if (data.runs?.length) actions.push(runsMenu());
-    if (role === 'teacher' && !board && !data.exam && data.sheet.kind === 'pdf' && ['abgegeben', 'korrigiert'].includes(status) && fields.some((f) => f.type === 'frei' && f.solution)) {
-      actions.push(h('button', { title: 'Alle Freitexte dieses Blatts neben der Musterlösung durchsehen', onclick: async () => {
+    if (!board && !data.exam && data.sheet.kind === 'pdf' && fields.some((f) => f.type === 'frei') && (role === 'teacher' ? ['abgegeben', 'korrigiert'].includes(status) : data.ki && (data.runs?.length || !editable()))) {
+      actions.push(h('button', { title: role === 'teacher' ? 'Alle Freitexte dieses Blatts neben der Musterlösung durchsehen' : 'So gut passen deine Freitexte zur Lösung', onclick: async () => {
         try {
           const { freitexte } = await import('/ki-ui.js');
-          await freitexte({ h, api, toast, copyId, name: data.studentName, onChange: (u) => { data.freitext = u; pageEls.forEach((_, i) => renderFields(i)); } });
+          if (role === 'student') await save();
+          await freitexte({ h, api, toast, copyId, role, name: data.studentName, onChange: (u) => { data.freitext = u; pageEls.forEach((_, i) => renderFields(i)); } });
         } catch (e) { toast(e.message, true); }
       } }, '💬 Freitexte'));
     }
@@ -980,10 +982,28 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       if (status === 'offen') status = 'begonnen';
       renderToolbar();
       pageEls.forEach((_, i) => renderFields(i));
+      kiHolen(!!r.ki);
       toast(!r.maxScore ? 'Kontrolliert – vergleiche deine Antworten mit der Lösung.' : r.fresh ? `${fmtNum(r.score)} von ${fmtNum(r.maxScore)} Punkten – Durchgang ${r.runs.length} gespeichert.` : `${fmtNum(r.score)} von ${fmtNum(r.maxScore)} Punkten – seit dem letzten Durchgang nichts geändert.`);
     } catch (x) {
       toast(x.offline ? 'Kontrollieren geht nur mit Verbindung.' : x.message, true);
     }
+  }
+  // Ergebnis der KI zu den Freitexten abholen; sie vergleicht nach dem Kontrollieren im Hintergrund
+  let kiTimer = null;
+  let zu = false; // Blatt geschlossen
+  async function kiHolen(melden) {
+    clearTimeout(kiTimer);
+    if (role !== 'student' || board || !data.ki || zu) return;
+    let d;
+    try { d = await api(`/copies/${copyId}/ki`); } catch { return; }
+    for (const k of Object.keys(kiErgebnis)) delete kiErgebnis[k];
+    for (const f of d.felder) if (['r', 't', 'f'].includes(f.vorschlag) && f.antwort === String(answersRef()[f.id] ?? '').trim()) kiErgebnis[f.id] = f;
+    if (d.laeuft) { kiTimer = setTimeout(() => kiHolen(melden), 1500); return; }
+    // Nicht neu zeichnen, während jemand gerade in ein Feld schreibt
+    const zeichnen = () => pageEls.forEach((_, i) => renderFields(i));
+    if (document.activeElement?.dataset?.fid) document.activeElement.addEventListener('blur', () => setTimeout(zeichnen), { once: true });
+    else zeichnen();
+    if (melden) toast(d.fehler || '🤖 Die KI hat deine Freitexte verglichen. Tippe auf „💬 Freitexte“.', !!d.fehler);
   }
   async function reveal() {
     if (!confirm('Lösung ansehen? Weitere Durchgänge werden danach als „nach Lösung“ gekennzeichnet und zählen nicht mehr.')) return;
@@ -1983,6 +2003,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       const ok = results ? results[f.id] : undefined;
       // Eintrag geändert: das alte Häkchen gilt nicht mehr
       const unmark = () => {
+        if (kiErgebnis[f.id]) { delete kiErgebnis[f.id]; wrap.querySelector('.mark.urteil')?.remove(); }
         if (!results || !(f.id in results)) return;
         delete results[f.id];
         wrap.classList.remove('ok', 'bad');
@@ -2027,7 +2048,11 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
       }
       wrap.append(input);
       const urteil = f.type === 'frei' ? data.freitext?.[f.id] : null;
-      if (urteil) wrap.append(h('span', { class: `mark urteil ${urteil}`, title: { r: 'richtig', t: 'teilweise richtig', f: 'falsch' }[urteil] }, { r: '✓', t: '≈', f: '✗' }[urteil]));
+      const vonKi = !urteil && role === 'student' && f.type === 'frei' && kiErgebnis[f.id];
+      if (urteil || vonKi) {
+        const u = urteil || vonKi.vorschlag;
+        wrap.append(h('span', { class: `mark urteil ${u}`, title: vonKi ? `KI: ${vonKi.hinweis || "passt gut"}` : { r: 'richtig', t: 'teilweise richtig', f: 'falsch' }[u] }, `${vonKi ? '🤖' : ''}${{ r: '✓', t: '≈', f: '✗' }[u]}`));
+      }
       if (ok === true || ok === false) wrap.append(h('span', { class: 'mark' }, ok ? '✓' : '✗'));
       if (showSolutions && f.type === 'check') {
         // Ankreuzfeld: farbiger Rahmen = muss angekreuzt sein
@@ -3147,7 +3172,11 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
   const onOnline = () => { if (dirty) { clearTimeout(retryTimer); retryTimer = null; save(); } };
   window.addEventListener('online', onOnline);
 
+  kiHolen(false);
+
   let teardown = async () => {
+    zu = true;
+    clearTimeout(kiTimer);
     releaseOffline();
     window.removeEventListener('online', onOnline);
     window.removeEventListener('beforeunload', beforeUnload);

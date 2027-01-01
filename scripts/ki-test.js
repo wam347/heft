@@ -1,4 +1,4 @@
-// KI-Vorschlag für Freitexte: Rechte, Ablauf, Inhalt der Anfragen, Fehlerfälle. Das Modell ist nachgestellt.
+// KI vergleicht Freitexte: Rechte, Ablauf, Inhalt der Anfragen, Fehlerfälle. Das Modell ist nachgestellt.
 const { spawn } = require('child_process');
 const fs = require('fs');
 const http = require('http');
@@ -18,13 +18,18 @@ const step = (t) => console.log('✓', t);
 let server, log = '';
 const anfragen = [];
 let modus = 'ok';
+let offen = 0, hoch = 0;
 const ki = http.createServer((req, res) => {
   let b = '';
   req.on('data', (d) => (b += d));
-  req.on('end', () => {
+  req.on('end', async () => {
+    hoch = Math.max(hoch, ++offen);
+    res.on('close', () => offen--);
+    await new Promise((ok) => setTimeout(ok, 40));
     const body = JSON.parse(b);
     anfragen.push({ body, auth: req.headers.authorization, url: req.url });
     if (modus === '401') { res.writeHead(401); return res.end('{}'); }
+    if (modus === '429') { modus = 'ok'; res.writeHead(429, { 'Retry-After': '1' }); return res.end('{}'); }
     if (modus === 'ohneschema' && body.response_format) { res.writeHead(400); return res.end('{}'); }
     const t = body.messages[1].content;
     const urteil = modus === 'unsinn' ? null : /GPT/.test(t.split('Antwort:')[1]) ? 'richtig' : 'falsch';
@@ -94,21 +99,21 @@ const warte = async (c, id) => { for (let i = 0; i < 60; i++) { const r = await 
   assert.equal((await admin(`/copies/${A}/ki`, {})).code, 409, 'erst nach der Abgabe');
   const ab = await olena(`/copies/${A}/submit`, {});
   assert.equal(ab.code, 200);
-  for (const m of [undefined, {}]) assert.equal((await olena(`/copies/${A}/ki`, m)).code, 403, 'nicht für Lernende');
+  assert.equal((await olena(`/copies/${A}/ki`, {})).code, 403, 'von Hand starten nur Lehrkräfte');
+  assert.equal((await mehmet(`/copies/${A}/ki`)).code, 404, 'fremdes Blatt');
   assert.equal((await olena(`/copies/${A}/ki/a`, { urteil: 'r' }, 'PUT')).code, 403);
-  step('Nur Lehrkräfte, erst nach der Abgabe');
+  step('Rechte');
 
   sdb.prepare("UPDATE copies SET status = 'abgegeben' WHERE id = ?").run(E);
   assert.equal((await admin(`/copies/${E}/ki`, {})).code, 403);
-  assert.equal(anfragen.length, 0);
+  assert.ok(!(await olena(`/copies/${E}/ki`)).felder, 'auch nicht für Lernende');
   step('Keine KI bei Prüfungen');
 
-  const gestartet = await admin(`/copies/${A}/ki`, {});
-  assert.equal(gestartet.code, 200);
+  // Die Abgabe hat den Vergleich von selbst gestartet
   let r = await warte(admin, A);
   const f = (x) => r.felder.find((y) => y.id === x);
   assert.equal(f('a').vorschlag, 'r');
-  assert.equal(f('a').hinweis, 'Test-Hinweis');
+  assert.equal(f('a').hinweis, '', 'bei richtig kein Hinweis');
   assert.equal(f('b').vorschlag, 's', 'Anweisung an die KI: selbst lesen');
   assert.equal(f('c').vorschlag, null, 'Leeres Feld wird nicht geprüft');
   assert.equal(anfragen.length, 1, 'nur ausgefüllte, unverdächtige Freitexte');
@@ -135,33 +140,68 @@ const warte = async (c, id) => { for (let i = 0; i < 60; i++) { const r = await 
   await admin(`/copies/${A}/corrected`, {});
   s = await olena(`/copies/${A}`);
   assert.deepEqual(s.freitext, { a: 't', c: 'f' });
-  assert.ok(!JSON.stringify(s).includes('Test-Hinweis'), 'Hinweis der KI nur für die Lehrkraft');
-  step('Lehrkraft entscheidet, Lernende sehen nur ihr Urteil');
+  step('Urteil der Lehrkraft geht vor und ist nach der Korrektur sichtbar');
+
+  // Kontrollieren vor der Abgabe: läuft von selbst, ohne Musterlösung
+  await schreibe(mehmet, B, { a: 'geht wegen GPT', w: 'NTFS' });
+  const vorher = anfragen.length;
+  assert.equal((await mehmet(`/copies/${B}/kontrolle`, {})).ki, true);
+  let m = await warte(mehmet, B);
+  const fm = (x) => m.felder.find((y) => y.id === x);
+  assert.deepEqual([fm('a').vorschlag, fm('a').hinweis, fm('a').loesung, fm('a').urteil], ['r', '', null, null]);
+  assert.ok(!JSON.stringify(m).includes('UEFI startet'), 'Musterlösung noch verdeckt');
+  assert.equal((await mehmet(`/copies/${B}/kontrolle`, {})).ki, false, 'gleiche Antwort: kein zweites Mal');
+  assert.equal(anfragen.length, vorher + 1);
+  await mehmet(`/copies/${B}/loesung`, {});
+  m = await mehmet(`/copies/${B}/ki`);
+  assert.equal(fm('a').loesung, 'UEFI startet von GPT.');
+  step('Kontrollieren vergleicht von selbst, Lösung bleibt bis „Lösung ansehen“ verdeckt');
 
   await admin(`/copies/${A}/return`, {});
   assert.equal((await schreibe(olena, A, { a: 'ganz neu', w: 'NTFS' })).code, 200);
-  await olena(`/copies/${A}/submit`, {});
-  r = await admin(`/copies/${A}/ki`);
-  assert.equal(f('a').urteil, null);
-  assert.equal(f('a').vorschlag, null);
   modus = '401';
-  await admin(`/copies/${A}/ki`, {});
+  await olena(`/copies/${A}/submit`, {});
   r = await warte(admin, A);
   assert.match(r.fehler, /Schlüssel/);
+  assert.equal(f('a').urteil, null);
+  assert.equal(f('a').vorschlag, null);
   modus = 'ohneschema';
   await admin(`/copies/${A}/ki`, {});
   r = await warte(admin, A);
   assert.equal(r.fehler, null);
-  assert.equal(f('a').vorschlag, 'f');
+  assert.deepEqual([f('a').vorschlag, f('a').hinweis], ['f', 'Test-Hinweis']);
   step('Geänderte Antwort macht das alte Urteil ungültig, Fehler und Modelle ohne Schema klappen');
 
+  // Ausgelastet: wartet und versucht es noch einmal
+  modus = '429';
+  await schreibe(mehmet, B, { a: 'noch mal GPT' });
+  await mehmet(`/copies/${B}/kontrolle`, {});
+  m = await warte(mehmet, B);
+  assert.equal(fm('a').vorschlag, 'r');
+  step('Ausgelasteter Dienst: zweiter Versuch');
+
+  modus = 'unsinn';
   await schreibe(mehmet, B, { a: 'irgendwas' });
   await mehmet(`/copies/${B}/submit`, {});
-  modus = 'unsinn';
-  await admin(`/copies/${B}/ki`, {});
   r = await warte(admin, B);
   assert.equal(f('a').vorschlag, 's');
   assert.ok(!/irgendwas|ganz neu|geheimer/.test(log), 'keine Antworten und kein Schlüssel im Log');
+
+  // Tagesgrenze (nach einem Neustart neu gezählt) und höchstens so viele Anfragen zugleich wie eingestellt
+  modus = 'ok';
+  await stop();
+  await start({ ...KI, KI_MAX_TAG: '2', KI_GLEICHZEITIG: '1' });
+  [olena, admin] = [await login(kids[0]), await login({ username: 'admin', password: 'admin-passwort' })];
+  await admin(`/copies/${A}/return`, {});
+  await schreibe(olena, A, { a: 'eins', b: 'zwei', c: 'drei' });
+  const vor = anfragen.length;
+  hoch = 0;
+  await olena(`/copies/${A}/kontrolle`, {});
+  r = await warte(olena, A);
+  assert.equal(anfragen.length - vor, 2);
+  assert.equal(hoch, 1);
+  assert.match(r.fehler, /heute schon viele/);
+  step('Tagesgrenze und Warteschlange');
 
   await stop();
   await start({});

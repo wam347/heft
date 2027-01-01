@@ -1206,5 +1206,6 @@ body:has(#quiz-pill) #meth-pills { bottom: 4.2rem; }
 .ki-btn.on.r { background: #1b8a3a; border-color: #1b8a3a; color: #fff; }
 .ki-btn.on.t { background: #b25e00; border-color: #b25e00; color: #fff; }
 .ki-btn.on.f { background: #c62828; border-color: #c62828; color: #fff; }
-.field .mark.urteil { font-size: 15px; background: #fff; border-radius: 4px; padding: 0 2px; }
+.field .mark.urteil { top: auto; bottom: 2px; font-size: 15px; background: #fff; border-radius: 4px; padding: 0 2px; }
 .field .mark.urteil.r { color: #1b8a3a; } .field .mark.urteil.t { color: #b25e00; } .field .mark.urteil.f { color: #c62828; }
+.ki-hinweis.r b { color: #1b8a3a; } .ki-hinweis.t b { color: #b25e00; } .ki-hinweis.f b { color: #c62828; }
