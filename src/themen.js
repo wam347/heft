@@ -100,7 +100,8 @@ const inside = (rest, rel) => rest === rel || rest.startsWith(`${rel}/`);
 const derive = (no, basis, own) => (own && basis && no.startsWith(basis) && /^(\.|[a-z]?$)/.test(no.slice(basis.length)) ? own + no.slice(basis.length) : null);
 let cached = null;
 // { topics: Map(src → { src, dir, lf, name, files }), root: [Dateien außerhalb der Tabelle],
-//   exams: [Prüfungen eines Fachs, <Bereich>/<Fach>/00_Prüfungen/…], dirs: oberste Ordner mit Dateien,
+//   uploads: Map(src → hochgeladene Datei, siehe upload.js), verdeckt: davon die, an deren Platz auch eine Datei aus dem Repo liegt,
+//   repo: Anzahl der Dateien aus dem Repo, exams: [Prüfungen eines Fachs, <Bereich>/<Fach>/00_Prüfungen/…], dirs: oberste Ordner mit Dateien,
 //   subjects: Map(<Bereich>/<Fach> → { dir, lf }), auch ohne Themen }
 function catalog(fresh = false) {
   if (cached && !fresh) return cached;
@@ -119,13 +120,39 @@ function catalog(fresh = false) {
   const subjects = new Map();
   const staffFiles = [];
   const containers = new Set(); // Lernfeld-Ordner in einem Fach: nur eine Ebene über den Themen
-  for (const d of all.filter((x) => !isStaff(x))) {
-    for (const s of verweis.listDir(path.join(cfg.MATERIAL_DIR, d.name)))
+  // Im Browser hochgeladen: zählt, als läge die Datei im Repo. Liegt dort schon eine am selben Platz, gilt die aus dem Repo.
+  const upload = require('./upload');
+  const uploads = new Map(upload.all().map((u) => [u.src, u]));
+  const verdeckt = new Set();
+  let repo = 0;
+  const bereiche = all.filter((x) => !isStaff(x));
+  // Ordner heißen wie im Repo, auch wenn Umlaute dort anders gespeichert sind
+  for (const src of uploads.keys()) if (!bereiche.some((d) => nfc(d.name) === src.split('/')[0])) bereiche.push({ name: src.split('/')[0], nurUpload: true });
+  for (const d of bereiche) {
+    for (const s of d.nurUpload ? [] : verweis.listDir(path.join(cfg.MATERIAL_DIR, d.name)))
       if (s.isDirectory() && !s.name.startsWith('_') && !isTeacherPart(s.name) && !isExamFolder(s.name)) subjects.set(`${d.name}/${s.name}`, { dir: d.name, lf: s.name });
-    for (const f of verweis.ownFiles(cfg.MATERIAL_DIR, d.name, wantFile)) {
+    const own = d.nurUpload ? [] : verweis.ownFiles(cfg.MATERIAL_DIR, d.name, wantFile);
+    repo += own.length;
+    const da = new Set(own.map((f) => nfc([d.name, f.folder, f.file].filter(Boolean).join('/'))));
+    const folders = new Map([...subjects.values()].filter((s) => s.dir === d.name).map((s) => [nfc(s.lf), s.lf]));
+    for (const f of own) f.folder.split('/').forEach((_, i, a) => folders.set(nfc(a.slice(0, i + 1).join('/')), a.slice(0, i + 1).join('/')));
+    const extra = [];
+    for (const u of uploads.values()) {
+      const parts = u.src.split('/');
+      if (parts[0] !== nfc(d.name)) continue;
+      if (da.has(u.src)) { verdeckt.add(u.src); continue; }
+      const rel = parts.slice(1, -1);
+      let n = rel.length;
+      while (n && !folders.has(rel.slice(0, n).join('/'))) n--;
+      const folder = [...(n ? [folders.get(rel.slice(0, n).join('/'))] : []), ...rel.slice(n)].join('/');
+      const lf = folder.split('/')[0];
+      if (!subjects.has(`${d.name}/${lf}`)) subjects.set(`${d.name}/${lf}`, { dir: d.name, lf });
+      extra.push({ folder, file: parts.at(-1), full: upload.ort(u), upload: u });
+    }
+    for (const f of [...own, ...extra]) {
       used.add(d.name);
       const parts = f.folder ? f.folder.split('/') : [];
-      const file = { dir: d.name, folder: f.folder, file: f.file, full: f.full, src: nfc([d.name, f.folder, f.file].filter(Boolean).join('/')) };
+      const file = { dir: d.name, folder: f.folder, file: f.file, full: f.full, upload: f.upload || null, src: nfc([d.name, f.folder, f.file].filter(Boolean).join('/')) };
       // Prüfungen, Lehrerbereich und lose Dateien der Klasse stehen nicht in der Tabelle
       if (!parts.length || isTeacherPart(parts[0]) || isExamFolder(parts[0])) {
         root.push(file);
@@ -161,9 +188,18 @@ function catalog(fresh = false) {
   for (const t of topics.values()) t.folders = foldersIn(t);
   const sources = new Set([...root, ...exams, ...staffFiles, ...[...topics.values()].flatMap((t) => t.files)].map((f) => f.src));
   // Blätter der Lehrerklasse: nicht in der Tabelle, können aber auch umziehen
-  for (const d of all.filter(isStaff)) for (const f of verweis.ownFiles(cfg.MATERIAL_DIR, d.name, wantFile)) sources.add(nfc([d.name, f.folder, f.file].filter(Boolean).join('/')));
-  cached = { topics, containers, root, exams, sources, subjects, dirs: used };
+  for (const d of all.filter(isStaff)) for (const f of verweis.ownFiles(cfg.MATERIAL_DIR, d.name, wantFile)) {
+    sources.add(nfc([d.name, f.folder, f.file].filter(Boolean).join('/')));
+    repo++;
+  }
+  cached = { uploads, verdeckt, repo, topics, containers, root, exams, sources, subjects, dirs: used };
   return cached;
+}
+
+// Thema zu einer Datei
+function topicOf(cat, src) {
+  const dir = src.split('/').slice(0, -1).filter((p, i, a) => !(i === a.length - 1 && isTeacherPart(p))).join('/');
+  return cat.topics.get(dir) || cat.topics.get(`${dir}/.`) || null;
 }
 
 // Klassenordner, die zur Klasse gehören: „IT10“ gilt auch für IT10A, IT10B … (ein Buchstabe dahinter)
@@ -521,12 +557,14 @@ function readMoves(log) {
 
 // Vor jedem Abgleich, auch für archivierte Klassen. Eine Quelle zieht nur um, wenn es sie am alten Ort nicht mehr
 // und am neuen Ort wirklich gibt. Mehrere Umzüge nacheinander: die Zeilen gelten von oben nach unten.
+// Ergebnis: der Katalog, neu gelesen, wenn hochgeladene Dateien ihrem Ordner gefolgt sind.
 function applyMoves(cat, log) {
-  for (const cls of db.prepare('SELECT * FROM classes').all()) db.transaction(() => splitContainers(cls, cat))();
   const moves = readMoves(log);
-  if (!moves.length) return;
-  const exists = (src) => cat.topics.has(src) || cat.sources.has(src);
   const target = (src) => moves.reduce((s, [a, b]) => (s === a ? b : s.startsWith(`${a}/`) ? b + s.slice(a.length) : s), src);
+  if (require('./upload').nachziehen(cat, target, log)) cat = catalog(true);
+  for (const cls of db.prepare('SELECT * FROM classes').all()) db.transaction(() => splitContainers(cls, cat))();
+  if (!moves.length) return cat;
+  const exists = (src) => cat.topics.has(src) || cat.sources.has(src);
   const used = db.prepare('SELECT src FROM topic_picks WHERE class_id = ? UNION SELECT src FROM topic_known WHERE class_id = ? UNION SELECT src FROM topic_numbers WHERE class_id = ? UNION SELECT src FROM sheets WHERE class_id = ? AND src IS NOT NULL');
   for (const cls of db.prepare('SELECT * FROM classes').all()) {
     let n = 0;
@@ -546,6 +584,7 @@ function applyMoves(cat, log) {
     })();
     if (n) log('info', `Umzug für ${cls.name}: ${n} Einträge auf die neuen Ordner umgestellt.`);
   }
+  return cat;
 }
 
 // Ordner im Material umbenannt: Kreuz und Blätter mitnehmen, wenn genau ein neues Thema passt
@@ -553,7 +592,7 @@ function followRenames(cls, cat, log) {
   const picks = picksOf(cls.id);
   const known = new Set(db.prepare('SELECT src FROM topic_known WHERE class_id = ?').all(cls.id).map((r) => r.src));
   const gone = [...known].filter((src) => !cat.topics.has(src));
-  const fresh = [...cat.topics.values()].filter((t) => !known.has(t.src) && !picks.has(t.src) && t.name);
+  const fresh = [...cat.topics.values()].filter((t) => !known.has(t.src) && !picks.has(t.src) && t.name && t.files.some((f) => !f.upload)); // im Browser angelegte Themen sind keine umbenannten Ordner
   const taken = new Set();
   for (const src of gone) {
     const parts = src.split('/');
@@ -712,6 +751,31 @@ function shownDirs(cls, cat) {
   return (dir) => fachKey(dir) === fachKey(dep) || isGeneral(dir) || own.includes(dir);
 }
 
+// ---------- Hochladen (upload.js) ----------
+// Fächer im Material, in die der Benutzer über diese Klasse hochladen darf: Leitungen alle aus der Tabelle, Lehrkräfte die
+// mit einem eigenen Kreuz und die, die wie ihr Fach heißen (dann auch ohne Kreuz)
+function uploadGroups(user, cls, cat) {
+  const mine = rollen.ownColumns(user, cls.id);
+  const shown = shownDirs(cls, cat);
+  const alle = [...cat.subjects.values()].filter((s) => shown(s.dir));
+  const out = new Set(mine ? groupsFor(user, cls, cat) : ownGroups(cls, cat));
+  const { displayTitle } = require('./sync');
+  const names = mine && new Set(columnsOf(cls.id).filter((c) => mine.has(c.id)).flatMap((c) => [c.fach, c.title]).filter(Boolean).map(fachKey));
+  for (const s of alle) if (!mine || names.has(fachKey(displayTitle(nfc(s.lf))))) out.add(`${s.dir}/${s.lf}`);
+  return out;
+}
+// Welche laufenden Klassen bekommen das Thema oder die Datei, und in welcher Spalte? → [{ cls, col }]
+function receivers(cat, src, classes = db.prepare('SELECT * FROM classes WHERE themen = 1 AND archived = 0 ORDER BY name COLLATE NOCASE').all().map((cls) => ({ cls, picks: picksOf(cls.id) }))) {
+  const t = cat.topics.get(src) || topicOf(cat, src);
+  const out = [];
+  for (const { cls, picks } of t ? classes : []) {
+    const f = t.src === src ? null : t.files.find((x) => x.src === src);
+    const col = f ? resolveTopic(t, picks).get(f) : t.src === src ? picks.get(src) : null;
+    if (col != null && inUse(cls)) out.push({ cls, col });
+  }
+  return out;
+}
+
 function view(cls, user) {
   const cat = catalog();
   db.transaction(() => {
@@ -725,13 +789,23 @@ function view(cls, user) {
   const mine = rollen.ownColumns(user, cls.id);
   const known = new Set(db.prepare('SELECT src FROM topic_known WHERE class_id = ?').all(cls.id).map((r) => r.src));
   const shown = shownDirs(cls, cat);
+  const upload = require('./upload');
+  const hoch = cls.archived ? new Set() : uploadGroups(user, cls, cat);
+  const classes = hoch.size ? db.prepare('SELECT * FROM classes WHERE themen = 1 AND archived = 0 ORDER BY name COLLATE NOCASE').all().map((c) => ({ cls: c, picks: picksOf(c.id) })) : [];
+  const worked = db.prepare(`SELECT COUNT(DISTINCT c.student_id) FROM copies c JOIN sheets s ON s.id = c.sheet_id WHERE s.src = ? AND s.removed = 0 AND ${workedSql('c')}`).pluck();
+  const uploadInfo = (t, u) => hoch.has(`${t.dir}/${t.lf}`) && u ? { id: u.id, name: u.src.split('/').pop(), von: u.von, am: u.at, bytes: u.bytes, lehrer: u.src.split('/').some(isTeacherPart), verdeckt: cat.verdeckt.has(u.src), fehlt: !fs.existsSync(upload.ort(u)), darf: upload.darfAendern(user, u, receivers(cat, u.src, classes)), bearbeitet: worked.get(u.src) } : null;
+  const weitere = new Map(); // Lösungen, Dateien für Lehrkräfte und verdeckte Dateien haben keine eigene Zeile mit Kreuz
+  for (const u of cat.uploads.values()) {
+    const t = topicOf(cat, u.src);
+    if (t && !t.files.some((f) => f.sheet && f.src === u.src && f.upload)) weitere.set(t.src, [...(weitere.get(t.src) || []), u]);
+  }
   const groups = new Map();
   const group1 = ({ dir, lf }) => {
     const key = `${dir}/${lf}`;
-    if (!groups.has(key)) groups.set(key, { key, dir, own: own.has(key), allgemein: isGeneral(dir), title: displayTitle(lf), sort: lf, topics: [] });
+    if (!groups.has(key)) groups.set(key, { key, dir, own: own.has(key), hoch: hoch.has(key), allgemein: isGeneral(dir), title: displayTitle(lf), sort: lf, topics: [] });
     return groups.get(key);
   };
-  for (const s of cat.subjects.values()) if (isGeneral(s.dir)) group1(s); // auch ohne Themen
+  for (const s of cat.subjects.values()) if (isGeneral(s.dir) || (hoch.has(`${s.dir}/${s.lf}`) && shown(s.dir))) group1(s); // auch ohne Themen
   for (const t of cat.topics.values()) {
     // Anderer Fachbereich: nur, was schon angekreuzt ist (damit es sich abwählen lässt)
     if (!shown(t.dir) && !picks.get(t.src) && !t.files.some((f) => f.sheet && picks.get(f.src))) continue;
@@ -743,6 +817,9 @@ function view(cls, user) {
       benannt: !!t.name,
       neu: !!cls.themen && !known.has(t.src),
       pick: picks.get(t.src) ?? null,
+      // Hochladen: wer ein neues Blatt sofort bekommt (eigene Klassen) und wer erst nach einem Kreuz
+      hoch: hoch.has(`${t.dir}/${t.lf}`) ? receivers(cat, t.src, classes).reduce((o, r) => { o[upload.meineSpalte(user, r.cls.id, r.col) ? 'sofort' : 'spaeter'].push(r.cls.name); return o; }, { sofort: [], spaeter: [] }) : null,
+      weitere: (weitere.get(t.src) || []).map((u) => uploadInfo(t, u)).filter(Boolean),
       no: verweis.numberOf(t.name),
       basis: t.folders[0]?.basis || null,
       nummer: numbers.get(t.src) || null,
@@ -750,7 +827,7 @@ function view(cls, user) {
       files: t.files
         .filter((f) => f.sheet)
         .sort((a, b) => collator.compare(a.file, b.file))
-        .map((f) => ({ src: f.src, title: displayTitle(f.file.replace(/\.[^.]+$/, '')), download: isDownload(f.folder, f.file), no: f.number, nummer: numbers.get(f.src) || null, in: t.folders.filter((d) => inside(f.rest, d.rel)).map((d) => d.src), pick: picks.has(f.src) ? picks.get(f.src) : 'erben' })),
+        .map((f) => ({ src: f.src, title: displayTitle(f.file.replace(/\.[^.]+$/, '')), download: isDownload(f.folder, f.file), upload: uploadInfo(t, f.upload), no: f.number, nummer: numbers.get(f.src) || null, in: t.folders.filter((d) => inside(f.rest, d.rel)).map((d) => d.src), pick: picks.has(f.src) ? picks.get(f.src) : 'erben' })),
     });
   }
   const list = [...groups.values()].sort((a, b) => a.allgemein - b.allgemein || b.own - a.own || collator.compare(a.dir, b.dir) || collator.compare(a.sort, b.sort));
@@ -883,4 +960,4 @@ function ensureFor(cls) {
   if (inUse(cls)) db.transaction(() => ensureAll(cls, catalog()))();
 }
 
-module.exports = { register, view, subjectsOf, ensureFor, catalog, plan, prepare, applyMoves, bindPath, inUse, waiting, fits, workedSql, countsSql };
+module.exports = { register, view, subjectsOf, ensureFor, catalog, plan, prepare, applyMoves, bindPath, inUse, waiting, fits, workedSql, countsSql, topicOf, uploadGroups, receivers };
