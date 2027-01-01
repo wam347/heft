@@ -16,6 +16,9 @@ const COLORS = {
   student: ['#1d2430', '#1f5fd1', '#1b8a3a', '#d32f2f'],
   teacher: ['#d32f2f', '#1b8a3a', '#1f5fd1', '#1d2430'],
 };
+// Vorschläge für eigene Stifte; jede andere Farbe geht über die Farbauswahl des Geräts
+const STIFTFARBEN = ['#000000', '#6b6c70', '#8d5524', '#7b1fa2', '#c2185b', '#ff5ca8', '#ef6c00', '#ffb300', '#9e9d24', '#00695c', '#00acc1', '#0d2a5c'];
+const MAX_STIFTE = 12;
 const MARKER = { c: '#ffd400', w: 12, a: 0.35 };
 const MM = 72 / 25.4; // 1 mm in PDF-Punkten – Geodreieck, Lineal und Zirkel rechnen im Maßstab des Blatts
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -330,6 +333,18 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     shapesOn = localStorage.getItem('heft.formen') !== '0';
   } catch {}
   let color = palette[0];
+  // Eigene Stifte: je Konto auf diesem Gerät gemerkt
+  const STIFTE_KEY = `heft.stifte:${me.id}`;
+  let eigeneStifte = [];
+  try {
+    const l = JSON.parse(localStorage.getItem(STIFTE_KEY) || '[]');
+    if (Array.isArray(l)) eigeneStifte = l.filter((c) => /^#[0-9a-f]{6}$/.test(c) && !palette.includes(c)).slice(0, MAX_STIFTE);
+  } catch {}
+  // Menü ausgeblendet (nur auf kleinen Bildschirmen wirksam): gilt, bis die App geschlossen wird
+  let menuAus = false;
+  try {
+    menuAus = sessionStorage.getItem('heft.menuAus') === '1';
+  } catch {}
   let penWidth = 1.6;
   let scale = 1;
   let penSeen = false;
@@ -680,7 +695,17 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
   const $pages = h('div', { class: 'pages' });
   // Rückmeldung (Kommentar, Stempel, Sprachnachricht) – nicht bei leeren Seiten und gemeinsamen Seiten
   const $feedback = !board && !isBlank && !data.offline ? feedbackPanel({ copyId, role, api, h, toast, fmt }) : h('div');
-  root.replaceChildren(h('div', { class: 'viewer' }, $toolbar, $banners, $feedback, $pages));
+  $banners.classList.add('banners');
+  $feedback.classList.add('rueckmeldung');
+  const $menuAn = h('button', { class: 'menu-an', title: 'Menü einblenden', onclick: () => setMenu(false) }, '▾ Menü');
+  const $viewer = h('div', { class: 'viewer' + (menuAus ? ' menu-aus' : '') }, $toolbar, $banners, $feedback, $pages, $menuAn);
+  root.replaceChildren($viewer);
+  function setMenu(aus) {
+    menuAus = aus;
+    try { sessionStorage.setItem('heft.menuAus', aus ? '1' : '0'); } catch {}
+    if (aus && stickerPop) closeStickers();
+    $viewer.classList.toggle('menu-aus', aus);
+  }
 
   crumbs(
     { label: 'Lernportfolio', href: `#/klasse/${data.classId}` },
@@ -712,6 +737,82 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     }, label);
   }
 
+  function waehleFarbe(c) {
+    color = c;
+    if (selection) {
+      // Auswahl umfärben
+      pushUndo();
+      for (const st of selection.strokes) if ((st.a ?? 1) >= 1) st.c = c;
+      for (const t of selection.texts) t.c = c;
+      redrawInk(selection.page);
+      renderTexts(selection.page);
+      drawSelection();
+      scheduleSave();
+      return renderToolbar();
+    }
+    if (tool === 'eraser' || tool === 'hand') tool = 'pen';
+    renderToolbar();
+  }
+
+  // ---------- Eigene Stifte ----------
+  let stiftBox = null;
+  function stiftDialog() {
+    let neu = STIFTFARBEN.find((c) => !eigeneStifte.includes(c)) || STIFTFARBEN[0];
+    const merken = () => { try { localStorage.setItem(STIFTE_KEY, JSON.stringify(eigeneStifte)); } catch {} };
+    const zu = () => { stiftBox?.remove(); stiftBox = null; };
+    const probe = h('div', { class: 'stiftprobe' });
+    const wahl = h('input', { type: 'color', value: neu, 'aria-label': 'Andere Farbe', oninput: (e) => zeige(e.target.value.toLowerCase()) });
+    const punkte = STIFTFARBEN.map((c) => h('button', { class: 'swatch', style: `background:${c}`, title: c, onclick: () => zeige(c) }));
+    const meine = h('div');
+    function zeige(c) {
+      neu = c;
+      wahl.value = c;
+      probe.style.background = c;
+      punkte.forEach((p, i) => p.classList.toggle('on', STIFTFARBEN[i] === c));
+    }
+    function zeigeMeine() {
+      meine.replaceChildren(...(eigeneStifte.length ? [
+        h('h3', {}, 'Meine Stifte'),
+        h('div', { class: 'stiftliste' }, eigeneStifte.map((c) => h('span', { class: 'meinstift' },
+          h('span', { class: 'swatch', style: `background:${c}` }),
+          h('button', { title: 'Stift löschen', 'aria-label': `Stift ${c} löschen`, onclick: () => {
+            eigeneStifte = eigeneStifte.filter((x) => x !== c);
+            merken();
+            if (color === c) color = palette[0];
+            zeigeMeine();
+            renderToolbar();
+          } }, '×')))),
+      ] : []));
+    }
+    const anlegen = () => {
+      if (!palette.includes(neu) && !eigeneStifte.includes(neu)) {
+        if (eigeneStifte.length >= MAX_STIFTE) return toast(`Mehr als ${MAX_STIFTE} eigene Stifte gehen nicht. Lösche zuerst einen.`, true);
+        eigeneStifte.push(neu);
+        merken();
+      }
+      zu();
+      // Der neue Stift ist gleich in der Hand; beim Text und beim Lasso bleibt das Werkzeug
+      if (!selection && tool !== 'text' && tool !== 'pen') {
+        tool = 'pen';
+        applyTouchAction();
+      }
+      waehleFarbe(neu);
+    };
+    stiftBox = h('div', { class: 'modal-back', onclick: (e) => e.target === stiftBox && zu() },
+      h('div', { class: 'modal stiftwahl', role: 'dialog', 'aria-label': 'Neuer Stift' },
+        h('h2', { style: 'margin-top:0' }, 'Neuer Stift'),
+        h('div', { class: 'stiftliste' }, punkte),
+        h('label', { class: 'andere' }, wahl, h('span', {}, 'Andere Farbe wählen')),
+        probe,
+        meine,
+        h('div', { class: 'row', style: 'margin-top:1rem;justify-content:flex-end' },
+          h('button', { onclick: zu }, 'Schließen'),
+          h('button', { class: 'primary', onclick: anlegen }, 'Stift anlegen'))));
+    zeige(neu);
+    zeigeMeine();
+    document.body.append(stiftBox);
+  }
+
   function renderToolbar() {
     const badge = board
       ? h('span', { class: 'badge points' }, board.can === 'view' ? 'nur ansehen' : shareLabel())
@@ -722,7 +823,8 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         h('span', { class: 'title', title: data.sheet.title }, data.sheet.title),
         role === 'teacher' && !board ? h('span', { class: 'muted small' }, data.studentName) : null,
         board && !board.mine && board.ownerName ? h('span', { class: 'muted small' }, `von ${board.ownerName}`) : null,
-        badge),
+        badge,
+        h('button', { class: 'menu-zu', title: 'Menü ausblenden, um mehr vom Blatt zu sehen', onclick: () => setMenu(true) }, '▴ Menü ausblenden')),
     ];
     if (editable()) {
       groups.push(h('div', { class: 'group' },
@@ -756,25 +858,11 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
             }, fingerDraws ? '☝ schreibt' : '☝ scrollt')
           : null));
       groups.push(h('div', { class: 'group' },
-        palette.map((c) => h('button', {
-          class: 'swatch' + (c === color ? ' on' : ''), style: `background:${c}`, title: 'Farbe',
-          onclick: () => {
-            color = c;
-            if (selection) {
-              // Auswahl umfärben
-              pushUndo();
-              for (const st of selection.strokes) if ((st.a ?? 1) >= 1) st.c = c;
-              for (const t of selection.texts) t.c = c;
-              redrawInk(selection.page);
-              renderTexts(selection.page);
-              drawSelection();
-              scheduleSave();
-              return renderToolbar();
-            }
-            if (tool === 'eraser' || tool === 'hand') tool = 'pen';
-            renderToolbar();
-          },
+        [...palette, ...eigeneStifte].map((c) => h('button', {
+          class: 'swatch' + (c === color ? ' on' : ''), style: `background:${c}`, title: palette.includes(c) ? 'Farbe' : 'Eigener Stift',
+          onclick: () => waehleFarbe(c),
         })),
+        h('button', { class: 'swatch neu', title: 'Neuer Stift mit eigener Farbe', 'aria-label': 'Neuer Stift mit eigener Farbe', onclick: stiftDialog }, '+'),
         h('select', { title: 'Strichstärke', onchange: (e) => (penWidth = Number(e.target.value)) },
           [[1, 'dünn'], [1.6, 'normal'], [3, 'dick']].map(([v, l]) => h('option', { value: v, selected: v === penWidth }, l))),
         h('button', { class: shapesOn ? 'on' : '', title: shapesOn ? 'Formerkennung an: nach dem Zeichnen kurz halten → gerade Linie, Kreis, Rechteck … (tippen zum Ausschalten)' : 'Formerkennung aus (tippen zum Einschalten)',
@@ -3183,6 +3271,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     window.removeEventListener('keydown', onKey);
     panel?.remove();
     stickerPop?.remove();
+    stiftBox?.remove();
     if (followEvents) followEvents.close();
     clearInterval(presenceTimer);
     if (liveOn) sendPresence(true);
