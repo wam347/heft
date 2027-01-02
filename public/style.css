@@ -1302,15 +1302,19 @@ body:has(#quiz-pill) #meth-pills { bottom: 4.2rem; }
 .meinstift button { padding: .3rem .6rem; }
 
 /* ---------- Werkzeuge ausblenden (iPhone und andere kleine Bildschirme, auch quer) ---------- */
-/* Kopfzeile und oberste Zeile (Zurück, Status, scrollt/schreibt, Ausblenden) bleiben immer stehen */
-.toolbar .menu-zu, .toolbar .finger-oben { display: none; }
+/* Kopfzeile und oberste Zeile (Zurück, Status, scrollt/schreibt, Stift, Radierer, Ausblenden) bleiben immer stehen */
+.toolbar .menu-zu, .toolbar .nur-klein { display: none; }
 @media (max-width: 700px), (max-height: 500px) {
   .toolbar .group { flex-wrap: wrap; }
   .toolbar .group:first-child { flex: 1 1 100%; border-right: 0; margin-right: 0; padding-right: 0; }
-  .toolbar .finger-leiste { display: none; }
-  .toolbar .finger-oben { display: inline-flex; margin-left: .4rem; }
+  .toolbar .nur-gross { display: none; }
+  .toolbar .nur-klein { display: inline-flex; }
+  .toolbar .group:first-child button { padding: .35rem .4rem; min-width: 2.2rem; gap: .2rem; }
+  .toolbar .group:first-child .badge { padding-left: .45rem; padding-right: .45rem; }
   .toolbar .menu-zu { display: inline-flex; margin-left: auto; }
   .viewer.menu-aus > .toolbar > :not(:first-child), .viewer.menu-aus > .rueckmeldung, .viewer.menu-aus .banner.info { display: none; }
   /* Speichern klappt nicht: auch ohne Werkzeuge sichtbar */
   .viewer.menu-aus > .toolbar > .savestate.err { display: inline; }
 }
+/* Schmale Handys: nur der Pfeil, damit alles in einer Zeile bleibt */
+@media (max-width: 385px) { .toolbar .menu-zu .wort { display: none; } }
