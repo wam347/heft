@@ -844,10 +844,10 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         role === 'teacher' && !board ? h('span', { class: 'muted small' }, data.studentName) : null,
         board && !board.mine && board.ownerName ? h('span', { class: 'muted small' }, `von ${board.ownerName}`) : null,
         badge,
-        fingerKnopf('nur-klein finger-oben'),
         // Stift und Radierer bleiben auf kleinen Bildschirmen auch ohne Werkzeuge erreichbar
         editable() ? toolButton('pen', '✏️', 'Stift', 'nur-klein') : null,
         editable() ? toolButton('eraser', '🧽', 'Radierer (ganze Striche)', 'nur-klein') : null,
+        fingerKnopf('nur-klein finger-oben'),
         h('button', { class: 'menu-zu', 'aria-label': menuAus ? 'Werkzeuge einblenden' : 'Werkzeuge ausblenden', title: menuAus ? 'Werkzeuge einblenden' : 'Werkzeuge ausblenden, um mehr vom Blatt zu sehen', onclick: () => setMenu(!menuAus) }, menuAus ? '▾' : '▴', h('span', { class: 'wort' }, menuAus ? 'Einblenden' : 'Ausblenden'))),
     ];
     if (editable()) {
