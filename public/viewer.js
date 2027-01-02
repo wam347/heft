@@ -722,9 +722,9 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     }
   }
 
-  function toolButton(id, label, title) {
+  function toolButton(id, label, title, platz = '') {
     return h('button', {
-      class: tool === id ? 'on' : '',
+      class: platz + (tool === id ? ' on' : ''),
       title,
       onclick: () => {
         tool = id;
@@ -844,14 +844,17 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         role === 'teacher' && !board ? h('span', { class: 'muted small' }, data.studentName) : null,
         board && !board.mine && board.ownerName ? h('span', { class: 'muted small' }, `von ${board.ownerName}`) : null,
         badge,
-        fingerKnopf('finger-oben'),
-        h('button', { class: 'menu-zu', title: menuAus ? 'Werkzeuge einblenden' : 'Werkzeuge ausblenden, um mehr vom Blatt zu sehen', onclick: () => setMenu(!menuAus) }, menuAus ? '▾ Einblenden' : '▴ Ausblenden')),
+        fingerKnopf('nur-klein finger-oben'),
+        // Stift und Radierer bleiben auf kleinen Bildschirmen auch ohne Werkzeuge erreichbar
+        editable() ? toolButton('pen', '✏️', 'Stift', 'nur-klein') : null,
+        editable() ? toolButton('eraser', '🧽', 'Radierer (ganze Striche)', 'nur-klein') : null,
+        h('button', { class: 'menu-zu', 'aria-label': menuAus ? 'Werkzeuge einblenden' : 'Werkzeuge ausblenden', title: menuAus ? 'Werkzeuge einblenden' : 'Werkzeuge ausblenden, um mehr vom Blatt zu sehen', onclick: () => setMenu(!menuAus) }, menuAus ? '▾' : '▴', h('span', { class: 'wort' }, menuAus ? 'Einblenden' : 'Ausblenden'))),
     ];
     if (editable()) {
       groups.push(h('div', { class: 'group' },
-        toolButton('pen', '✏️', 'Stift'),
+        toolButton('pen', '✏️', 'Stift', 'nur-gross'),
         toolButton('marker', '🖍️', 'Textmarker'),
-        toolButton('eraser', '🧽', 'Radierer (ganze Striche)'),
+        toolButton('eraser', '🧽', 'Radierer (ganze Striche)', 'nur-gross'),
         toolButton('text', '⌨️', 'Textfeld (Tastatur)'),
         toolButton('lasso', '➰', 'Lasso: markieren, verschieben, vergrößern, drehen, umfärben, kopieren'),
         presenting ? toolButton('laser', '🔴', 'Laserpointer: Die Schüler sehen den roten Punkt') : null,
@@ -861,7 +864,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         h('button', { title: 'Bild einfügen: Foto, Kamera oder Datei (Bilder aus der Zwischenablage mit Strg+V bzw. Einsetzen)', onclick: () => $imgInput.click() }, '🖼️'),
         $imgInput,
         toolButton('hand', '✋', 'Verschieben'),
-        fingerKnopf('finger-leiste')));
+        fingerKnopf('nur-gross finger-leiste')));
       groups.push(h('div', { class: 'group' },
         [...palette, ...eigeneStifte].map((c) => h('button', {
           class: 'swatch' + (c === color ? ' on' : ''), style: `background:${c}`, title: palette.includes(c) ? 'Farbe' : 'Eigener Stift',

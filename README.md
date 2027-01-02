@@ -563,7 +563,7 @@ dazu Aufträge, Leistungsnachweise (nur der Tag) und Pinnwand. Technik: `src/ver
 - **Eigene Stifte (+):** Das + neben den Farben legt einen Stift mit beliebiger Farbe an (höchstens 12, je Konto auf diesem Gerät
   gemerkt). Löschen im selben Fenster unter „Meine Stifte“.
 - **Werkzeuge ausblenden:** Auf kleinen Bildschirmen (iPhone) blendet „▴ Ausblenden“ die Werkzeuge aus, „▾ Einblenden“ holt sie
-  zurück. Kopfzeile, Status und „☝ scrollt/schreibt“ bleiben stehen, der gewählte Stift schreibt weiter.
+  zurück. Kopfzeile, Status, „☝ scrollt/schreibt“, Stift und Radierer bleiben stehen.
 - **Lasso:** Markiertes verschieben, mit dem blauen Punkt vergrößern, mit dem roten Punkt drehen (Striche), mit einer Farbe umfärben.
   Menü über der Auswahl: Kopieren, Ausschneiden, Duplizieren, ★ Sticker, 🃏 Lernkarte, Löschen. „⎀ Einfügen“ setzt Kopiertes auf
   jeder Seite und in jedem Blatt ein (auch Strg+C/X/V/D).
