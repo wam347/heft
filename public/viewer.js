@@ -697,14 +697,14 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
   const $feedback = !board && !isBlank && !data.offline ? feedbackPanel({ copyId, role, api, h, toast, fmt }) : h('div');
   $banners.classList.add('banners');
   $feedback.classList.add('rueckmeldung');
-  const $menuAn = h('button', { class: 'menu-an', title: 'Menü einblenden', onclick: () => setMenu(false) }, '▾ Menü');
-  const $viewer = h('div', { class: 'viewer' + (menuAus ? ' menu-aus' : '') }, $toolbar, $banners, $feedback, $pages, $menuAn);
+  const $viewer = h('div', { class: 'viewer' + (menuAus ? ' menu-aus' : '') }, $toolbar, $banners, $feedback, $pages);
   root.replaceChildren($viewer);
   function setMenu(aus) {
     menuAus = aus;
     try { sessionStorage.setItem('heft.menuAus', aus ? '1' : '0'); } catch {}
     if (aus && stickerPop) closeStickers();
     $viewer.classList.toggle('menu-aus', aus);
+    renderToolbar();
   }
 
   crumbs(
@@ -813,6 +813,26 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
     document.body.append(stiftBox);
   }
 
+  // Umschalter „Finger scrollt/schreibt“: auf kleinen Bildschirmen in der obersten Zeile (bleibt beim Ausblenden), sonst bei den Werkzeugen
+  function fingerKnopf(platz) {
+    if (!isTouch || !editable()) return null;
+    return h('button', {
+      class: platz + (fingerDraws ? ' on' : ''),
+      title: fingerDraws ? 'Finger schreibt – tippen zum Umschalten auf Scrollen' : 'Finger scrollt – tippen, um mit dem Finger zu schreiben',
+      onclick: () => {
+        fingerDraws = !fingerDraws;
+        try {
+          localStorage.setItem('heft.fingerDraws', fingerDraws ? '1' : '0');
+        } catch {
+          /* egal */
+        }
+        applyTouchAction();
+        renderToolbar();
+        toast(fingerDraws ? menuAus ? 'Finger schreibt. Zum Scrollen wieder hier tippen.' : 'Finger schreibt. Scrollen mit dem ✋-Werkzeug.' : 'Finger scrollt, Stift schreibt.');
+      },
+    }, fingerDraws ? '☝ schreibt' : '☝ scrollt');
+  }
+
   function renderToolbar() {
     const badge = board
       ? h('span', { class: 'badge points' }, board.can === 'view' ? 'nur ansehen' : shareLabel())
@@ -824,7 +844,8 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         role === 'teacher' && !board ? h('span', { class: 'muted small' }, data.studentName) : null,
         board && !board.mine && board.ownerName ? h('span', { class: 'muted small' }, `von ${board.ownerName}`) : null,
         badge,
-        h('button', { class: 'menu-zu', title: 'Menü ausblenden, um mehr vom Blatt zu sehen', onclick: () => setMenu(true) }, '▴ Menü ausblenden')),
+        fingerKnopf('finger-oben'),
+        h('button', { class: 'menu-zu', title: menuAus ? 'Werkzeuge einblenden' : 'Werkzeuge ausblenden, um mehr vom Blatt zu sehen', onclick: () => setMenu(!menuAus) }, menuAus ? '▾ Einblenden' : '▴ Ausblenden')),
     ];
     if (editable()) {
       groups.push(h('div', { class: 'group' },
@@ -840,23 +861,7 @@ async function runViewer(root, data, { me, api, h, toast, crumbs, fmt, startPage
         h('button', { title: 'Bild einfügen: Foto, Kamera oder Datei (Bilder aus der Zwischenablage mit Strg+V bzw. Einsetzen)', onclick: () => $imgInput.click() }, '🖼️'),
         $imgInput,
         toolButton('hand', '✋', 'Verschieben'),
-        isTouch
-          ? h('button', {
-              class: fingerDraws ? 'on' : '',
-              title: fingerDraws ? 'Finger schreibt – tippen zum Umschalten auf Scrollen' : 'Finger scrollt – tippen, um mit dem Finger zu schreiben',
-              onclick: () => {
-                fingerDraws = !fingerDraws;
-                try {
-                  localStorage.setItem('heft.fingerDraws', fingerDraws ? '1' : '0');
-                } catch {
-                  /* egal */
-                }
-                applyTouchAction();
-                renderToolbar();
-                toast(fingerDraws ? 'Finger schreibt. Scrollen mit dem ✋-Werkzeug.' : 'Finger scrollt, Stift schreibt.');
-              },
-            }, fingerDraws ? '☝ schreibt' : '☝ scrollt')
-          : null));
+        fingerKnopf('finger-leiste')));
       groups.push(h('div', { class: 'group' },
         [...palette, ...eigeneStifte].map((c) => h('button', {
           class: 'swatch' + (c === color ? ' on' : ''), style: `background:${c}`, title: palette.includes(c) ? 'Farbe' : 'Eigener Stift',
