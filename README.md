@@ -562,8 +562,8 @@ dazu Aufträge, Leistungsnachweise (nur der Tag) und Pinnwand. Technik: `src/ver
   Mit dem Textmarker gibt es gerade Linien. ◯△ in der Werkzeugleiste schaltet die Formerkennung ab (je Gerät).
 - **Eigene Stifte (+):** Das + neben den Farben legt einen Stift mit beliebiger Farbe an (höchstens 12, je Konto auf diesem Gerät
   gemerkt). Löschen im selben Fenster unter „Meine Stifte“.
-- **Menü ausblenden:** Auf kleinen Bildschirmen (iPhone) blendet „▴ Menü ausblenden“ Kopfzeile und Werkzeuge aus, „▾ Menü“ oben
-  rechts holt sie zurück. Der gewählte Stift schreibt weiter.
+- **Werkzeuge ausblenden:** Auf kleinen Bildschirmen (iPhone) blendet „▴ Ausblenden“ die Werkzeuge aus, „▾ Einblenden“ holt sie
+  zurück. Kopfzeile, Status und „☝ scrollt/schreibt“ bleiben stehen, der gewählte Stift schreibt weiter.
 - **Lasso:** Markiertes verschieben, mit dem blauen Punkt vergrößern, mit dem roten Punkt drehen (Striche), mit einer Farbe umfärben.
   Menü über der Auswahl: Kopieren, Ausschneiden, Duplizieren, ★ Sticker, 🃏 Lernkarte, Löschen. „⎀ Einfügen“ setzt Kopiertes auf
   jeder Seite und in jedem Blatt ein (auch Strg+C/X/V/D).
